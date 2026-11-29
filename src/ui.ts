@@ -302,7 +302,9 @@ export function taskActions(now: number): Action[] {
 		{ id: "watch", label: "Watch…", icon: "eye", key: "w", group: "flow" },
 		// Both go into the details drawer when it's showing; otherwise they open a dialog.
 		{ id: "edit", label: "Edit", icon: "pencil", key: "e", group: "edit", focus: "name" },
-		{ id: "add-update", label: "Add update", icon: "message-square-plus", key: "shift+u", group: "edit", focus: "update" },
+		// Its own id, a view: it goes to the drawer's composer (add-update, which takes the text and
+		// is the change) or opens the Updates dialog, whose Save is.
+		{ id: "write-update", label: "Add update", icon: "message-square-plus", key: "shift+u", group: "edit", focus: "update" },
 		// In the drawer, R goes to its Related field; otherwise it opens a dialog.
 { id: "relate", label: "Relate to…", icon: "link", key: "r", group: "edit", focus: "related" },
 		{ id: "mark-unread", label: "Mark unread", icon: "mail", key: "u", group: "edit" },
@@ -333,11 +335,11 @@ export const actionFor = (task: Task, to: Task["state"]) =>
  * Without stalling (`stallOn` false), a task can't be marked stalled.
  */
 export function actionsFor(task: Task, stallOn = true): string[] {
-	if (task.archived) return ["unarchive", "edit", "add-update", "delete"];
+	if (task.archived) return ["unarchive", "edit", "write-update", "delete"];
 	const section = sectionOf(task);
 	const ids = TRANSITIONS[task.state].filter((to) => to !== "stalled" || stallOn).map((to) => actionFor(task, to));
 	if (task.state === "settled") ids.push("unsettle");
-	ids.push("edit", "add-update", "relate");
+	ids.push("edit", "write-update", "relate");
 	if (task.state !== "settled") ids.push(task.unread ? "mark-read" : "mark-unread");
 	if (section === "inbox" || section === "working") ids.push("up", "down");
 	ids.push("archive", "delete");
@@ -821,7 +823,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 paneButtons: true,
 				selectEvents: true,
 				// ↵ on a task writes an update in its drawer.
-				enter: "add-update",
+				enter: "write-update",
 				rows,
 				actions: taskActions(now),
 				empty: data.tasks.length

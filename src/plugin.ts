@@ -448,11 +448,13 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			}
 			// ── updates ──
 			case "add-update":
-				// Written in the drawer's composer or the quick view; otherwise the Updates dialog.
-				if (typeof p?.text === "string") {
-					answer = { task: rowId(), update: model.addUpdate(data, rowId(), p.text, t).id };
-					return true;
-				}
+				// Written in the drawer's composer or the quick view, which always send text. A write
+				// never only opens a dialog: without text it isn't handled.
+				if (typeof p?.text !== "string") return (unknown = true), false;
+				answer = { task: rowId(), update: model.addUpdate(data, rowId(), p.text, t).id };
+				return true;
+			case "write-update":
+				// A row's Add update when the drawer can't take it: the Updates dialog.
 				{
 					// On a stalled task, the update is its next step.
 					const task = model.findTask(data, rowId());

@@ -131,7 +131,9 @@ and an editable `updates` timeline. The row's actions show as buttons below (`pa
 their groups: flow, edit, order, other, then danger (Delete). Pane events carry
 `rowId`; `editInPlace` in `src/plugin.ts` applies form fields (status runs the lifecycle; Snooze
 opens the snooze dialog; `related` goes to `editRelations`), `add-update` with `text` adds an update, and `edit-update-text` edits
-one. The table's `enter` is `add-update`, whose `focus` is the composer; `edit` focuses the name.
+one. The row's Add update and the table's `enter` are `write-update` (a `view`), whose `focus` is
+the composer; the composer's own action is `add-update` (a `write`, with `text`), so an agent adding
+an update directly is asked once. `edit` focuses the name.
 Both open their dialogs when the host sends them instead (the window too narrow for the drawer).
 
 The Related field (`related`, in the drawer and the New task dialog) is a `tags` field whose keys
@@ -162,7 +164,7 @@ for narrow windows and for Change times…, which opens it on one update (`close
 
 A stalled task's Updates dialog has `resume`: titled *Next step*, it closes once the update is
 added, and that update brings the task back to Working on. `moveTo` opens it for a stalled
-task moving to Working on (a drag, the drawer's Status), as do `add-update` without text and
+task moving to Working on (a drag, the drawer's Status), as do `write-update` and
 `resume` when the host sends them.
 
 The Watch dialog (id `watch`, view state `WatchDialog`: `on`, a `repeat` id from `REPEATS`,

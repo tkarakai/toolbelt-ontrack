@@ -26,7 +26,8 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	watch: view("Opens the Watch dialog: who the task waits on and when to check in."),
 	// ── the rest of a task's actions ──
 	edit: view("Opens the Edit dialog."),
-	"add-update": write("Adds an update to the task with `text`; without text it opens the Updates dialog."),
+	"add-update": write("Adds an update to the task: its text is `text` (the drawer's composer, the quick view)."),
+	"write-update": view("Opens the task's Updates dialog (the Next step box for a stalled task); its Save adds the update. To add one directly, use add-update with text."),
 	relate: view("Opens the Relate dialog."),
 	"mark-read": write(),
 	"mark-unread": write(),
