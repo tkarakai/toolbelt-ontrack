@@ -1,0 +1,304 @@
+// Approval previews: what OnTrack tells the person an agent's run would do, and that describing
+// it changes nothing and sends nothing (the fake host's `preview()` throws if anything is sent).
+import { afterEach, expect, test } from "bun:test";
+import { PERSON, PREVIEW_LIMITS, type PluginMessage } from "@toolbelt/sdk";
+import { fakeHost } from "@toolbelt/sdk/testing";
+import { WORKFLOW_ACTIONS } from "../src/declarations";
+import { addTask, seed, type Data } from "../src/model";
+import { ontrack } from "../src/plugin";
+import { moment } from "../src/preview";
+
+const START = new Date(2026, 10, 14, 12, 0).getTime(); // Saturday noon
+const AGENT = "agent:s1:screen:tasks";
+const SETTINGS_AGENT = "agent:s1:screen:labels";
+let host: ReturnType<typeof fakeHost> | undefined;
+
+afterEach(() => {
+	const rejected = host?.rejected ?? [];
+	const invalid = host?.invalid ?? [];
+	host?.close();
+	host = undefined;
+	expect(rejected).toEqual([]);
+	expect(invalid).toEqual([]);
+});
+
+const CAPS = ["ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate"];
+
+/** Inbox: Fix login bug (#3), Reply to Anna (#2), Write spec (#1); #4 is snoozed, #5 watched, #6 settled. */
+function fixture(): Data {
+	const d = seed();
+	for (const name of ["Write spec", "Reply to Anna", "Fix login bug", "Call the bank", "Contract from Cobra", "Old report"]) addTask(d, { name, due: "", desc: "", labels: {} }, START - 3_600_000);
+	const task = (id: number) => d.tasks.find((t) => t.id === id)!;
+	Object.assign(task(4), { state: "snoozed", snoozedUntil: START + 86_400_000 });
+	Object.assign(task(5), { state: "watching", watch: { on: "Cobra team", since: START - 86_400_000, every: { n: 1, unit: "week" }, next: START + 3 * 86_400_000, checks: 0 } });
+	Object.assign(task(6), { state: "settled", settledAt: START - 86_400_000 });
+	d.order.inbox = [3, 2, 1];
+	return d;
+}
+
+async function start(initial: Data = fixture()) {
+	const saved: Data[] = [];
+	host = fakeHost(ontrack({ load: () => structuredClone(initial), save: (d) => saved.push(structuredClone(d)), now: () => START, readAfterMs: 50 }));
+	await host.hello(CAPS);
+	await host.open("screen:tasks");
+	await host.open("screen:labels");
+	await host.open("screen:tasks", AGENT);
+	await host.open("screen:labels", SETTINGS_AGENT);
+	return saved;
+}
+
+const agent = (name: string, payload?: unknown, surface = "screen:tasks", instance = AGENT) => host!.event(surface, name, payload, { instance, origin: "agent", agent: "Claude Code" });
+const preview = (name: string, payload?: unknown, surface = "screen:tasks", instance = AGENT) => host!.preview(surface, name, payload, { instance, agent: "Claude Code" });
+const tree = (surface: string, instance: string = PERSON): any =>
+	(host!.messages.filter((m): m is Extract<PluginMessage, { type: "render" }> => m.type === "render" && m.surface === surface && m.instance === instance).at(-1) as any)?.tree;
+const rows = (): any[] => tree("screen:tasks").children[0].rows;
+/** The drawer's Workflow field label for where a task is now, as the person's screen shows it. */
+const workflow = (id: number) => {
+	const form = rows().find((r) => r.id === String(id)).pane.find((n: any) => n.type === "form" && n.id === "task");
+	const field = form.fields.find((f: any) => f.id === "state");
+	return field.options.find((o: any) => o.value === field.value).label as string;
+};
+
+test("the previewed actions and the person-only Workflow field are declared", async () => {
+	await start();
+	const { actions, forms } = host!.declarations;
+	const previewed = Object.entries(actions).filter(([, a]) => (a as any).preview).map(([id]) => id).sort();
+	expect(previewed).toEqual(["add-update", "delete", "done", "reopen", "save", "settle", "snooze:3h", "snooze:evening", "snooze:monday", "snooze:tomorrow", "stall", "unstall", "unwatch", "wake", "work"]);
+	// The drawer's Workflow field is the person's: ToolBelt refuses agents filling it and points them to the moves.
+	expect(forms.task).toEqual({ effect: "write", fields: { state: { agent: false, describe: WORKFLOW_ACTIONS } } });
+	// Every action the describe names is one OnTrack declares, not a view-only opener disguised as a move.
+	for (const id of ["work", "done", "stall", "unstall", "snooze:3h", "snooze:evening", "snooze:tomorrow", "snooze:monday", "snooze", "watch", "wake", "unwatch", "settle", "reopen"]) {
+		expect(WORKFLOW_ACTIONS).toContain(` ${id}`);
+		expect(actions[id]).toBeDefined();
+	}
+	// The rest of the form stays open to agents.
+	expect(Object.keys((forms.task as any).fields)).toEqual(["state"]);
+});
+
+test("each workflow move says the task, from and to, and marks the Workflow field as it will read", async () => {
+	const d = fixture();
+	// #1 blocks #2: settling #1 unblocks it. #3 is being worked on.
+	d.tasks.find((t) => t.id === 1)!.relations.push({ task: 2, type: "blocks" });
+	Object.assign(d.tasks.find((t) => t.id === 3)!, { state: "working", sessions: [{ start: START - 60_000, by: "me" }] });
+	d.order = { inbox: [2, 1], working: [3] };
+	const saved = await start(d);
+	const cases: [string, number, string, string, string][] = [
+		["work", 2, "Starts working on **#2 Reply to Anna**", "Inbox", "Working on"],
+		["stall", 3, "Marks **#3 Fix login bug** stalled", "Working on", "Stalled"],
+		["unstall", 3, "Takes **#3 Fix login bug** out of Stalled", "Stalled", "Inbox"],
+		["wake", 4, "Ends the snooze of **#4 Call the bank**", "Snoozed", "Inbox"],
+		["unwatch", 5, "Stops watching **#5 Contract from Cobra**", "Watching", "Inbox"],
+		["reopen", 6, "Reopens **#6 Old report**", "Settled", "Inbox"],
+		["settle", 1, "Settles **#1 Write spec**", "Inbox", "Settled"],
+		["done", 2, "Stops working on **#2 Reply to Anna** for now", "Working on", "Inbox"],
+	];
+	for (const [name, id, opening, from, to] of cases) {
+		const before = workflow(id);
+		const writes = saved.length;
+		const p = await preview(name, { table: "tasks", rowId: String(id) });
+		expect(saved.length).toBe(writes);
+		expect(p.text).toStartWith(`${opening}: it moves from *${from}* to *${to}*.`);
+		expect(p.marks).toHaveLength(1);
+		expect(p.marks![0]).toMatchObject({ kind: "change", row: String(id), form: "task", field: "state", from: before });
+		// Then the agent's run does what the preview said: the field reads as the mark's `to`.
+		await agent(name, { table: "tasks", rowId: String(id) });
+		expect(workflow(id)).toBe(p.marks![0]!.to!);
+		if (name === "unwatch") expect(p.text).toContain("Watching for Cobra team ends.");
+		// Settling #1 unblocks #2, which shows as new.
+		if (name === "settle") expect(p.text).toContain("- **#2 Reply to Anna** shows as new: *Unblocked: #1 is settled*");
+	}
+});
+
+test("moves the event would refuse are declined with its reason", async () => {
+	const d = fixture();
+	Object.assign(d.tasks.find((t) => t.id === 3)!, { state: "stalled", stalledAt: START - 60_000 });
+	d.tasks.find((t) => t.id === 2)!.archived = true;
+	await start(d);
+	expect(await preview("settle", { rowId: "6" })).toEqual({ unavailable: "Already settled." });
+	expect(await preview("work", { rowId: "3" })).toEqual({ unavailable: "It's stalled: writing its next step (resume, or add-update) brings it back to Working on." });
+	expect(await preview("work", { rowId: "2" })).toEqual({ unavailable: "Unarchive it first (A)." });
+	// A task that's gone since the agent read the screen.
+	expect(await preview("settle", { rowId: "99" })).toEqual({ unavailable: "Task #99 no longer exists." });
+	expect(await preview("delete", { rowId: "99" })).toEqual({ unavailable: "Task #99 no longer exists." });
+	// Actions OnTrack doesn't describe get no preview.
+	expect(await preview("archive", { rowId: "1" })).toEqual({});
+	// With stalling off, stall can't run.
+	await agent("field", { form: "stall", field: "on", value: false }, "screen:labels", SETTINGS_AGENT);
+	await agent("work", { rowId: "1" });
+	expect(await preview("stall", { rowId: "1" })).toEqual({ unavailable: "Stalling is off in Settings." });
+});
+
+test("a snooze time says the concrete local time and marks the Workflow field", async () => {
+	await start();
+	const p = await preview("snooze:tomorrow", { rowId: "1" });
+	const tomorrow = new Date(2026, 10, 15, 9, 0).getTime();
+	expect(p.text).toBe(`Snoozes **#1 Write spec** until *${moment(tomorrow)}*: it moves from *Inbox* to *Snoozed*. It comes back to the Inbox then, or sooner when its due date arrives.`);
+	expect(p.marks).toEqual([{ kind: "change", row: "1", form: "task", field: "state", from: "Inbox", to: expect.stringContaining("Snoozed until") }]);
+	await agent("snooze:tomorrow", { rowId: "1" });
+	expect(workflow(1)).toBe(p.marks![0]!.to!);
+	// A snoozed task snoozed again stays in Snoozed with the new time.
+	const again = await preview("snooze:monday", { rowId: "1" });
+	expect(again.text).toContain(`until *${moment(new Date(2026, 10, 16, 9, 0).getTime())}*: it stays in *Snoozed*.`);
+	expect(again.marks![0]).toMatchObject({ from: p.marks![0]!.to });
+	// "This evening" is offered until 17:30; at noon it's ahead, so it's described.
+	expect((await preview("snooze:evening", { rowId: "2" })).text).toContain(moment(new Date(2026, 10, 14, 18, 0).getTime()));
+});
+
+test("a snooze time that has passed is declined", async () => {
+	const saved: Data[] = [];
+	host = fakeHost(ontrack({ load: () => fixture(), save: (d) => saved.push(d), now: () => new Date(2026, 10, 14, 19, 0).getTime() }));
+	await host.hello(CAPS);
+	await host.open("screen:tasks", AGENT);
+	expect(await preview("snooze:evening", { rowId: "1" })).toEqual({ unavailable: "That snooze time has passed; read the screen again." });
+});
+
+test("add-update quotes the agent's text as a value; on a stalled task it's the next step", async () => {
+	const d = fixture();
+	Object.assign(d.tasks.find((t) => t.id === 3)!, { state: "stalled", stalledAt: START - 60_000 });
+	const saved = await start(d);
+	const p = await preview("add-update", { rowId: "1", text: "Sent the **draft** to Anna\n\n- waiting\n" });
+	expect(p).toEqual({ text: "Adds an update to **#1 Write spec**:\n\n```\nSent the **draft** to Anna\n\n- waiting\n```" });
+	// Backticks in the text get a fence they can't close.
+	expect((await preview("add-update", { rowId: "1", text: "Ran ```bun test```" })).text).toContain("````\nRan ```bun test```\n````");
+	// A stalled task's update brings it back to Working on, and the Workflow field says so.
+	const stalled = await preview("add-update", { rowId: "3", text: "Next: call Anna" });
+	expect(stalled.text).toEndWith("It's the stalled task's next step: it moves from *Stalled* to *Working on*.");
+	expect(stalled.marks).toEqual([{ kind: "change", row: "3", form: "task", field: "state", from: workflow(3), to: expect.stringContaining("Working on") }]);
+	// What the model would refuse, and a payload without text, are declined.
+	expect(await preview("add-update", { rowId: "1", text: "   " })).toEqual({ unavailable: "Write what happened first." });
+	expect(await preview("add-update", { rowId: "1" })).toEqual({ unavailable: "There's no update text." });
+	// Long text is cut to the host's limit.
+	const long = await preview("add-update", { rowId: "1", text: "x".repeat(5_000) });
+	expect(long.text!.length).toBeLessThanOrEqual(PREVIEW_LIMITS.text);
+	expect(saved).toEqual([]);
+});
+
+test("delete says what goes, with its relations; subtasks stay, and the row is marked removed", async () => {
+	const d = fixture();
+	const task = (id: number) => d.tasks.find((t) => t.id === id)!;
+	task(2).relations.push({ task: 1, type: "parent" });
+	task(3).relations.push({ task: 1, type: "parent" });
+	task(1).relations.push({ task: 5, type: "blocks" });
+	task(1).updates.push({ id: 1, added: START, updated: START, text: "One" }, { id: 2, added: START, updated: START, text: "Two" });
+	await start(d);
+	const p = await preview("delete", { rowId: "1" });
+	expect(p.text).toBe(
+		"Deletes **#1 Write spec** for good, with its 2 updates.\n\nIts relations go too:\n\n- Blocks **#5 Contract from Cobra**\n\nIts subtasks stay, without a parent:\n\n- **#2 Reply to Anna**\n- **#3 Fix login bug**",
+	);
+	expect(p.marks).toEqual([{ kind: "remove", row: "1" }]);
+	expect((await preview("delete", { rowId: "4" })).text).toBe("Deletes **#4 Call the bank** for good.");
+});
+
+test("Saving a label edit that removes values lists the tasks that lose each value", async () => {
+	const d = fixture();
+	d.tasks.find((t) => t.id === 1)!.labels[3] = "High";
+	d.tasks.find((t) => t.id === 2)!.labels[3] = "High";
+	d.tasks.find((t) => t.id === 3)!.labels[3] = "Low";
+	d.tasks.find((t) => t.id === 4)!.labels[3] = "Medium";
+	const saved = await start(d);
+	await agent("edit-label", { rowId: "l3" }, "screen:labels", SETTINGS_AGENT);
+	/** The label editor's values list, in the agent's dialog. */
+	const values = (): any[] => {
+		let found: any;
+		const walk = (n: any): void => {
+			if (found || !n || typeof n !== "object") return;
+			if (n.id === "values" && Array.isArray(n.value)) found = n.value;
+			else Object.values(n).forEach(walk);
+		};
+		walk(tree("screen:labels", SETTINGS_AGENT).dialog);
+		return found;
+	};
+	// High and Low go; Medium stays.
+	await agent("field", { form: "label-values", field: "values", value: values().filter((v: any) => v.text === "Medium") }, "screen:labels", SETTINGS_AGENT);
+	const writes = saved.length;
+	const p = await preview("save", { dialog: "label" }, "screen:labels", SETTINGS_AGENT);
+	expect(saved.length).toBe(writes);
+	expect(p.text).toBe("Saves the label **Priority**:\n\n- Removes *High*, *Low*\n\n3 tasks lose their value:\n\n- *High*: **#1 Write spec**, **#2 Reply to Anna**\n- *Low*: **#3 Fix login bug**");
+	expect(p.marks).toEqual([{ kind: "change", form: "label-values", field: "values", from: "High, Medium, Low", to: "Medium" }]);
+	// Saving does what it said.
+	await agent("save", { dialog: "label" }, "screen:labels", SETTINGS_AGENT);
+	expect(saved.at(-1)!.tasks.filter((t) => t.labels[3] !== undefined).map((t) => t.id)).toEqual([4]);
+	// A rename keeps every task's value.
+	await agent("edit-label", { rowId: "l3" }, "screen:labels", SETTINGS_AGENT);
+	await agent("field", { form: "label-values", field: "values", value: values().map((v: any) => ({ ...v, text: "Normal" })) }, "screen:labels", SETTINGS_AGENT);
+	expect((await preview("save", { dialog: "label" }, "screen:labels", SETTINGS_AGENT)).text).toBe("Saves the label **Priority**:\n\n- Renames *Medium* → *Normal*");
+});
+
+test("each dialog's Save describes the draft as it will be saved", async () => {
+	const d = fixture();
+	d.tasks.find((t) => t.id === 1)!.due = "2026-11-20";
+	await start(d);
+	// New task, starting in Working on, with a label and a relation.
+	await agent("new-task");
+	await agent("field", { form: "task-draft", field: "name", value: "Plan *the* launch" });
+	await agent("field", { form: "task-draft", field: "labels", value: [{ key: "3", value: "High" }] });
+	await agent("field", { form: "task-draft", field: "related", value: [{ key: "blocks", value: "#2 Reply to Anna" }] });
+	await agent("field", { form: "task-draft", field: "state", value: "working" });
+	expect((await preview("save", { dialog: "task" })).text).toBe("Adds **#7 Plan \\*the\\* launch** and moves it to *Working on*.\n\n- Labels: *Priority: High*\n- Blocks **#2 Reply to Anna**");
+	await agent("dialog-close");
+	// A new task without a name is declined with the dialog's own message.
+	await agent("new-task");
+	expect(await preview("save", { dialog: "task" })).toEqual({ unavailable: "A task needs a name." });
+	await agent("dialog-close");
+	// Edit: each change, marked on the dialog's fields.
+	await agent("edit", { rowId: "1" });
+	await agent("field", { form: "task-draft", field: "name", value: "Write the spec" });
+	await agent("field", { form: "task-draft", field: "due", value: "" });
+	await agent("field", { form: "task-draft", field: "desc", value: "Outline first" });
+	const edit = await preview("save", { dialog: "task" });
+	expect(edit.text).toBe("Saves **#1 Write spec**:\n\n- Name: *Write spec* → *Write the spec*\n- Due: *Fri, Nov 20* → *none*\n- The description changes");
+	expect(edit.marks).toEqual([
+		{ kind: "change", form: "task-draft", field: "name", from: "Write spec", to: "Write the spec" },
+		{ kind: "change", form: "task-draft", field: "due", from: "Fri, Nov 20", to: "none" },
+		{ kind: "change", form: "task-draft", field: "desc" },
+	]);
+	await agent("dialog-close");
+	// Snooze dialog: its time, and the Workflow field.
+	await agent("snooze", { rowId: "2" });
+	await agent("field", { form: "snooze", field: "until", value: "2026-11-18T14:30" });
+	const snooze = await preview("save", { dialog: "snooze" });
+	expect(snooze.text).toStartWith(`Snoozes **#2 Reply to Anna** until *${moment(new Date(2026, 10, 18, 14, 30).getTime())}*: it moves from *Inbox* to *Snoozed*.`);
+	expect(snooze.marks).toEqual([{ kind: "change", row: "2", form: "task", field: "state", from: "Inbox", to: expect.stringContaining("Snoozed until") }]);
+	await agent("dialog-close");
+	// Watch dialog: who, how often, when.
+	await agent("watch", { rowId: "3" });
+	await agent("field", { form: "watch", field: "on", value: "Anna" });
+	await agent("field", { form: "watch", field: "next", value: "2026-11-21T09:00" });
+	const watch = await preview("save", { dialog: "watch" });
+	expect(watch.text).toBe(`Watches **#3 Fix login bug**: it moves from *Inbox* to *Watching*.\n\n- Waiting on *Anna*\n- Every week; next check-in *${moment(new Date(2026, 10, 21, 9, 0).getTime())}*`);
+	expect(watch.marks![0]).toMatchObject({ row: "3", field: "state", from: "Inbox" });
+	await agent("dialog-close");
+	// Relate: which way the relation reads.
+	await agent("relate", { rowId: "3" });
+	await agent("field", { form: "relate", field: "type", value: "blocks" });
+	await agent("field", { form: "relate", field: "to", value: "1" });
+	expect((await preview("save", { dialog: "relate" })).text).toBe("Relates **#3 Fix login bug** to **#1 Write spec**: **#3 Fix login bug** *blocks* **#1 Write spec**.");
+	await agent("dialog-close");
+	// No dialog open in the agent's instance: declined.
+	expect(await preview("save", { dialog: "relate" })).toEqual({ unavailable: "No dialog is open; read the screen again." });
+});
+
+test("describing changes nothing: no message, no save, the same screens and dialogs", async () => {
+	const saved = await start();
+	await agent("snooze", { rowId: "2" });
+	const screens = () => JSON.stringify([tree("screen:tasks"), tree("screen:tasks", AGENT), tree("screen:labels")]);
+	const shown = screens();
+	const sent = host!.messages.length;
+	for (const [name, payload] of [
+		["work", { rowId: "1" }],
+		["settle", { rowId: "1" }],
+		["reopen", { rowId: "6" }],
+		["snooze:tomorrow", { rowId: "1" }],
+		["add-update", { rowId: "1", text: "Hello" }],
+		["delete", { rowId: "1" }],
+		["save", { dialog: "snooze" }],
+	] as [string, unknown][])
+		expect(await preview(name, payload)).toHaveProperty("text");
+	// Only the previews' answers were sent (the fake host throws on anything else), and nothing was saved.
+	expect(host!.messages.slice(sent).every((m) => m.type === "preview")).toBe(true);
+	expect(saved).toEqual([]);
+	// The next render shows the same data and the agent's dialog as it was.
+	await agent("field", { form: "nothing", field: "x", value: 1 });
+	expect(screens()).toBe(shown);
+	expect(tree("screen:tasks", AGENT).dialog).toMatchObject({ id: "snooze" });
+});

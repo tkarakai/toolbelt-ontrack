@@ -50,8 +50,8 @@ groups as pills), `ui.row-dot` (the overdue dot), `ui.pane-buttons` (the drawer'
 lists), `ui.tag-open` (a Related pill's task is a link; on Toolbelt 0.3.22 and later its
 relation opens the picker) and `ui.duration-field` (the Stalling settings). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, and `ui.filter-sections`
-groups the Workflow filter's menu. The package is portable JavaScript, uses SDK 0.7.0 (plugin
-protocol 3) and needs Toolbelt 0.10.0 or newer (`requires.host`; the release tooling probes
+groups the Workflow filter's menu. The package is portable JavaScript, uses SDK 0.8.0 (plugin
+protocol 3, approval previews and person-only fields) and needs Toolbelt 0.11.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Subtasks
@@ -66,7 +66,8 @@ the task's own row (cells, actions, targets, pane) with its state pill always sh
 `contextSelect` lets it be selected and makes its events name the task. Following their parent, `placement` puts each shown task in its
 top parent's group (`groupTasks` reads that task's values). Parents carry a `settled/total` tag. `indent` (⌥→, its `targets` the task above) and
 `outdent` (⌥←) set the parent; a `reorder` with `onto` (the table's `reorderOnto`) does too. Each
-offers Undo.
+offers Undo. A `reorder` whose `before` is a context row (`c<task>@<group>`) lands where that row
+shows: before the first task in the section under it (`placeBefore`).
 
 ### Filters and grouping
 
@@ -184,8 +185,8 @@ its relations, and order. The clock (`tick`) and drags (`drop`) call it too.
 Each move has one action id, and `actionsFor` derives a row's moves from the table
 (`actionFor`): P is `work` from the Inbox and, back to the Inbox, `done` (Working on), `unstall`
 (Stalled), `wake` (Snoozed), `unwatch` (Watching) and `reopen` (Settled); ⇧P `stall` (only while
-stalling is on), Z `snooze`, W `watch`, S `settle`, and S on a settled task `unsettle` (Not
-done, back to the Inbox like `reopen`), so S toggles done. Stalled → Working on is `resume` (Write the
+stalling is on), Z `snooze`, W `watch` and S `settle`. Settling is one-way: a settled task
+offers nothing on S, and `reopen` (P) is the way back. Stalled → Working on is `resume` (Write the
 next step, `focus: "update"`): it lands in the drawer's update box, and the update brings the
 task back. In the plugin, every entry point (row actions, drags, the drawer's Status, the quick
 view) goes through `moveTo`: Snoozed and Watching open their dialog (from the quick view, in the
@@ -250,13 +251,31 @@ moves, edits, Save, Undo and the rest are `write`; deletes are `destructive`. `a
 effect: `add-update` without text, `work` on a stalled task (only the next step would open) and
 `resume` on a task that isn't stalled (it would move it) aren't handled, so a tree drawn before
 the task changed can't make one id do the other's job. The drawer's Workflow is a field of the
-`write` form `task`, so an agent setting it to Snoozed or Watching (or a stalled task to Working
-on) is asked once for the field, which only opens that dialog, and again at its Save; the
-`snooze`, `watch` and `resume` actions open the same dialogs without asking. Dialog forms (`task-draft`, `relate`, `snooze`,
+`write` form `task`, and choosing Snoozed or Watching there (or Working on for a stalled task)
+only opens a dialog, which would cost an agent two approvals; so the field is the person's
+(`fields.state: { agent: false, describe: WORKFLOW_ACTIONS }`): Toolbelt shows it to agents as
+"person only" and refuses filling it, and agents use the move actions, whose `snooze`, `watch`
+and `resume` open the same dialogs without asking. Dialog forms (`task-draft`, `relate`, `snooze`,
 `watch`, `update-new`, `update-edit`, `label`, `label-values`, `label-color`, `relationType`) are
 `view`: drafts until Save. The drawer's `task` and Settings' `stall` are `write`. The New task
-and Edit dialogs' form is `task-draft`, apart from the drawer's `task`. Nothing is `agent:
+and Edit dialogs' form is `task-draft`, apart from the drawer's `task`. No action is `agent:
 false`. Toolbelt rejects a render that uses an undeclared id; the tests fail on any.
+
+**Approval previews.** The moves (`work`, `done`, `wake`, `unwatch`, `reopen`, `unstall`,
+`stall`, `settle`), the Snooze menu's times, `add-update`, `delete` and every dialog's `save` are
+declared `preview: true`. Before Toolbelt asks the person to allow an agent's run of one, it asks
+`onPreview`, and `describe` in `src/preview.ts` answers in light Markdown: the task, from → to
+with the concrete local time for a snooze, the update's text quoted as a code block, what a delete
+takes (updates, relations; subtasks stay without a parent), the tasks that lose each value in a
+label edit, and each dialog's draft as it will be saved. Marks point at what changes: the drawer's
+Workflow field (`row`, form `task`, field `state`, `from`/`to` as the field's option labels read
+before and after), a dialog's fields (`task-draft`, `label`, `label-values`), or the deleted row
+(`remove`). An added update gets none: the new entry isn't in the timeline yet. `describe` never
+changes anything: it catches the clock up on a copy, runs the model's own functions (`transition`,
+`addUpdate`, `updateLabel`, …) on another copy and compares, so a payload the event would refuse
+is declined with the same message (`{ unavailable }`), as is a task that's gone or a Save with no
+dialog open. The Snooze and Watch dialogs' drafts are read by the same helpers the events use
+(`snoozeUntil`, `watchInput`).
 
 An agent acts the way the person does, through the same events in its own instance: it opens
 New task, Relate, Snooze, Watch or a label's editor, fills the draft, and presses Save, which
@@ -279,7 +298,8 @@ marks a task read for an agent: only the person's `select` reads.
 | `src/ui.ts` | Pure tree builders for both screens, dialogs and the quick view. |
 | `assets/` | The state icons (`state-*.svg`), declared under `assets` in the manifest and copied into the package by `scripts/build.ts`. Monochrome: they use `currentColor`, so Toolbelt tints them with the text color. |
 | `src/declarations.ts` | Every action and form id with its effect (protocol 3 declarations). |
-| `src/plugin.ts` | SDK lifecycle, declarations, event dispatch and results, each instance's dialog, Undo and the wake timer; saves after each change. |
+| `src/plugin.ts` | SDK lifecycle, declarations, event dispatch and results, previews, each instance's dialog, Undo and the wake timer; saves after each change. |
+| `src/preview.ts` | Approval previews: what an agent's event would do, computed on copies of the data. Pure. |
 | `src/index.ts` | Production entry: binds the plugin to `dataDir()`. |
 | `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8. |
 | `scripts/` | Build, package and clean-archive verification. |
@@ -359,6 +379,8 @@ latest work session or update, `lastWork`; a Status filter showing Working on sh
 `test/model.test.ts` covers the rules, `test/lifecycle.test.ts` the sections, transitions,
 ordering, drops and clock, `test/plugin.test.ts` drives the real plugin through the
 SDK's fake host (which checks every message and rejects renders with undeclared ids: each test
-fails on any), including agents acting in their own instances, and `test/store.test.ts` covers
+fails on any), including agents acting in their own instances, `test/preview.test.ts` each
+preview's text, marks and declines through the fake host's `preview()` (which fails if anything
+is sent while describing) and that previews change no data, and `test/store.test.ts` covers
 persistence and the migration process.
 `scripts/verify-package.ts` runs the built archive from an empty temporary folder.
