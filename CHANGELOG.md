@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.17.0 — 2026-11-29
 - **See what an agent's change will do before you allow it.** When ToolBelt asks you, OnTrack describes the change in its own words: the task and where it moves (from Inbox to Snoozed, until the exact time), the update's text, what deleting a task takes with it (its updates and relations; its subtasks stay), which tasks lose which value when a label edit removes values, and what a dialog's Save will save. **View details** highlights the task's Workflow field as it will read after the change.
 - Agents change a task's workflow with its actions (Start, Done for now, Snooze…, Watch…, Settle, Reopen…). The drawer's Workflow field is yours: agents can't fill it, so a snooze or watch asks you once instead of twice.
 - **Settling is one-way again**: S on a settled task does nothing. Reopen it with P (Back to Inbox).
