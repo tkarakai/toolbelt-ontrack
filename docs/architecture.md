@@ -131,7 +131,9 @@ and an editable `updates` timeline. The row's actions show as buttons below (`pa
 their groups: flow, edit, order, other, then danger (Delete). Pane events carry
 `rowId`; `editInPlace` in `src/plugin.ts` applies form fields (status runs the lifecycle; Snooze
 opens the snooze dialog; `related` goes to `editRelations`), `add-update` with `text` adds an update, and `edit-update-text` edits
-one. The table's `enter` is `add-update`, whose `focus` is the composer; `edit` focuses the name.
+one. The row's Add update and the table's `enter` are `write-update` (a `view`), whose `focus` is
+the composer; the composer's own action is `add-update` (a `write`, with `text`), so an agent adding
+an update directly is asked once. `edit` focuses the name.
 Both open their dialogs when the host sends them instead (the window too narrow for the drawer).
 
 The Related field (`related`, in the drawer and the New task dialog) is a `tags` field whose keys
@@ -162,7 +164,7 @@ for narrow windows and for Change times…, which opens it on one update (`close
 
 A stalled task's Updates dialog has `resume`: titled *Next step*, it closes once the update is
 added, and that update brings the task back to Working on. `moveTo` opens it for a stalled
-task moving to Working on (a drag, the drawer's Status), as do `add-update` without text and
+task moving to Working on (a drag, the drawer's Status), as do `write-update` and
 `resume` when the host sends them.
 
 The Watch dialog (id `watch`, view state `WatchDialog`: `on`, a `repeat` id from `REPEATS`,
@@ -244,7 +246,13 @@ The manifest's `agent.access` is `act`. `src/declarations.ts` declares every act
 and toasts use (`ACTIONS`, including each Snooze menu time) and every form (`FORMS`), with its
 effect: opening a dialog or the Next step box, following a relation and `update-back` are `view`;
 moves, edits, Save, Undo and the rest are `write`; deletes are `destructive`. `add-update` is
-`write` because with `text` it adds an update. Dialog forms (`task-draft`, `relate`, `snooze`,
+`write` because with `text` it adds an update. A handler never does more or less than its
+effect: `add-update` without text, `work` on a stalled task (only the next step would open) and
+`resume` on a task that isn't stalled (it would move it) aren't handled, so a tree drawn before
+the task changed can't make one id do the other's job. The drawer's Workflow is a field of the
+`write` form `task`, so an agent setting it to Snoozed or Watching (or a stalled task to Working
+on) is asked once for the field, which only opens that dialog, and again at its Save; the
+`snooze`, `watch` and `resume` actions open the same dialogs without asking. Dialog forms (`task-draft`, `relate`, `snooze`,
 `watch`, `update-new`, `update-edit`, `label`, `label-values`, `label-color`, `relationType`) are
 `view`: drafts until Save. The drawer's `task` and Settings' `stall` are `write`. The New task
 and Edit dialogs' form is `task-draft`, apart from the drawer's `task`. Nothing is `agent:

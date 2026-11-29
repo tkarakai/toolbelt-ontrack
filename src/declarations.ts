@@ -26,7 +26,8 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	watch: view("Opens the Watch dialog: who the task waits on and when to check in."),
 	// ── the rest of a task's actions ──
 	edit: view("Opens the Edit dialog."),
-	"add-update": write("Adds an update to the task with `text`; without text it opens the Updates dialog."),
+	"add-update": write("Adds an update to the task: its text is `text` (the drawer's composer, the quick view)."),
+	"write-update": view("Opens the task's Updates dialog (the Next step box for a stalled task); its Save adds the update. To add one directly, use add-update with text."),
 	relate: view("Opens the Relate dialog."),
 	"mark-read": write(),
 	"mark-unread": write(),
@@ -40,7 +41,7 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	"new-task": view("Opens the New task dialog."),
 	"quick-task": write("Adds a task named `text` to the Inbox."),
 	// ── updates ──
-	"edit-update-text": write(),
+	"edit-update-text": write("Changes the update's text to `text` (the drawer's timeline). Change times… (edit-update) opens the editor instead."),
 	"edit-update": view("Opens an update to change its text and times."),
 	"update-back": view(),
 	"delete-update": { effect: "destructive" },

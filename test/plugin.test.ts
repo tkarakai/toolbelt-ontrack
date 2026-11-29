@@ -204,7 +204,7 @@ test("Undo restores what settle, archive and delete changed, but only briefly", 
 	// Archived is a Status value: shown, it's the last group, collapsed and dimmed.
 	await event("filter", { filter: "workflow-state", values: [] });
 	expect(table().sections.at(-1)).toMatchObject({ id: "archived", label: "Archived", collapsed: true, muted: true });
-	expect(rows().filter((r) => groupOf(r) === "archived").map((r) => [r.id, r.actions])).toEqual([["3", ["unarchive", "edit", "add-update", "delete"]]]);
+	expect(rows().filter((r) => groupOf(r) === "archived").map((r) => [r.id, r.actions])).toEqual([["3", ["unarchive", "edit", "write-update", "delete"]]]);
 	await event("unarchive", { rowId: "3" });
 	expect(bySection().inbox[0]).toBe("Fix login bug");
 });
@@ -357,8 +357,8 @@ test("updates: add several from the dialog, edit one with its times, delete with
 	const dialog = () => tree("screen:tasks").dialog;
 	const composer = () => dialog().children.find((c: any) => c.type === "form");
 	const timeline = () => dialog().children.find((c: any) => c.type === "timeline");
-	expect(rows().find((r) => r.id === "2").actions).toContain("add-update");
-	await event("add-update", { rowId: "2" });
+	expect(rows().find((r) => r.id === "2").actions).toContain("write-update");
+	await event("write-update", { rowId: "2" });
 	expect(dialog()).toMatchObject({ id: "updates", title: "Updates · #2 Reply to Anna" });
 	expect(composer()).toMatchObject({ id: "update-new", fields: [{ type: "textarea", id: "text-1", markdown: true, autofocus: true, value: "" }] });
 	expect(timeline()).toMatchObject({ entries: [], empty: { title: "No updates yet" } });
@@ -459,8 +459,8 @@ test("the drawer edits a task in place: name, status, due, labels, description, 
 	const updatesAt = pane.findIndex((n: any) => n.id === "updates");
 	expect(pane[updatesAt - 1]).toMatchObject({ type: "text", tone: "muted" });
 	expect(pane[updatesAt - 1].text).toStartWith("Created ");
-	expect(table().enter).toBe("add-update");
-	expect(table().actions.find((a: any) => a.id === "add-update").focus).toBe("update");
+	expect(table().enter).toBe("write-update");
+	expect(table().actions.find((a: any) => a.id === "write-update").focus).toBe("update");
 
 	await event("field", { form: "task", field: "name", value: "Call Anna back", rowId: "1" });
 	await event("field", { form: "task", field: "due", value: "2026-11-20T17:00", rowId: "1" });
@@ -492,8 +492,8 @@ test("the drawer edits a task in place: name, status, due, labels, description, 
 	expect(task.updates.map((u) => u.text)).toEqual(["Left a voicemail", "She called back"]);
 	await event("edit-update-text", { rowId: "1", timeline: "updates", entryId: String(task.updates[0]!.id), text: "Left two voicemails" });
 	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)!.updates[0]!.text).toBe("Left two voicemails");
-	// Without text (the drawer can't show), Add update opens the dialog.
-	await event("add-update", { rowId: "1" });
+	// Without the drawer, a row's Add update (write-update) opens the dialog.
+	await event("write-update", { rowId: "1" });
 	expect(tree("screen:tasks").dialog.id).toBe("updates");
 });
 
@@ -1256,7 +1256,7 @@ test("every action and form a screen uses is declared, each with an honest effec
 		["relate", { rowId: "2" }],
 		["snooze", { rowId: "2" }],
 		["watch", { rowId: "2" }],
-		["add-update", { rowId: "2" }],
+		["write-update", { rowId: "2" }],
 	] as [string, unknown?][]) {
 		await event(name, payload);
 		expect(tree("screen:tasks").dialog).toBeDefined();
@@ -1425,4 +1425,46 @@ test("an agent edits a label's values as texts: kept values keep their colors, a
 		["Someday", expect.any(String)],
 	]);
 	expect(saved.at(-1)!.tasks.map((t): unknown => t.labels[3])).toEqual([undefined, "Low", undefined]);
+});
+
+test("Add update: the row's item only opens a dialog (a view); the composer's add-update is the change", async () => {
+	const { event } = await start(fixture());
+	const actions = (host!.messages.filter((m: any) => m.type === "hello" || m.type === "declarations").at(-1) as any).declarations.actions;
+	expect(actions["write-update"].effect).toBe("view");
+	expect(actions["add-update"].effect).toBe("write");
+	// Without text, add-update changes nothing and opens nothing.
+	const before = JSON.stringify(tree("screen:tasks"));
+	await event("add-update", { rowId: "2" });
+	expect(tree("screen:tasks").dialog).toBeUndefined();
+	expect(JSON.stringify(tree("screen:tasks"))).toBe(before);
+});
+
+test("work and resume each do only their own job: resume only opens the next step, and its Save is the one change", async () => {
+	const { saved, event } = await start(fixture());
+	await host!.open("screen:tasks", AGENT);
+	const state = () => saved.at(-1)!.tasks.find((t) => t.id === 2)!.state;
+	expect(host!.declarations.actions).toMatchObject({ work: { effect: "write" }, resume: { effect: "view" }, save: { effect: "write" } });
+	await event("work", { rowId: "2" });
+	// Not stalled: resume (a view) never moves the task.
+	let writes = saved.length;
+	expect(await agent("resume", { rowId: "2" })).toMatchObject({ handled: false });
+	expect(saved.length).toBe(writes);
+	expect(tree("screen:tasks", AGENT).dialog).toBeUndefined();
+	await event("stall", { rowId: "2" });
+	expect(state()).toBe("stalled");
+	// Stalled: work (a write) never only opens the next-step box.
+	writes = saved.length;
+	expect(await agent("work", { rowId: "2" })).toMatchObject({ handled: false });
+	expect(tree("screen:tasks", AGENT).dialog).toBeUndefined();
+	expect(saved.length).toBe(writes);
+	// resume opens it and changes nothing; its Save writes once and brings the task back.
+	expect(await agent("resume", { rowId: "2" })).toMatchObject({ handled: true });
+	expect(tree("screen:tasks", AGENT).dialog).toMatchObject({ id: "updates", title: "Next step · #2 Reply to Anna" });
+	expect(saved.length).toBe(writes);
+	clock += 60_000;
+	await agent("field", { form: "update-new", field: "text-1", value: "Next: reply" });
+	expect(saved.length).toBe(writes);
+	expect(await agent("save", { dialog: "updates" })).toMatchObject({ handled: true });
+	expect(saved.length).toBe(writes + 1);
+	expect(state()).toBe("working");
 });

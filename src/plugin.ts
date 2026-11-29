@@ -408,10 +408,15 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				return false;
 			}
 			// ── the state machine: each move's action, through `moveTo` ──
+			// `work` (a write) and `resume` (a view) each do only their own job, even on a tree drawn
+			// before the task stalled or came back: on a stalled task `work` would only open the next
+			// step, and on any other task `resume` would move it.
 			case "work":
+			case "resume":
+				if ((name === "resume") !== (model.findTask(data, rowId()).state === "stalled")) return (unknown = true), false;
+				return moveTo(model.findTask(data, rowId()), MOVES[name]!, c, surface, instance, before);
 			case "stall":
 			case "unstall":
-			case "resume":
 			case "done":
 			case "wake":
 			case "unwatch":
@@ -448,11 +453,13 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			}
 			// ── updates ──
 			case "add-update":
-				// Written in the drawer's composer or the quick view; otherwise the Updates dialog.
-				if (typeof p?.text === "string") {
-					answer = { task: rowId(), update: model.addUpdate(data, rowId(), p.text, t).id };
-					return true;
-				}
+				// Written in the drawer's composer or the quick view, which always send text. A write
+				// never only opens a dialog: without text it isn't handled.
+				if (typeof p?.text !== "string") return (unknown = true), false;
+				answer = { task: rowId(), update: model.addUpdate(data, rowId(), p.text, t).id };
+				return true;
+			case "write-update":
+				// A row's Add update when the drawer can't take it: the Updates dialog.
 				{
 					// On a stalled task, the update is its next step.
 					const task = model.findTask(data, rowId());
