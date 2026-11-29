@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.16.1 — 2026-11-29
 - An agent adding an update to a task asks you once: the row's Add update, which only opens the Updates dialog, no longer counts as a change itself.
 - For an agent, Start working on it never just opens the next-step box, and Write the next step never moves a task by itself, even from a screen drawn before the task stalled or came back.
 
