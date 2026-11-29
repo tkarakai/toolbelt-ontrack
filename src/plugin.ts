@@ -408,10 +408,15 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				return false;
 			}
 			// ── the state machine: each move's action, through `moveTo` ──
+			// `work` (a write) and `resume` (a view) each do only their own job, even on a tree drawn
+			// before the task stalled or came back: on a stalled task `work` would only open the next
+			// step, and on any other task `resume` would move it.
 			case "work":
+			case "resume":
+				if ((name === "resume") !== (model.findTask(data, rowId()).state === "stalled")) return (unknown = true), false;
+				return moveTo(model.findTask(data, rowId()), MOVES[name]!, c, surface, instance, before);
 			case "stall":
 			case "unstall":
-			case "resume":
 			case "done":
 			case "wake":
 			case "unwatch":

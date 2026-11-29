@@ -246,7 +246,13 @@ The manifest's `agent.access` is `act`. `src/declarations.ts` declares every act
 and toasts use (`ACTIONS`, including each Snooze menu time) and every form (`FORMS`), with its
 effect: opening a dialog or the Next step box, following a relation and `update-back` are `view`;
 moves, edits, Save, Undo and the rest are `write`; deletes are `destructive`. `add-update` is
-`write` because with `text` it adds an update. Dialog forms (`task-draft`, `relate`, `snooze`,
+`write` because with `text` it adds an update. A handler never does more or less than its
+effect: `add-update` without text, `work` on a stalled task (only the next step would open) and
+`resume` on a task that isn't stalled (it would move it) aren't handled, so a tree drawn before
+the task changed can't make one id do the other's job. The drawer's Workflow is a field of the
+`write` form `task`, so an agent setting it to Snoozed or Watching (or a stalled task to Working
+on) is asked once for the field, which only opens that dialog, and again at its Save; the
+`snooze`, `watch` and `resume` actions open the same dialogs without asking. Dialog forms (`task-draft`, `relate`, `snooze`,
 `watch`, `update-new`, `update-edit`, `label`, `label-values`, `label-color`, `relationType`) are
 `view`: drafts until Save. The drawer's `task` and Settings' `stall` are `write`. The New task
 and Edit dialogs' form is `task-draft`, apart from the drawer's `task`. Nothing is `agent:

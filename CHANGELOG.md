@@ -2,6 +2,7 @@
 
 ## Unreleased
 - An agent adding an update to a task asks you once: the row's Add update, which only opens the Updates dialog, no longer counts as a change itself.
+- For an agent, Start working on it never just opens the next-step box, and Write the next step never moves a task by itself, even from a screen drawn before the task stalled or came back.
 
 ## 0.16.0 — 2026-11-28
 - **AI agents can now work with your tasks when you allow it** (Settings → Agents, *Read and act*): create tasks through New task, relate, snooze and watch them through their dialogs, move them through the workflow, settle them, write updates and edit labels. ToolBelt asks you before each change, showing what it will do, unless you let that agent make changes for a while; deleting, and a label edit that takes values off tasks, always ask. An agent's dialogs are its own, so your open drafts stay yours, and its changes offer you Undo like your own. An agent that creates a task learns its number.

@@ -1438,3 +1438,33 @@ test("Add update: the row's item only opens a dialog (a view); the composer's ad
 	expect(tree("screen:tasks").dialog).toBeUndefined();
 	expect(JSON.stringify(tree("screen:tasks"))).toBe(before);
 });
+
+test("work and resume each do only their own job: resume only opens the next step, and its Save is the one change", async () => {
+	const { saved, event } = await start(fixture());
+	await host!.open("screen:tasks", AGENT);
+	const state = () => saved.at(-1)!.tasks.find((t) => t.id === 2)!.state;
+	expect(host!.declarations.actions).toMatchObject({ work: { effect: "write" }, resume: { effect: "view" }, save: { effect: "write" } });
+	await event("work", { rowId: "2" });
+	// Not stalled: resume (a view) never moves the task.
+	let writes = saved.length;
+	expect(await agent("resume", { rowId: "2" })).toMatchObject({ handled: false });
+	expect(saved.length).toBe(writes);
+	expect(tree("screen:tasks", AGENT).dialog).toBeUndefined();
+	await event("stall", { rowId: "2" });
+	expect(state()).toBe("stalled");
+	// Stalled: work (a write) never only opens the next-step box.
+	writes = saved.length;
+	expect(await agent("work", { rowId: "2" })).toMatchObject({ handled: false });
+	expect(tree("screen:tasks", AGENT).dialog).toBeUndefined();
+	expect(saved.length).toBe(writes);
+	// resume opens it and changes nothing; its Save writes once and brings the task back.
+	expect(await agent("resume", { rowId: "2" })).toMatchObject({ handled: true });
+	expect(tree("screen:tasks", AGENT).dialog).toMatchObject({ id: "updates", title: "Next step · #2 Reply to Anna" });
+	expect(saved.length).toBe(writes);
+	clock += 60_000;
+	await agent("field", { form: "update-new", field: "text-1", value: "Next: reply" });
+	expect(saved.length).toBe(writes);
+	expect(await agent("save", { dialog: "updates" })).toMatchObject({ handled: true });
+	expect(saved.length).toBe(writes + 1);
+	expect(state()).toBe("working");
+});

@@ -41,7 +41,7 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	"new-task": view("Opens the New task dialog."),
 	"quick-task": write("Adds a task named `text` to the Inbox."),
 	// ── updates ──
-	"edit-update-text": write(),
+	"edit-update-text": write("Changes the update's text to `text` (the drawer's timeline). Change times… (edit-update) opens the editor instead."),
 	"edit-update": view("Opens an update to change its text and times."),
 	"update-back": view(),
 	"delete-update": { effect: "destructive" },
