@@ -94,8 +94,13 @@ Subtasks choice of its own: what an agent looks at never changes what you see. W
 them through New task, relate, snooze and watch them through their dialogs, move them through the
 workflow, settle them, write updates and edit labels. Toolbelt asks you before each change unless
 you allow that agent's changes for a while, and always before deleting or before a label edit
-that takes values off tasks. An agent's dialogs are its own, so your open drafts stay yours, and
-a task an agent opens stays unread for you. Its changes offer you Undo like your own.
+that takes values off tasks. When it asks, OnTrack says in its own words what the change will do:
+the task and where it moves (from Inbox to Snoozed, until Mon, Nov 30, 9:00 AM), the update's
+text, what a delete takes with it and which tasks lose a label value, and **View details**
+highlights the task's Workflow field as it will read. An agent moves tasks with their actions
+(Start, Snooze…, Watch…, Settle, Reopen…), not the drawer's Workflow field, which stays yours.
+An agent's dialogs are its own, so your open drafts stay yours, and a task an agent opens stays
+unread for you. Its changes offer you Undo like your own.
 
 Groups show only when they have tasks, except at the top of a Workflow grouping, where each state
 you show is there even when empty, as before. Settled and Archived start collapsed. Grouping
@@ -175,9 +180,9 @@ A task is in one state at a time, and the table below is every move it can make:
 drag, the drawer's Workflow and the quick view all go through it, and anything else is refused
 with a hint (for example "Bring it back to the Inbox first (P), then start working on it.").
 **P** is the way back: it starts work from the Inbox and brings a task back to the Inbox from
-anywhere else. **Z**, **W** and **S** put a task in Snoozed, Watching or Settled, or change it
-when it's already there; **S** on a settled task marks it not done, back in the Inbox, so S
-toggles done. **⇧P** marks a task you're working on stalled; writing its next step
+anywhere else. **Z** and **W** put a task in Snoozed or Watching, or change the time when it's
+already there; **S** settles it. Settling is one-way: **S** on a settled task does nothing, and
+**P** (Back to Inbox) reopens it. **⇧P** marks a task you're working on stalled; writing its next step
 (**↵**) brings it back.
 
 | From \ key | **P** | **⇧P** | **Z** | **W** | **S** |
@@ -187,7 +192,7 @@ toggles done. **⇧P** marks a task you're working on stalled; writing its next 
 | **Stalled** | → Inbox (unread) | — | → Snoozed | → Watching | → Settled |
 | **Snoozed** | → Inbox (wake) | — | change the snooze time | → Watching | → Settled |
 | **Watching** | → Inbox (stop watching) | — | — | change the watch | → Settled |
-| **Settled** | → Inbox (reopen) | — | — | → Watching | → Inbox (Not done) |
+| **Settled** | → Inbox (reopen) | — | — | → Watching | — |
 | *Archived* | **A** unarchives; E edits, ⇧U adds an update, Delete | | | | |
 
 From Stalled, ↵ (an update) is the way back to Working on: see [Stalling](#stalling).

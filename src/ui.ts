@@ -273,9 +273,9 @@ function matches(data: Data, task: Task, s: ReturnType<typeof search>) {
 /**
  * Every task action; each row offers the ones that fit its state (`actionsFor`). The state
  * machine: P starts work from the Inbox and brings a task back to the Inbox from anywhere else;
- * Z, W and S put it in Snoozed, Watching or Settled, or change it when it's there; ⇧P marks a
- * task you're working on stalled, and the next step (an update) brings it back. A archives,
- * E edits, R relates, U marks read.
+ * Z, W and S put it in Snoozed, Watching or Settled (Z and W change the time when it's there;
+ * Settle is one-way, and P reopens a settled task); ⇧P marks a task you're working on stalled,
+ * and the next step (an update) brings it back. A archives, E edits, R relates, U marks read.
  */
 export function taskActions(now: number): Action[] {
 	return [
@@ -289,8 +289,6 @@ export function taskActions(now: number): Action[] {
 		{ id: "resume", label: "Write the next step", icon: "footprints", inline: true, group: "flow", focus: "update" },
 		{ id: "stall", label: "Mark stalled", icon: "hourglass", key: "shift+p", group: "flow" },
 		{ id: "settle", label: "Settle", icon: "check", key: "s", group: "flow" },
-		// S again on a settled task: done and not done are one key.
-		{ id: "unsettle", label: "Not done", icon: "rotate-ccw", key: "s", group: "flow" },
 		{
 			id: "snooze",
 			label: "Snooze…",
@@ -338,7 +336,6 @@ export function actionsFor(task: Task, stallOn = true): string[] {
 	if (task.archived) return ["unarchive", "edit", "write-update", "delete"];
 	const section = sectionOf(task);
 	const ids = TRANSITIONS[task.state].filter((to) => to !== "stalled" || stallOn).map((to) => actionFor(task, to));
-	if (task.state === "settled") ids.push("unsettle");
 	ids.push("edit", "write-update", "relate");
 	if (task.state !== "settled") ids.push(task.unread ? "mark-read" : "mark-unread");
 	if (section === "inbox" || section === "working") ids.push("up", "down");
@@ -566,6 +563,9 @@ function statusOptions(data: Data, task: Task, now: number) {
 		{ value: "settled", label: task.state === "settled" && task.settledAt ? `Settled ${at(task.settledAt)}` : "Settled" },
 	] satisfies { value: (typeof STATES)[number]; label: string }[]).filter((o) => reachable(o.value));
 }
+
+/** The drawer's Workflow field's label for where the task is now ("Snoozed until Nov 30, 9:00 AM"). */
+export const stateLabel = (data: Data, task: Task, now: number) => statusOptions(data, task, now).find((o) => o.value === task.state)?.label ?? task.state;
 
 /**
  * Where a task stands on stalling, as a section of the drawer (drawn like Parent or Updates): a

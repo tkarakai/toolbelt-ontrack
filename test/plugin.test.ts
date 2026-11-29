@@ -1115,6 +1115,20 @@ test("staying in their own group, a parent elsewhere shows dimmed above its subt
 	expect(rows()[1].cells.name.sub).toBeUndefined();
 });
 
+test("a drop before a parent's context row lands where that row shows, not at the end", async () => {
+	const d = family();
+	d.subtasks = "own";
+	addTask(d, { name: "Plan the week", due: "", desc: "", labels: {} }, START);
+	d.tasks.find((t) => t.id === 4)!.state = "working";
+	d.order = { inbox: [2, 1], working: [3, 4] };
+	const { saved, event } = await start(d);
+	expect(shape(rows()).map((r) => r[0])).toEqual(["1", "c1@working", "4"]);
+	// Working on shows #1 (in the Inbox) as context above its subtask #3: dropping #4 before that row.
+	await event("reorder", { table: "tasks", rowId: "4", section: "working", before: "c1@working" });
+	expect(saved.at(-1)!.order.working).toEqual([4, 3]);
+	expect(shape(rows()).map((r) => r[0])).toEqual(["1", "4", "c1@working"]);
+});
+
 test("following their parent, the family sits with it and subtasks say their own state", async () => {
 	const d = family();
 	d.subtasks = "parent";
@@ -1240,11 +1254,12 @@ test("every action and form a screen uses is declared, each with an honest effec
 		watch: { effect: "view" },
 		relate: { effect: "view" },
 		save: { effect: "write" },
-		settle: { effect: "write" },
-		unsettle: { effect: "write" },
-		delete: { effect: "destructive" },
+		settle: { effect: "write", preview: true },
+		delete: { effect: "destructive", preview: true },
 		"delete-label": { effect: "destructive" },
 	});
+	// Settle is one-way: Reopen is the way back.
+	expect(declarations.actions.unsettle).toBeUndefined();
 	expect(declarations.forms).toMatchObject({ task: { effect: "write" }, "task-draft": { effect: "view" }, snooze: { effect: "view" }, stall: { effect: "write" } });
 	// Every Snooze menu time there can be.
 	expect(Object.keys(declarations.actions).filter((id) => id.startsWith("snooze:"))).toEqual(["snooze:3h", "snooze:evening", "snooze:tomorrow", "snooze:monday"]);
@@ -1337,16 +1352,25 @@ test("an agent relates, snoozes and watches tasks through their dialogs", async 
 	expect(await agent("save", { dialog: "snooze" })).toMatchObject({ handled: false });
 });
 
-test("S settles a task and S again marks it not done", async () => {
-	const { event } = await start(fixture());
+test("S settles a task; S on a settled task does nothing, and Reopen (P) brings it back", async () => {
+	const { saved, event } = await start(fixture());
 	const keyed = (id: string) => table().actions.find((a: any) => a.id === id);
-	expect([keyed("settle").key, keyed("unsettle").key]).toEqual(["s", "s"]);
-	expect(rows().find((r) => r.id === "1").actions).not.toContain("unsettle");
+	expect(keyed("settle").key).toBe("s");
+	expect(keyed("unsettle")).toBeUndefined();
 	await event("settle", { rowId: "1" });
-	expect(rows().find((r) => r.id === "1").actions).toEqual(expect.arrayContaining(["unsettle", "reopen"]));
-	expect(rows().find((r) => r.id === "1").actions).not.toContain("settle");
-	await event("unsettle", { rowId: "1" });
+	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)!.state).toBe("settled");
+	// A settled task offers no action on S: the key does nothing there.
+	const settled = rows().find((r) => r.id === "1").actions as string[];
+	expect(settled.filter((id) => keyed(id)?.key === "s")).toEqual([]);
+	expect(settled).toContain("reopen");
+	expect(keyed("reopen").key).toBe("p");
+	// Settle sent anyway (a stale tree) is refused, and nothing changes.
+	const writes = saved.length;
+	expect(await event("settle", { rowId: "1" })).toMatchObject({ error: "Already settled." });
+	expect(saved.length).toBe(writes);
+	await event("reopen", { rowId: "1" });
 	expect(bySection().inbox).toContain("Write spec");
+	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)).toMatchObject({ state: "inbox", unread: true, unreadReason: "Reopened from Settled" });
 	expect(toasts().at(-1)).toMatchObject({ text: "#1 back in the Inbox", action: { id: "undo" } });
 });
 

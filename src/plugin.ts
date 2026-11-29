@@ -5,30 +5,15 @@
 // tasks, brings watched tasks back for their check-ins, announces due dates, stalls tasks left
 // untouched and reminds you of stalled ones; probe mode starts no timers.
 import { HUES, PERSON, type Context, type EventInfo, type Hue, type PluginDefinition, type TagValue, type View as SdkView } from "@toolbelt/sdk";
-import { ACTIONS, FORMS } from "./declarations";
+import { ACTIONS, FORMS, MOVES } from "./declarations";
 import * as display from "./display";
 import * as life from "./lifecycle";
 import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
-import { applyValues, attention, fieldValue, fromTagValues, labelDraft, labelInput, newTaskStart, quickView, relatedEntries, relatedId, REPEATS, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type View } from "./ui";
+import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
+import { applyValues, attention, fieldValue, fromTagValues, labelDraft, labelInput, newTaskStart, quickView, relatedEntries, relatedId, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type View } from "./ui";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
-
-/** Each move's action id and the state it moves the task to (see `actionFor` in ui.ts). */
-const MOVES: Record<string, model.TaskState> = {
-	work: "working",
-	done: "inbox",
-	wake: "inbox",
-	unwatch: "inbox",
-	reopen: "inbox",
-	unsettle: "inbox",
-	unstall: "inbox",
-	stall: "stalled",
-	resume: "working",
-	snooze: "snoozed",
-	watch: "watching",
-	settle: "settled",
-};
 
 /** How long an Undo stays offered: as long as Toolbelt shows a toast with a button. */
 export const UNDO_MS = 8_000;
@@ -167,6 +152,22 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	}
 
 	/**
+	 * Where a drop lands in `section`'s order: before task `at` when it's there; when `at` lives
+	 * elsewhere and only stands in the section as its tasks' context row, before the first of
+	 * those tasks, which is where the context row shows; at the end otherwise.
+	 */
+	function placeBefore(id: number, section: "inbox" | "working", at: number | null): number | null {
+		if (at === null) return null;
+		const shown = life.inSection(data, section).map((t) => t.id).filter((x) => x !== id);
+		if (shown.includes(at)) return at;
+		const under = (x: number) => {
+			for (let p = model.parentOf(data, x), depth = 0; p !== undefined && depth < 64; p = model.parentOf(data, p), depth++) if (p === at) return true;
+			return false;
+		};
+		return shown.find(under) ?? null;
+	}
+
+	/**
 	 * A drag into a group: the drop means every value along the group's path. Labels and the due
 	 * date change first; then Archived archives (out of it unarchives), and a state is that move,
 	 * like its key (`moveTo`, so Snoozed and Watching open their dialog). Within the task's own
@@ -207,7 +208,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 		const to = status === undefined ? undefined : display.stateOf(status);
 		// Out of Archived into a state: unarchived first, then that move.
 		if (wasArchived && to) life.unarchive(data, task.id, t);
-		const place = to === "inbox" || to === "working" ? at : null;
+		const place = to === "inbox" || to === "working" ? placeBefore(task.id, to, at) : null;
 		if (!to || to === task.state) {
 			// Its own state: a drop reorders Inbox and Working on.
 			if (to) life.drop(data, task.id, to, place, t);
@@ -301,7 +302,7 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		const { instance } = ev;
 		const dialog = dialogs.get(instance);
 		const setDialog = (next: Dialog | undefined) => (next ? dialogs.set(instance, next) : dialogs.delete(instance));
-		const rowId = () => Number(String(p?.rowId ?? "").replace(/^[lr]/, ""));
+		const rowId = () => rowTask(p);
 		const t = now();
 		const name2 = (id: number) => `#${id}`;
 		/** The task and update an update action is about: from the timeline or a drawer item. */
@@ -340,7 +341,9 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 					offerUndo(c, `#${rowId()} is now a subtask of #${parent}`, before);
 					return true;
 				}
-				return dropInto(model.findTask(data, rowId()), String(p?.section ?? ""), p?.before ? Number(p.before) : null, c, surface, instance, before);
+				// `before` may be a context row (`c<id>@<group>`): a parent standing in this group.
+				const next = p?.before ? Number(/^c(\d+)@/.exec(String(p.before))?.[1] ?? p.before) : null;
+				return dropInto(model.findTask(data, rowId()), String(p?.section ?? ""), Number.isInteger(next) ? next : null, c, surface, instance, before);
 			}
 			// ⌥→ goes under the task above; ⌥← moves out to the parent's parent.
 			case "indent": {
@@ -424,7 +427,6 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			case "snooze":
 			case "watch":
 			case "settle":
-			case "unsettle":
 				return moveTo(model.findTask(data, rowId()), MOVES[name]!, c, surface, instance, before);
 			case "archive":
 				life.archive(data, rowId(), t);
@@ -566,22 +568,13 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 					const inverse = dialog.type.startsWith("~");
 					model.relate(data, dialog.from, dialog.type.replace(/^~/, ""), Number(dialog.to), inverse, t);
 				} else if (dialog.kind === "snooze") {
-					const due = model.parseDue(dialog.until) ?? "";
-					if (!due) throw new InvalidInput("Choose when it should come back.");
-					const until = model.dueAt(due.includes("T") ? due : `${due}T09:00`);
+					const until = snoozeUntil(dialog);
 					life.transition(data, dialog.id, "snoozed", { until }, t);
 					setDialog(undefined);
 					offerUndo(c, `Snoozed ${name2(dialog.id)} until ${new Date(until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`, before);
 					return true;
 				} else if (dialog.kind === "watch") {
-					const repeat = REPEATS.find((r) => r.id === dialog.repeat) ?? REPEATS[0]!;
-					let next: number | undefined;
-					if (repeat.id !== "none") {
-						const due = model.parseDue(dialog.next) ?? "";
-						if (!due) throw new InvalidInput("Choose when to check in, or No reminders.");
-						next = model.dueAt(due.includes("T") ? due : `${due}T09:00`);
-					}
-					life.transition(data, dialog.id, "watching", { watch: { on: dialog.on, every: repeat.every, next, note: dialog.note } }, t);
+					life.transition(data, dialog.id, "watching", { watch: watchInput(dialog) }, t);
 					setDialog(undefined);
 					offerUndo(c, `${dialog.checkIn ? "Still watching" : "Watching"} ${name2(dialog.id)} · ${nextCheckIn(dialog.id)}`, before);
 					return true;
@@ -663,6 +656,11 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				clearTimeout(reading);
 				readingId = undefined;
 			}
+		},
+		// What an agent's run would do, for the person to read before allowing it (preview.ts):
+		// computed on a copy, so nothing changes and nothing is sent.
+		onPreview(_surface, name, payload, _c, ev) {
+			return describe(loadOnce(), dialogs.get(ev.instance), name, payload, now());
 		},
 		// An agent's instance closes with its dialog; the person's dialog stays for their next look.
 		onClose(_surface, _c, { instance, origin }) {
