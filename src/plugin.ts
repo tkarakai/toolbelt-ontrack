@@ -245,7 +245,9 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 		const input = { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } };
 		if (field === "related") return editRelations(task, Array.isArray(value) ? (value as TagValue[]) : [], c, before);
 if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? value : []);
-		else if (field === "name" || field === "due" || field === "desc") input[field] = String(value);
+		else if (field === "name" || field === "due") input[field] = String(value);
+		// `description` (unlabeled, so ToolBelt's records name it by its id); `desc` before 0.18.1.
+		else if (field === "description" || field === "desc") input.desc = String(value);
 		else return false;
 		model.updateTask(data, task.id, input, t);
 		return true;

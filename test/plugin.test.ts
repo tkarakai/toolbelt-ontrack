@@ -511,7 +511,7 @@ test("the due picker and snooze picker get placeholders and presets; description
 	const until = tree("screen:tasks").dialog.children[0].fields[0];
 	expect(until.presets.map((p: any) => p.label)).toEqual(["3 hours", "This evening", "Tomorrow 9:00", "Next Monday 9:00"]);
 	expect(until.presets[2].value).toBe("2026-11-15T09:00");
-	const desc = paneNode("1", "task").fields.find((f: any) => f.id === "desc");
+	const desc = paneNode("1", "task").fields.find((f: any) => f.id === "description");
 	expect(desc).toMatchObject({ type: "textarea", label: "", value: "# Plan\n\n- ship", markdown: true });
 });
 
@@ -526,7 +526,7 @@ test("the drawer edits a task in place: name, status, due, labels, description, 
 	const { event, saved } = await start(fixture());
 	const form = () => paneNode("1", "task");
 	expect(form()).toMatchObject({ type: "form", appearance: "inline" });
-	expect(form().fields.map((f: any) => f.id)).toEqual(["name", "state", "due", "labels", "related", "desc"]);
+	expect(form().fields.map((f: any) => f.id)).toEqual(["name", "state", "due", "labels", "related", "description"]);
 	// The id sits above the title (and before it in the table); when it was made, just above the updates.
 	expect(form().fields[0].note).toBe("#1");
 	expect(rows().find((r) => r.id === "1").cells.name.prefix).toEqual({ text: "#1" });
@@ -540,9 +540,13 @@ test("the drawer edits a task in place: name, status, due, labels, description, 
 
 	await event("field", { form: "task", field: "name", value: "Call Anna back", rowId: "1" });
 	await event("field", { form: "task", field: "due", value: "2026-11-20T17:00", rowId: "1" });
-	await event("field", { form: "task", field: "desc", value: "**Soon**", rowId: "1" });
+	await event("field", { form: "task", field: "description", value: "**Soon**", rowId: "1" });
 	let task = saved.at(-1)!.tasks.find((t) => t.id === 1)!;
 	expect([task.name, task.due, task.desc]).toEqual(["Call Anna back", "2026-11-20T17:00", "**Soon**"]);
+	// The field's id before 0.18.1 still works (an agent's stale read).
+	expect(await event("field", { form: "task", field: "desc", value: "**Sooner**", rowId: "1" })).not.toBe(false);
+	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)!.desc).toBe("**Sooner**");
+	await event("field", { form: "task", field: "description", value: "**Soon**", rowId: "1" });
 	// An empty name is refused, and the task stays as it was.
 	await event("field", { form: "task", field: "name", value: " ", rowId: "1" });
 	expect(toasts().at(-1)).toMatchObject({ text: "A task needs a name.", tone: "error" });

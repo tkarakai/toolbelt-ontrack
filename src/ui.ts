@@ -760,7 +760,7 @@ export function taskPane(data: Data, task: Task, now: number): Node[] {
 				{ type: "tags", id: "labels", label: "Labels", value: toTagValues(task.labels), keys: tagKeys(data) },
 				// Relations are added like labels: + Add, the relation, then the task.
 				...(data.relationTypes.length ? [{ type: "tags" as const, id: "related", label: "Related", value: relatedEntries(data, task.id).map((e) => e.value), keys: relatedKeys(data, task.id), open: GO_TO_RELATED }] : []),
-				{ type: "textarea", id: "desc", label: "", value: task.desc, markdown: true, rows: 6, placeholder: "Add a description…" },
+				{ type: "textarea", id: "description", label: "", value: task.desc, markdown: true, rows: 6, placeholder: "Add a description…" },
 			],
 		},
 		...(task.watch && task.state !== "settled" ? [{ type: "text" as const, text: watchFacts(task, now), tone: "muted" as const }] : []),

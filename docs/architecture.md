@@ -356,8 +356,9 @@ Working on for a stalled task) only opens a dialog, so that field event isn't ha
 nothing changed, and Toolbelt keeps no record of it; the dialog's Save records the move. When
 Toolbelt reverts a Workflow field edit back to one of those (in its `toolbelt:revert:` instance),
 OnTrack refuses with what to do instead, since the old time or check-ins aren't in the record.
-Toolbelt records an unlabeled field by its id, so the drawer's description field reads `desc` in
-its own records.
+The drawer's description field has no label (it spans the drawer), so Toolbelt names its records
+by the field's id in words: its id is `description` (it was `desc` before 0.18.1, which OnTrack
+still accepts), so they read "Description".
 
 **Revert.** The moves (`work`, `accept`, `inbox`, `done`, `wake`, `unwatch`, `reopen`, `unstall`,
 `stall`, `settle`), the Schedule menu's times, `archive`, `unarchive`, `edit-update-text` and every dialog's
