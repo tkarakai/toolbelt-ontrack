@@ -15,7 +15,8 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, fieldValue, fromTagValues, labelDraft, labelInput, newTaskStart, quickView, relatedEntries, relatedId, relatedValue, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type View } from "./ui";
+import { applyValues, attention, fieldValue, fromTagValues, labelDraft, labelInput, newTaskStart, quickView, relatedEntries, relatedId, relatedValue, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
+import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
 
@@ -242,6 +243,10 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 			if (asks) unknown = true;
 			return moved;
 		}
+		// The repeat's fields: its rule (null stops it), what it counts from, how early copies appear.
+		if (field === "repeat") return life.setTaskRepeat(data, task.id, { rule: (value || null) as Recurrence | null }, t), true;
+		if (field === "repeatFrom") return life.setTaskRepeat(data, task.id, { from: value as "schedule" | "settled" }, t), true;
+		if (field === "repeatLead") return life.setTaskRepeat(data, task.id, { lead: Number(value) }, t), true;
 		const input = { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } };
 		if (field === "related") return editRelations(task, Array.isArray(value) ? (value as TagValue[]) : [], c, before);
 if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? value : []);
@@ -272,6 +277,14 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		if (!removed.length && !added.length) return false;
 		offerUndo(c, `Changed the relations of #${task.id}`, before);
 		return true;
+	}
+
+	/** The Edit dialog's repeat, saved when it changed: a new rule, or what it counts from or how early it appears. */
+	function saveRepeat(id: number, r: RepeatDraft, t: number) {
+		const task = model.findTask(data, id);
+		if (r.rule === null) return void (task.repeat && life.setTaskRepeat(data, id, { rule: null }, t));
+		if (JSON.stringify(r) === JSON.stringify(repeatDraft(task))) return;
+		life.setTaskRepeat(data, id, { rule: r.rule, from: r.from, ...(task.due && { lead: r.lead }) }, t);
 	}
 
 	/** Every row id of the Tasks table, nested rows included. */
@@ -404,6 +417,9 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 					if (p.field === "labels") dialog.draft.labels = fromTagValues(Array.isArray(value) ? value : []);
 else if (p.field === "state" && life.STATES.includes(value as model.TaskState)) dialog.start = { ...(dialog.start ?? newTaskStart()), state: value as model.TaskState };
 else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStart()), related: Array.isArray(value) ? (value as TagValue[]).filter((v) => typeof v?.key === "string") : [] };
+					else if (dialog.repeat && p.field === "repeat") dialog.repeat = { ...dialog.repeat, rule: (value || null) as Recurrence | null };
+					else if (dialog.repeat && p.field === "repeatFrom") dialog.repeat = { ...dialog.repeat, from: value === "settled" ? "settled" : "schedule" };
+					else if (dialog.repeat && p.field === "repeatLead" && Number.isInteger(Number(value))) dialog.repeat = { ...dialog.repeat, lead: Number(value) };
 					else if (p.field === "name" || p.field === "due" || p.field === "desc") dialog.draft[p.field as "name"] = String(value);
 				} else if (dialog?.kind === "relate" && p?.form === "relate") {
 					if (p.field === "type") dialog.type = String(value);
@@ -458,6 +474,13 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				const task = model.findTask(data, rowId());
 				return moveTo(task, targetOf(name, task), c, surface, instance, before);
 			}
+			// The newest copy of a repeating task, settled with no next copy.
+			case "settle-stop": {
+				const task = model.findTask(data, rowId());
+				if (!life.isLive(task)) throw new InvalidInput("It isn't repeating.");
+				life.setTaskRepeat(data, task.id, { rule: null }, t);
+				return moveTo(task, "settled", c, surface, instance, before);
+			}
 			case "archive":
 				life.archive(data, rowId(), t);
 				offerUndo(c, `Archived ${name2(rowId())}`, before);
@@ -476,7 +499,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				return life.move(data, rowId(), name === "up" ? -1 : 1, t);
 			// ── editing ──
 			case "new-task":
-				setDialog({ kind: "task", draft: { name: "", due: "", desc: "", labels: {} }, start: newTaskStart() });
+				setDialog({ kind: "task", draft: { name: "", due: "", desc: "", labels: {} }, start: newTaskStart(), repeat: repeatDraft() });
 				return false;
 			// New task under the drawer's Related picker: the new task starts related to this one,
 			// read from its side, and named what was typed in the picker.
@@ -485,12 +508,13 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				const key = reverseRelatedKey(data, String(p?.key ?? ""));
 				if (!key) throw new InvalidInput("That relation type no longer exists.");
 				const name = typeof p?.text === "string" ? p.text.trim() : "";
-				setDialog({ kind: "task", draft: { name, due: "", desc: "", labels: {} }, start: { ...newTaskStart(), related: [{ key, value: relatedValue(from) }], from: from.id } });
+				setDialog({ kind: "task", draft: { name, due: "", desc: "", labels: {} }, start: { ...newTaskStart(), related: [{ key, value: relatedValue(from) }], from: from.id }, repeat: repeatDraft() });
 				return false;
 			}
 			case "edit": {
 				const task = model.findTask(data, rowId());
-				setDialog({ kind: "task", id: task.id, draft: { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } } });
+				// The newest copy's repeat (or none yet) can change here too; an older copy's is a record.
+				setDialog({ kind: "task", id: task.id, draft: { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } }, ...(!task.repeat || life.editableRepeat(task) ? { repeat: repeatDraft(task) } : {}) });
 				return false;
 			}
 			// ── updates ──
@@ -586,7 +610,10 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			case "save":
 				if (!dialog) return (unknown = true), false;
 				if (dialog.kind === "task") {
-					if (dialog.id) model.updateTask(data, dialog.id, dialog.draft, t);
+					if (dialog.id) {
+						model.updateTask(data, dialog.id, dialog.draft, t);
+						if (dialog.repeat) saveRepeat(dialog.id, dialog.repeat, t);
+					}
 					else {
 						// Land on the new task in the list once the dialog closes.
 						const start = dialog.start ?? newTaskStart();
@@ -594,6 +621,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 						if (related.some((r) => r.to === undefined || !data.tasks.some((x) => x.id === r.to))) throw new InvalidInput("A related task no longer exists.");
 						const task = model.addTask(data, dialog.draft, t);
 						for (const r of related) model.relate(data, task.id, r.type, r.to!, r.inverse, t);
+						if (dialog.repeat?.rule) life.setTaskRepeat(data, task.id, { ...dialog.repeat, lead: task.due ? dialog.repeat.lead : 0 }, t);
 						answer = { task: task.id };
 						setDialog(undefined);
 						// Started from a task's Related picker: that task stays selected, now showing the relation.
@@ -751,10 +779,16 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 					c.toast(`#${id} is back in Working on`, "success");
 					changed = true;
 				}
+				// A repeating task settled, or given a rule whose date came: its next copy, now, so it's recorded.
+				if (life.extendSeries(data, now()).length) changed = true;
 				// Labels come and go; the stored filter row follows them.
 				data.filters = display.normalizeFilters(data);
 				// What it changed, row by row. ToolBelt records form fields itself.
-				if (changed && name !== "field") record(c, records.changes(base, data, now(), payload?.rowId !== undefined ? rowTask(payload) : undefined), ACTIONS[name]?.revert === true);
+				// A form field's own change is ToolBelt's to record; the tasks it added (a repeat's copies) are ours.
+				if (changed) {
+					const list = records.changes(base, data, now(), payload?.rowId !== undefined ? rowTask(payload) : undefined);
+					record(c, name === "field" ? list.filter((r) => r.kind === "add") : list, ACTIONS[name]?.revert === true);
+				}
 				// A later change withdraws the standing Undo, which would discard it.
 				if (undo && undo === offered && (changed || timed)) undo = undefined;
 				if (changed || timed) {

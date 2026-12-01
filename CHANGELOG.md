@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Repeating tasks.** Give a task a rule in its new **Repeats** field (the drawer, New task and Edit): type it the way you say it ("every 2nd Tuesday", "last business day of the month", "Dec 10 yearly", "weekly until Dec 31") or build it with controls, and see the next dates before you close it. **Counts from** picks the schedule or when you settle it ("3 months after I replace the filter"); **Appears** shows a copy up to 30 days before it's due.
+- Settling a repeating task keeps it as the record of that time; the next time is a fresh copy with the same name, description, labels and parent, its subtasks copied fresh, waiting in Scheduled until it appears, then on top of To do, unread. Nothing is skipped: after time away, every copy that came is waiting in To do.
+- Copies are chained by a new built-in relation, **Previous / Next**. An older copy's drawer says what its rule was and which copy continued it; the rule is changed on the newest copy. **Settle and stop repeating** (⋯ menu) ends a series. Undo of a settle takes back the copy it made, and History lists each copy as added.
+- Requires ToolBelt 0.15.0 (SDK 0.12.0). Data schema 10.
 - A description edited in a task's drawer reads “Description” in its history, instead of “desc”. Edits recorded before this can no longer be reverted from the history; set the description again instead.
 - **To do**: a new state, first under Progressing, for tasks you've reviewed and taken on but haven't started. T (Accept) moves an Inbox task there; P starts it. The Inbox now holds only what you haven't reviewed yet.
 - **Tasks you took on come back to To do, not the Inbox**: Done for now, P from Stalled, stopping watching, a check-in coming due, and a start date arriving or reopening a task you had accepted. Back to Inbox (in the ⋯ menu, the drawer's Workflow, or a drag) sends a task back to be reviewed again.

@@ -9,6 +9,7 @@ import { STATUS_LABELS } from "./display";
 import * as life from "./lifecycle";
 import * as model from "./model";
 import { InvalidInput, type Data, type Label, type Task } from "./model";
+import { describeRecurrence } from "@toolbelt/sdk";
 import { stamp, stateLabel } from "./ui";
 
 /** A label's settings a record can put back, in the order they're reported. */
@@ -46,6 +47,15 @@ export function dueText(due: string | undefined): string {
 	if (!time) return name;
 	const [h, mi] = time.split(":").map(Number);
 	return `${name} · ${new Date(2000, 0, 1, h, mi).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+}
+
+/** A task's repeat as the person reads it: "Yearly on December 10 · appears 7 days early", "Doesn't repeat". */
+function repeatText(task: Task): string {
+	const r = task.repeat;
+	if (!r) return "Doesn't repeat";
+	return [describeRecurrence(r.rule), r.from === "settled" ? "counted from settling" : undefined, r.due && r.lead ? `appears ${life.span(r.lead * 60_000)} early` : undefined, r.next !== undefined ? `continued by #${r.next}` : r.ended ? "ended" : undefined]
+		.filter(Boolean)
+		.join(" · ");
 }
 
 /** A task's value of a label as the person reads it: the text, "Yes", or "—". */
@@ -100,6 +110,7 @@ function taskChanges(before: Data, after: Data, was: Task, task: Task, now: numb
 	change("Name", was.name, task.name, { t: "field", field: "name", was: was.name, is: task.name });
 	change("Due", dueText(was.due), dueText(task.due), { t: "field", field: "due", was: was.due ?? "", is: task.due ?? "" });
 	if (was.desc !== task.desc) change("Description", line(was.desc), line(task.desc), { t: "field", field: "desc", was: was.desc, is: task.desc });
+	change("Repeats", repeatText(was), repeatText(task));
 	// Each label on its own, under its name: a label edit can change many tasks one value at a time.
 	for (const id of new Set([...Object.keys(was.labels), ...Object.keys(task.labels)])) {
 		const from = was.labels[id];
