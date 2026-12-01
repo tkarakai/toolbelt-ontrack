@@ -1,13 +1,14 @@
 // Connects the SDK to the model: events change the data or open dialogs, every data change is
 // saved immediately, and the open surfaces re-render. The search, filters, grouping and Subtasks
 // choice are the SDK's view, one per viewer (Toolbelt saves the person's); each instance has its
-// own dialog, so an agent's drafts never touch the person's. In active mode a timer wakes snoozed
-// tasks, brings watched tasks back for their check-ins, announces due dates, stalls tasks left
-// untouched and reminds you of stalled ones; probe mode starts no timers. Every write reports what
-// it changed, row by row (records.ts), and the person can revert workflow moves, snoozes, label
+// own dialog, so an agent's drafts never touch the person's. In active mode a timer brings back
+// scheduled tasks and watched tasks whose check-in came, announces due dates and reminds you as
+// they near, stalls tasks left untouched and reminds you of stalled ones; probe mode starts no
+// timers. Every write reports what
+// it changed, row by row (records.ts), and the person can revert workflow moves, schedules, label
 // edits and field changes later (`onRevert`).
 import { HUES, InvalidInput as Refusal, PERSON, type Context, type EventInfo, type Hue, type PluginDefinition, type TagValue, type View as SdkView } from "@toolbelt/sdk";
-import { ACTIONS, FORMS, MOVES } from "./declarations";
+import { ACTIONS, FORMS, targetOf } from "./declarations";
 import * as display from "./display";
 import * as life from "./lifecycle";
 import * as model from "./model";
@@ -125,14 +126,14 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 
 	/** What a move offers to undo, by where the task went. */
 	const moved = (id: number, to: model.TaskState) =>
-		to === "working" ? `Working on #${id}` : to === "inbox" ? `#${id} back in the Inbox` : to === "settled" ? `Settled #${id}` : to === "stalled" ? `#${id} is stalled` : `Moved #${id}`;
+		to === "working" ? `Working on #${id}` : to === "inbox" ? `#${id} back in the Inbox` : to === "todo" ? `#${id} in To do` : to === "settled" ? `Settled #${id}` : to === "stalled" ? `#${id} is stalled` : `Moved #${id}`;
 
 	/** The update box for a stalled task's next step: saving it brings the task back to Working on. */
 	const nextStep = (task: model.Task) => ({ kind: "updates" as const, id: task.id, draft: "", resume: true });
 
 	/**
 	 * Moves a task to `to`, the way every entry point does (keys, drags, the drawer's Status, the
-	 * quick view): Snoozed and Watching open their dialog to pick the time, and a stalled task
+	 * quick view): Scheduled and Watching open their dialog to pick the time, and a stalled task
 	 * going back to Working on opens the update box for its next step; any other state is a
 	 * `transition` now. Refused moves throw before anything opens. Returns whether data changed.
 	 */
@@ -161,7 +162,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	 * elsewhere and only stands in the section as its tasks' context row, before the first of
 	 * those tasks, which is where the context row shows; at the end otherwise.
 	 */
-	function placeBefore(id: number, section: "inbox" | "working", at: number | null): number | null {
+	function placeBefore(id: number, section: "inbox" | "todo" | "working", at: number | null): number | null {
 		if (at === null) return null;
 		const shown = life.inSection(data, section).map((t) => t.id).filter((x) => x !== id);
 		if (shown.includes(at)) return at;
@@ -175,8 +176,8 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	/**
 	 * A drag into a group: the drop means every value along the group's path. Labels and the due
 	 * date change first; then Archived archives (out of it unarchives), and a state is that move,
-	 * like its key (`moveTo`, so Snoozed and Watching open their dialog). Within the task's own
-	 * Inbox or Working on the drop reorders. One Undo covers it all.
+	 * like its key (`moveTo`, so Scheduled and Watching open their dialog). Within the task's own
+	 * Inbox, To do or Working on the drop reorders. One Undo covers it all.
 	 */
 	function dropInto(task: model.Task, section: string, at: number | null, c: Context, surface: string, instance: string, before: Data): boolean {
 		const t = now();
@@ -213,9 +214,9 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 		const to = status === undefined ? undefined : display.stateOf(status);
 		// Out of Archived into a state: unarchived first, then that move.
 		if (wasArchived && to) life.unarchive(data, task.id, t);
-		const place = to === "inbox" || to === "working" ? placeBefore(task.id, to, at) : null;
+		const place = to === "inbox" || to === "todo" || to === "working" ? placeBefore(task.id, to, at) : null;
 		if (!to || to === task.state) {
-			// Its own state: a drop reorders Inbox and Working on.
+			// Its own state: a drop reorders the Inbox, To do and Working on.
 			if (to) life.drop(data, task.id, to, place, t);
 			if (edited || (wasArchived && to)) offerUndo(c, wasArchived && to ? `Unarchived #${task.id}` : `Moved #${task.id}`, before);
 			return true;
@@ -235,7 +236,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 			const asks = to === "snoozed" || to === "watching" || (to === "working" && task.state === "stalled");
 			// ToolBelt reverting a Workflow field edit can't fill the dialog these open.
 			if (asks && instance.startsWith(REVERT_INSTANCE))
-				throw new InvalidInput(to === "snoozed" ? "Snooze it again with Snooze… (Z): its old time isn't kept here." : to === "watching" ? "Watch it again with Watch… (W): its old check-ins aren't kept here." : "Write its next step (↵) to get back to Working on.");
+				throw new InvalidInput(to === "snoozed" ? "Schedule it again with Schedule… (Z): its old time isn't kept here." : to === "watching" ? "Watch it again with Watch… (W): its old check-ins aren't kept here." : "Write its next step (↵) to get back to Working on.");
 			const moved = moveTo(task, to, c, "screen:tasks", instance, before);
 			// Only a dialog opened: nothing changed yet (its Save records the move), so ToolBelt keeps no record of the field.
 			if (asks) unknown = true;
@@ -330,9 +331,9 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		};
 		if (name.startsWith("snooze:")) {
 			const choice = life.snoozeChoices(t).find((x) => `snooze:${x.id}` === name);
-			if (!choice) throw new InvalidInput("That snooze time has passed.");
+			if (!choice) throw new InvalidInput("That time has passed.");
 			life.transition(data, rowId(), "snoozed", { until: choice.until }, t);
-			offerUndo(c, `Snoozed ${name2(rowId())} until ${new Date(choice.until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`, before);
+			offerUndo(c, `Scheduled ${name2(rowId())} until ${new Date(choice.until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`, before);
 			return true;
 		}
 		switch (name) {
@@ -391,6 +392,11 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 					model.setStall(data, { [String(p.field)]: value });
 					return true;
 				}
+				// Settings' Due dates card, the same way.
+				if (p?.form === "dueSoon") {
+					model.setDueSoon(data, { [String(p.field)]: value });
+					return true;
+				}
 				// Dialog drafts: only this instance's dialog, nothing saved until its Save.
 				if (dialog?.kind === "task" && p?.form === "task-draft") {
 					if (p.field === "labels") dialog.draft.labels = fromTagValues(Array.isArray(value) ? value : []);
@@ -401,7 +407,8 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 					if (p.field === "type") dialog.type = String(value);
 					if (p.field === "to") dialog.to = String(value);
 				} else if (dialog?.kind === "snooze" && p?.form === "snooze") {
-					dialog.until = String(value);
+					if (p.field === "then") dialog.then = value === "inbox" ? "inbox" : "todo";
+					else dialog.until = String(value);
 				} else if (dialog?.kind === "watch" && p?.form === "watch") {
 					if (p.field === "on") dialog.on = String(value);
 					if (p.field === "repeat") setRepeat(dialog, String(value), t);
@@ -434,7 +441,9 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			case "work":
 			case "resume":
 				if ((name === "resume") !== (model.findTask(data, rowId()).state === "stalled")) return (unknown = true), false;
-				return moveTo(model.findTask(data, rowId()), MOVES[name]!, c, surface, instance, before);
+				return moveTo(model.findTask(data, rowId()), targetOf(name, model.findTask(data, rowId())), c, surface, instance, before);
+			case "accept":
+			case "inbox":
 			case "stall":
 			case "unstall":
 			case "done":
@@ -443,8 +452,10 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			case "reopen":
 			case "snooze":
 			case "watch":
-			case "settle":
-				return moveTo(model.findTask(data, rowId()), MOVES[name]!, c, surface, instance, before);
+			case "settle": {
+				const task = model.findTask(data, rowId());
+				return moveTo(task, targetOf(name, task), c, surface, instance, before);
+			}
 			case "archive":
 				life.archive(data, rowId(), t);
 				offerUndo(c, `Archived ${name2(rowId())}`, before);
@@ -574,8 +585,9 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 						answer = { task: task.id };
 						setDialog(undefined);
 						c.navigate("tasks", { select: String(task.id) });
-						// Its starting state: Snoozed and Watching ask when, in their dialog, on the new task.
-						if (start.state === "snoozed") setDialog(snoozeDialog(task, t));
+						// Its starting state: Scheduled and Watching ask when, in their dialog, on the new task.
+						// Scheduling a task as you create it is planning it: it comes back to To do.
+						if (start.state === "snoozed") setDialog(snoozeDialog(task, t, "todo"));
 						else if (start.state === "watching") setDialog(watchDialog(task, t));
 						else if (start.state !== "inbox") life.transition(data, task.id, start.state, {}, t);
 						return true;
@@ -586,9 +598,9 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 					model.relate(data, dialog.from, dialog.type.replace(/^~/, ""), Number(dialog.to), inverse, t);
 				} else if (dialog.kind === "snooze") {
 					const until = snoozeUntil(dialog);
-					life.transition(data, dialog.id, "snoozed", { until }, t);
+					life.transition(data, dialog.id, "snoozed", { until, accept: dialog.then === "todo" }, t);
 					setDialog(undefined);
-					offerUndo(c, `Snoozed ${name2(dialog.id)} until ${new Date(until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`, before);
+					offerUndo(c, `Scheduled ${name2(dialog.id)} until ${new Date(until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`, before);
 					return true;
 				} else if (dialog.kind === "watch") {
 					life.transition(data, dialog.id, "watching", { watch: watchInput(dialog) }, t);
@@ -646,7 +658,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 		start(c) {
 			context = c;
 			loadOnce();
-			// Catch up on snoozes and due dates that passed while closed (saved on the next change).
+			// Catch up on start dates and due dates that passed while closed (saved on the next change).
 			life.tick(data, now());
 			badge(c);
 			schedule();
@@ -716,7 +728,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			answer = undefined;
 			unknown = false;
 			try {
-				// Catch up with the clock first (a snooze may have ended since the last timer).
+				// Catch up with the clock first (a start date may have come since the last timer).
 				const timed = life.tick(data, now());
 				// What this event changes is recorded against the data after the clock's catch-up.
 				const base = timed ? structuredClone(data) : before;

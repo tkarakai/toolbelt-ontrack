@@ -83,7 +83,7 @@ const relationLabel = (key: string, ...datas: Data[]) => {
 
 /** Where a task stands in its arranged section: "2 of 5 in Working on". */
 function position(data: Data, task: Task): string | undefined {
-	if (task.archived || (task.state !== "inbox" && task.state !== "working")) return undefined;
+	if (task.archived || !life.arranged(task.state)) return undefined;
 	const ids = life.inSection(data, task.state).map((t) => t.id);
 	return `${ids.indexOf(task.id) + 1} of ${ids.length} in ${STATUS_LABELS[task.state]}`;
 }
@@ -212,7 +212,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
  * Puts one record's change back (the person's revert), through the model's own checks. Refuses
  * with a message the person reads when the row is gone, when it changed again since (it no longer
  * shows the record's `to`), or when the model refuses the value it had (a label value since
- * removed, a snooze that has ended).
+ * removed, a start date that has come).
  */
 export function revertChange(data: Data, record: Pick<RevertRecord, "row" | "field" | "revert">, now: number) {
 	const r = record.revert as Revert | undefined;

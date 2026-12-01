@@ -18,14 +18,16 @@ const current = (id: string) => (id === LEGACY_STATUS ? STATUS : id);
 export const DUE = "due";
 export const labelFilterId = (label: Pick<Label, "id">) => `label:${label.id}`;
 
-/** The Status filter's values, in list order: the six states, then Archived. */
-export const STATUS_VALUES = ["inbox", "working", "stalled", "snoozed", "watching", "settled", "archived"] as const;
+/** The Status filter's values, in list order: the seven states, then Archived. */
+export const STATUS_VALUES = ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled", "archived"] as const;
 export type StatusValue = (typeof STATUS_VALUES)[number];
 /** Status starts on everything but Archived: "Ongoing". */
-export const ONGOING: StatusValue[] = ["inbox", "working", "stalled", "snoozed", "watching", "settled"];
-export const STATUS_LABELS: Record<StatusValue, string> = { inbox: "Inbox", working: "Working on", stalled: "Stalled", snoozed: "Snoozed", watching: "Watching", settled: "Settled", archived: "Archived" };
+export const ONGOING: StatusValue[] = ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled"];
+/** Ongoing before To do existed (0.18 and earlier): a view saved with exactly these reads as Ongoing. */
+const OLD_ONGOING = ["inbox", "working", "stalled", "snoozed", "watching", "settled"];
+export const STATUS_LABELS: Record<StatusValue, string> = { inbox: "Inbox", todo: "To do", working: "Working on", stalled: "Stalled", snoozed: "Scheduled", watching: "Watching", settled: "Settled", archived: "Archived" };
 /** The states shown together under Progressing. */
-export const PROGRESSING_STATES: StatusValue[] = ["working", "stalled", "snoozed", "watching"];
+export const PROGRESSING_STATES: StatusValue[] = ["todo", "working", "stalled", "snoozed", "watching"];
 
 /** Due buckets, in list order. Overdue is for open tasks; a finished task's past date is Past. */
 export const DUE_BUCKETS = [
@@ -151,7 +153,9 @@ export function filterRow(data: Pick<Data, "labels" | "filters">, view: RowView)
 		arranged = [...workflow, ...listed, ...missing.filter((f) => !workflow.includes(f)).map((f) => ({ ...f, group: false }))];
 	}
 	return normalizeFilters({ labels: data.labels, filters: arranged }).map((f) => {
-		const chosen = view.filters[f.id] ?? (f.id === STATUS ? view.filters[LEGACY_STATUS] : undefined) ?? data.filters.find((x) => x.id === f.id)?.selected ?? f.selected;
+		let chosen = view.filters[f.id] ?? (f.id === STATUS ? view.filters[LEGACY_STATUS] : undefined) ?? data.filters.find((x) => x.id === f.id)?.selected ?? f.selected;
+		// Ongoing saved before To do existed is still Ongoing.
+		if (f.id === STATUS && chosen.length === OLD_ONGOING.length && OLD_ONGOING.every((v) => chosen.includes(v))) chosen = [...ONGOING];
 		const values = new Set(filterValues(data, f.id));
 		return { ...f, selected: [...new Set(chosen.filter((v) => values.has(v)))] };
 	});

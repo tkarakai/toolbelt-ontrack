@@ -85,7 +85,7 @@ test("a snooze records until when; reverting a wake whose snooze has ended is re
 	const { task } = await start();
 	const r = await event("snooze:tomorrow", { rowId: "2" });
 	const until = task(2)!.snoozedUntil!;
-	expect(shown(r.records)).toEqual([{ row: "2", field: "Workflow", from: "Inbox", to: `Snoozed until ${stamp(until, START)}` }]);
+	expect(shown(r.records)).toEqual([{ row: "2", field: "Workflow", from: "Inbox", to: `Scheduled until ${stamp(until, START)}` }]);
 	const back = await revert("snooze:tomorrow", r.records[0]!);
 	expect(back.handled).toBe(true);
 	expect(task(2)!.state).toBe("inbox");
@@ -94,7 +94,7 @@ test("a snooze records until when; reverting a wake whose snooze has ended is re
 	// Snoozed again, then woken by hand: reverting the wake snoozes it again until the same time…
 	await event("snooze:tomorrow", { rowId: "2" });
 	const wake = await event("wake", { rowId: "2" });
-	expect(shown(wake.records)).toEqual([{ row: "2", field: "Workflow", from: `Snoozed until ${stamp(until, START)}`, to: "Inbox" }]);
+	expect(shown(wake.records)).toEqual([{ row: "2", field: "Workflow", from: `Scheduled until ${stamp(until, START)}`, to: "Inbox" }]);
 	expect((await revert("wake", wake.records[0]!)).handled).toBe(true);
 	expect(task(2)!.snoozedUntil).toBe(until);
 	// …but not once that time has passed.
@@ -138,7 +138,7 @@ test("drawer fields are left to ToolBelt's own records; a Workflow choice that o
 	const instance = "toolbelt:revert:1";
 	await host!.open("screen:tasks", instance);
 	const refused = await host!.event("screen:tasks", "field", { form: "task", rowId: "2", field: "state", value: "snoozed" }, { instance, origin: "agent" });
-	expect(refused.error).toBe("Snooze it again with Snooze… (Z): its old time isn't kept here.");
+	expect(refused.error).toBe("Schedule it again with Schedule… (Z): its old time isn't kept here.");
 });
 
 test("a label edit records one change per task it touched and the label's own; reverting the whole edit puts both back", async () => {
@@ -165,13 +165,24 @@ test("archiving records the move and the flag; reverting it as a whole brings th
 	clock += MINUTE;
 	const r = await event("archive", { rowId: "1" });
 	expect(shown(r.records)).toEqual([
-		{ row: "1", field: "Workflow", from: `Working on · since ${stamp(START, START)}`, to: "Inbox" },
+		{ row: "1", field: "Workflow", from: `Working on · since ${stamp(START, START)}`, to: "To do" },
 		{ row: "1", field: "Archived", from: "No", to: "Yes" },
 	]);
 	clock += MINUTE;
 	expect((await revertAll("archive", r.records)).map((x) => x.handled)).toEqual([true, true]);
 	expect(task(1)!.archived).toBe(false);
 	expect(task(1)!.state).toBe("working");
+});
+
+test("accepting records the move into To do; reverting it puts the task back in the Inbox, not accepted", async () => {
+	const { task } = await start();
+	const r = await event("accept", { rowId: "2" });
+	expect(shown(r.records)).toEqual([{ row: "2", field: "Workflow", from: "Inbox", to: "To do" }]);
+	expect(task(2)).toMatchObject({ state: "todo", accepted: true });
+	clock += MINUTE;
+	expect((await revert("accept", r.records[0]!)).handled).toBe(true);
+	expect(task(2)!.state).toBe("inbox");
+	expect(task(2)!.accepted).toBeUndefined();
 });
 
 test("writes that can't be reverted report records without a way back", async () => {

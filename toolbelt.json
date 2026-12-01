@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "ontrack",
   "name": "OnTrack",
-  "description": "Tasks you manage yourself: an Inbox, Working, Stalled, Watching, Snoozed and Settled, with colored labels, due dates and related tasks.",
+  "description": "Tasks you manage yourself: an Inbox to review, To do, Working on, Stalled, Scheduled, Watching and Settled, with colored labels, due dates and related tasks.",
   "icon": "list-checks",
   "version": "0.18.0",
   "protocol": 3,
@@ -58,7 +58,7 @@
     ]
   },
   "data": {
-    "schema": 8
+    "schema": 9
   },
   "migration": {
     "entry": "migrate.js"
@@ -80,6 +80,7 @@
   ],
   "assets": {
     "state-inbox": "assets/state-inbox.svg",
+    "state-todo": "assets/state-todo.svg",
     "state-progressing": "assets/state-progressing.svg",
     "state-working": "assets/state-working.svg",
     "state-stalled": "assets/state-stalled.svg",

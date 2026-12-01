@@ -1,15 +1,23 @@
 // Where tasks are and how they move: one state machine, modeled on T3 Code's thread list. A task
-// is in one state, which is also its section: Inbox, Working on, Stalled, Snoozed, Watching or
-// Settled (the middle four shown together under Progressing). Archived is a flag on top. Every change of
-// state goes through `transition`, which allows only the moves in `TRANSITIONS`. You play the
-// agent's part today: starting work is sending the agent a message, Done for now is the agent
-// finishing its turn. Time and relations can mark tasks unread, and time stalls a task left
-// untouched; nothing settles a task but you.
+// is in one state, which is also its section: Inbox (not reviewed yet), To do, Working on,
+// Stalled, Scheduled (`snoozed`), Watching or Settled (the middle five shown together under
+// Progressing). Archived is a flag on top. Every change of state goes through `transition`, which
+// allows only the moves in `TRANSITIONS`. You play the agent's part today: starting work is
+// sending the agent a message, Done for now is the agent finishing its turn. Time and relations
+// mark tasks unread, and only a hidden task moves when time comes, to its home: To do once you
+// accepted it, else the Inbox. Time stalls a task left untouched; nothing settles a task but you.
 import { addUpdate, CADENCE_UNITS, dueAt, findTask, InvalidInput, type Cadence, type Data, type Order, type StallSettings, type Task, type TaskState, type Watch } from "./model";
 
 export const ME = "me";
 
-export type SectionId = "inbox" | "working" | "stalled" | "watching" | "snoozed" | "settled";
+export type SectionId = "inbox" | "todo" | "working" | "stalled" | "watching" | "snoozed" | "settled";
+
+/** Where a task comes back to: To do once it's accepted, else the Inbox. */
+export const homeOf = (task: Pick<Task, "accepted">): "todo" | "inbox" => (task.accepted ? "todo" : "inbox");
+
+/** The sections whose order is the person's. */
+export const ARRANGED: readonly (keyof Order)[] = ["inbox", "todo", "working"];
+export const arranged = (section: string): section is keyof Order => (ARRANGED as readonly string[]).includes(section);
 
 /** The task's section, from its state (archived tasks show in none). */
 export function sectionOf(task: Task): SectionId {
@@ -17,8 +25,8 @@ export function sectionOf(task: Task): SectionId {
 }
 
 /**
- * Tasks in a section, in its order: the person's for Inbox/Working, longest stalled first for
- * Stalled, next check-in for Watching (no reminder last), wake time for Snoozed, newest first for
+ * Tasks in a section, in its order: the person's for Inbox, To do and Working on, longest stalled first for
+ * Stalled, next check-in for Watching (no reminder last), start date for Scheduled, newest first for
  * Settled.
  */
 export function inSection(data: Data, section: SectionId): Task[] {
@@ -27,7 +35,7 @@ export function inSection(data: Data, section: SectionId): Task[] {
 	if (section === "snoozed") return tasks.sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0) || a.id - b.id);
 	if (section === "settled") return tasks.sort((a, b) => (b.settledAt ?? 0) - (a.settledAt ?? 0) || b.id - a.id);
 	if (section === "stalled") return tasks.sort((a, b) => (a.stalledAt ?? 0) - (b.stalledAt ?? 0) || a.id - b.id);
-	const order = data.order[section];
+	const order = data.order[section as keyof Order];
 	const rank = (t: Task) => {
 		const i = order.indexOf(t.id);
 		return i < 0 ? Number.MAX_SAFE_INTEGER : i;
@@ -91,23 +99,25 @@ export function markRead(task: Task) {
 
 /**
  * Every move a task can make, from each state; nothing else is possible. It drives the keys a
- * row offers, the drawer's Status, drags, the quick view and the clock. P starts work from the
- * Inbox and brings a task back to the Inbox from anywhere else; Z, W and S put it in Snoozed,
- * Watching or Settled; ⇧P marks a task you're working on stalled (the clock does it too). A
- * stalled task goes back to Working on when you touch it: write an update or edit it.
- * Snoozed → Snoozed and Watching → Watching pick a new time.
+ * row offers, the drawer's Workflow, drags, the quick view and the clock. P starts work from the
+ * Inbox and To do and otherwise goes one step back: to To do from Working on and Stalled, and to
+ * the task's home from Scheduled, Watching and Settled. T accepts a task into To do; Back to Inbox
+ * un-accepts one. Z, W and S put it in Scheduled, Watching or Settled; ⇧P marks a task you're
+ * working on stalled (the clock does it too). A stalled task goes back to Working on when you
+ * touch it: write an update or edit it. Scheduled → Scheduled and Watching → Watching pick a new time.
  */
 export const TRANSITIONS: Record<TaskState, readonly TaskState[]> = {
-	inbox: ["working", "snoozed", "watching", "settled"],
-	working: ["inbox", "stalled", "snoozed", "watching", "settled"],
-	stalled: ["working", "inbox", "snoozed", "watching", "settled"],
-	snoozed: ["inbox", "snoozed", "watching", "settled"],
-	watching: ["inbox", "watching", "settled"],
-	settled: ["inbox", "watching"],
+	inbox: ["working", "todo", "snoozed", "watching", "settled"],
+	todo: ["working", "inbox", "snoozed", "watching", "settled"],
+	working: ["todo", "inbox", "stalled", "snoozed", "watching", "settled"],
+	stalled: ["working", "todo", "inbox", "snoozed", "watching", "settled"],
+	snoozed: ["todo", "inbox", "snoozed", "watching", "settled"],
+	watching: ["todo", "watching", "settled"],
+	settled: ["todo", "inbox", "watching"],
 };
 
-/** The states in the order the list and the drawer's Status show them. */
-export const STATES: readonly TaskState[] = ["inbox", "working", "stalled", "snoozed", "watching", "settled"];
+/** The states in the order the list and the drawer's Workflow show them. */
+export const STATES: readonly TaskState[] = ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled"];
 
 export const canTransition = (from: TaskState, to: TaskState) => TRANSITIONS[from].includes(to);
 
@@ -115,37 +125,42 @@ export const canTransition = (from: TaskState, to: TaskState) => TRANSITIONS[fro
 export function refusal(task: Task, to: TaskState): string | undefined {
 	if (task.archived) return "Unarchive it first (A).";
 	if (canTransition(task.state, to)) return undefined;
-	if (task.state === to) return to === "inbox" ? "Already in the Inbox." : to === "working" ? "Already working on it." : to === "stalled" ? "Already stalled." : "Already settled.";
+	if (task.state === to) return to === "inbox" ? "Already in the Inbox." : to === "todo" ? "Already in To do." : to === "working" ? "Already working on it." : to === "stalled" ? "Already stalled." : "Already settled.";
 	if (to === "stalled") return "Only a task you're working on can stall.";
-	if (to === "working") return "Bring it back to the Inbox first (P), then start working on it.";
-	if (to === "snoozed") return task.state === "settled" ? "Reopen it first (P), then snooze it." : "Stop watching it first (P), then snooze it.";
+	const back = homeOf(task) === "todo" ? "To do" : "the Inbox";
+	if (to === "working") return `Bring it back to ${back} first (P), then start working on it.`;
+	if (to === "snoozed") return task.state === "settled" ? "Reopen it first (P), then schedule it." : "Stop watching it first (P), then schedule it.";
+	if (to === "inbox") return "Stop watching it first (P), then send it back to the Inbox.";
 	return "That move isn't possible from here.";
 }
 
 export type TransitionOptions = {
-	/** Into Snoozed: when it wakes (epoch ms, in the future). */
+	/** Into Scheduled: when it comes back (epoch ms, in the future). */
 	until?: number;
+	/** Into Scheduled: where it comes back to, To do (accepted) or the Inbox; unset keeps its home. */
+	accept?: boolean;
 	/** Into Watching: who it waits on, the schedule, and a note for a check-in. */
 	watch?: WatchInput;
 	/**
-	 * Into the Inbox: why it's back, for its unread line (default: where it came from). Into
-	 * Stalled: why it stalled; it's then unread (the clock), else read (you chose it).
+	 * Into the Inbox or To do: why it's back, for its unread line (default: where it came from).
+	 * Into Stalled: why it stalled; it's then unread (the clock), else read (you chose it).
 	 */
 	reason?: string;
-	/** Into the Inbox or Working on: the task it goes before (default: the top). */
+	/** Into the Inbox, To do or Working on: the task it goes before (default: the top). */
 	before?: number | null;
-	/** Watching → Inbox because a check-in came due: keep the watch, so W is that check-in. */
+	/** Watching → To do because a check-in came due: keep the watch, so W is that check-in. */
 	keepWatch?: boolean;
 	/** Into Working on: who works on it ("me" today; room for an agent). */
 	by?: string;
 };
 
-/** The unread reason of a move back to the Inbox, by where it came from. */
+/** The unread reason of a move back to the Inbox or To do, by where it came from. */
 const BACK: Record<TaskState, string> = {
 	inbox: "",
+	todo: "Back from To do",
 	working: "Back from Working on",
 	stalled: "Back from Stalled",
-	snoozed: "Back from Snoozed",
+	snoozed: "Back from Scheduled",
 	watching: "Back from Watching",
 	settled: "Reopened from Settled",
 };
@@ -154,10 +169,12 @@ const BACK: Record<TaskState, string> = {
  * The one way a task changes state. Refuses moves not in `TRANSITIONS` and archived tasks, then:
  * - into Working on: a work session starts, it's read and touched, and any watch ends;
  * - into Stalled: counted, with when it stalled; unread with `reason`, else read;
- * - into the Inbox: unread, saying why; a work session ends; leaving Watching ends the watch
- *   (unless a check-in brought it back, `keepWatch`);
- * - into Snoozed: until `until`; into Watching: the watch (`watchInto`);
- * - into Settled: read, any snooze or watch ends, and tasks it blocked or its parent may become
+ * - into the Inbox: unread, saying why, and no longer accepted; a work session ends;
+ * - into To do: accepted; read from the Inbox (you just accepted it), else unread, saying why;
+ *   leaving Watching ends the watch (unless a check-in brought it back, `keepWatch`);
+ * - into Scheduled: until `until`, accepted or not as `accept` says; into Watching: the watch
+ *   (`watchInto`), accepted;
+ * - into Settled: read, any schedule or watch ends, and tasks it blocked or its parent may become
  *   unread.
  */
 export function transition(data: Data, id: number, to: TaskState, opts: TransitionOptions, now: number) {
@@ -192,14 +209,23 @@ export function transition(data: Data, id: number, to: TaskState, opts: Transiti
 			else markRead(task);
 			break;
 		case "inbox":
-			if (from === "watching" && !opts.keepWatch) delete task.watch;
+			delete task.accepted;
 			task.state = "inbox";
 			placeAt("inbox");
 			markUnread(task, opts.reason ?? BACK[from]);
 			break;
+		case "todo":
+			if (from === "watching" && !opts.keepWatch) delete task.watch;
+			task.state = "todo";
+			placeAt("todo");
+			if (from === "inbox" && !opts.reason) markRead(task);
+			else markUnread(task, opts.reason ?? BACK[from]);
+			break;
 		case "snoozed":
 			task.state = "snoozed";
 			task.snoozedUntil = opts.until;
+			if (opts.accept === true) task.accepted = true;
+			else if (opts.accept === false) delete task.accepted;
 			break;
 		case "watching":
 			watchInto(data, task, watching!, opts.watch?.note, now);
@@ -209,20 +235,25 @@ export function transition(data: Data, id: number, to: TaskState, opts: Transiti
 			task.settledAt = now;
 			delete task.watch;
 			markRead(task);
-			for (const key of ["inbox", "working"] as const) data.order[key] = without(data.order[key], id);
+			for (const key of ARRANGED) data.order[key] = without(data.order[key], id);
 			afterSettle(data, task, now);
 			break;
 	}
+	// Taking it on: To do, Working on, Stalled and Watching mean you accepted it.
+	if (to === "todo" || to === "working" || to === "stalled" || to === "watching") task.accepted = true;
 	touch(task, now);
 }
 
 // ── flags and order ─────────────────────────────────────────────────────
 
-/** Archived is a flag, not a state: the task keeps its state underneath. A running work session stops. */
+/**
+ * Archived is a flag, not a state: the task keeps its state underneath. A running work session
+ * stops, so a task in Working on or Stalled waits in To do underneath.
+ */
 export function archive(data: Data, id: number, now: number) {
 	const task = findTask(data, id);
 	endSession(task, now);
-	if (task.state === "working" || task.state === "stalled") task.state = "inbox";
+	if (task.state === "working" || task.state === "stalled") task.state = "todo";
 	delete task.stalledAt;
 	delete task.remindedAt;
 	task.archived = true;
@@ -235,15 +266,15 @@ export function unarchive(data: Data, id: number, now: number) {
 	const task = findTask(data, id);
 	task.archived = false;
 	delete task.archivedAt;
-	if (task.state === "inbox") toTop(data, "inbox", id);
+	if (task.state === "inbox" || task.state === "todo") toTop(data, task.state, id);
 	touch(task, now);
 }
 
 // ── putting a workflow back (revert) ────────────────────────────────────
 
 /** Where a task is in its workflow: its state and what goes with it. What a revert puts back. */
-export type Workflow = Pick<Task, "state" | "snoozedUntil" | "watch" | "settledAt" | "stalledAt" | "remindedAt">;
-const WORKFLOW_KEYS = ["snoozedUntil", "watch", "settledAt", "stalledAt", "remindedAt"] as const;
+export type Workflow = Pick<Task, "state" | "accepted" | "snoozedUntil" | "watch" | "settledAt" | "stalledAt" | "remindedAt">;
+const WORKFLOW_KEYS = ["accepted", "snoozedUntil", "watch", "settledAt", "stalledAt", "remindedAt"] as const;
 
 export function workflowOf(task: Task): Workflow {
 	const w: Workflow = { state: task.state };
@@ -251,14 +282,14 @@ export function workflowOf(task: Task): Workflow {
 	return w;
 }
 
-/** Whether a task's workflow is still `w`: the same state, snooze end and watch. */
+/** Whether a task's workflow is still `w`: the same state, start date and watch. */
 export const sameWorkflow = (task: Task, w: Workflow) =>
 	JSON.stringify([task.state, task.snoozedUntil, task.watch?.on, task.watch?.next]) === JSON.stringify([w.state, w.snoozedUntil, w.watch?.on, w.watch?.next]);
 
 /**
  * Puts a task's workflow back to `w`, exactly, instead of moving it through `TRANSITIONS`: the
  * revert of a change undoes that change, whichever move made it. A work session ends or starts as
- * it would; Inbox and Working on take it at the top. Refuses archived tasks, a snooze or check-in
+ * it would; the Inbox, To do and Working on take it at the top. Refuses archived tasks, a start date or check-in
  * that has passed since (the clock would move it on at once), and Stalled while stalling is off.
  * Tasks the change unblocked or marked unread stay as they are.
  */
@@ -271,25 +302,27 @@ export function restoreWorkflow(data: Data, id: number, w: Workflow, now: number
 	endSession(task, now);
 	for (const key of WORKFLOW_KEYS) delete task[key];
 	Object.assign(task, structuredClone(w));
+	// Recorded before To do existed, a workflow lacks the flag its state implies.
+	if (task.state === "todo" || task.state === "working" || task.state === "stalled" || task.state === "watching") task.accepted = true;
 	if (task.state === "working") {
 		task.sessions.push({ start: now, by: ME });
 		task.touched = now;
 	}
 	// Stalled since no earlier than its last touch, or it would resume at once.
 	if (task.state === "stalled") task.stalledAt = Math.max(task.stalledAt ?? now, task.touched ?? 0);
-	for (const key of ["inbox", "working"] as const) data.order[key] = without(data.order[key], id);
-	if (task.state === "inbox" || task.state === "working") toTop(data, task.state, id);
+	for (const key of ARRANGED) data.order[key] = without(data.order[key], id);
+	if (arranged(task.state)) toTop(data, task.state, id);
 	touch(task, now);
 }
 
-/** Up or down one place within Inbox or Working. */
+/** Up or down one place within the Inbox, To do or Working on. */
 export function move(data: Data, id: number, by: -1 | 1, now: number) {
 	const task = findTask(data, id);
 	const section = sectionOf(task);
-	if (section !== "inbox" && section !== "working")
+	if (!arranged(section))
 		return fail(
 			section === "snoozed"
-				? "Snoozed tasks are ordered by wake time."
+				? "Scheduled tasks are ordered by start date."
 				: section === "watching"
 					? "Watched tasks are ordered by their next check-in."
 					: section === "stalled"
@@ -307,24 +340,24 @@ export function move(data: Data, id: number, by: -1 | 1, now: number) {
 }
 
 /**
- * A drag into `section` before task `before`: within its own section it reorders (Inbox,
- * Working on); into another it's that `transition`. Snoozed and Watching need a time, so a
- * drop into them is refused here; the plugin opens the Snooze or Watch dialog instead. A stalled
+ * A drag into `section` before task `before`: within its own section it reorders (Inbox, To do,
+ * Working on); into another it's that `transition`. Scheduled and Watching need a time, so a
+ * drop into them is refused here; the plugin opens the Schedule or Watch dialog instead. A stalled
  * task goes back to Working on through an update, so that drop is refused too; the plugin opens
  * the update box for the next step.
  */
 export function drop(data: Data, id: number, section: SectionId, before: number | null, now: number) {
 	const task = findTask(data, id);
 	if (section === task.state) {
-		if (section === "inbox" || section === "working") place(data, section, id, before);
+		if (arranged(section)) place(data, section, id, before);
 		return touch(task, now);
 	}
 	const refused = refusal(task, section);
 	if (refused) fail(refused);
-	if (section === "snoozed") fail("Choose Snooze to pick a wake time.");
+	if (section === "snoozed") fail("Choose Schedule to pick a start date.");
 	if (section === "watching") fail("Choose Watch to pick when to check in.");
 	if (section === "working" && task.state === "stalled") fail(NEXT_STEP);
-	transition(data, id, section, { before: section === "inbox" || section === "working" ? before : null }, now);
+	transition(data, id, section, { before: arranged(section) ? before : null }, now);
 }
 
 // ── watching ────────────────────────────────────────────────────────────
@@ -409,7 +442,7 @@ function checkWatch(input: WatchInput, now: number): CheckedWatch {
 }
 
 /**
- * Into Watching (the `transition`). With `next` it comes back to the Inbox then (and, with
+ * Into Watching (the `transition`). With `next` it comes back to To do then (and, with
  * `every`, on that schedule); without, only when you look. Watching → Watching changes the
  * watch. Watching a task a check-in brought back is that check: it's counted and logged as an
  * update, with `note` if any, and it keeps when watching started.
@@ -549,7 +582,7 @@ export function resumeTouched(data: Data, now: number): number[] {
 	return resumed;
 }
 
-// ── things that happen on their own ─────────────────────────────────────
+// ── settling ────────────────────────────────────────────────────────────
 
 /** Tasks a task blocks, and its parent: relations read from the task that holds them. */
 const blockersOf = (data: Data, id: number) => data.tasks.filter((t) => t.relations.some((r) => r.type === "blocks" && r.task === id));
@@ -569,10 +602,61 @@ function afterSettle(data: Data, settled: Task, now: number) {
 	}
 }
 
+// ── due dates ───────────────────────────────────────────────────────────
+
+const startOfDay = (ms: number) => {
+	const d = new Date(ms);
+	return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+};
+
+/** How soon a due date comes, in words: "due today at 5:00 PM", "due tomorrow", "due in 7 days", "overdue". */
+export function dueIn(due: string, now: number): string {
+	if (dueAt(due) < now) return "overdue";
+	const [day, time] = due.split("T") as [string, string?];
+	const [y, m, d] = day.split("-").map(Number);
+	const days = Math.round((new Date(y!, m! - 1, d!).getTime() - startOfDay(now)) / 86_400_000);
+	const at = time ? ` at ${new Date(2000, 0, 1, ...(time.split(":").map(Number) as [number, number])).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "";
+	return days <= 0 ? `due today${at}` : days === 1 ? `due tomorrow${at}` : `due in ${days} days`;
+}
+
+/** Why a schedule ending brought a task back: "Start date arrived · due in 7 days". */
+const startReason = (task: Task, now: number) => ["Start date arrived", task.due ? dueIn(task.due, now) : undefined].filter(Boolean).join(" · ");
+
+/** A due-date reminder's unread line: "Due in 3 days · not started". */
+export const dueReason = (task: Task, now: number) => `${capital(dueIn(task.due!, now))} · not started`;
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 /**
- * Snoozes that ended, check-ins that came due, due dates that arrived, tasks that stalled and
- * stall reminders since the last look, and stalled tasks touched again. A due date arriving wakes
- * a snoozed task early, as T3 Code wakes a thread that needs you. Returns whether anything changed.
+ * When a task not started yet (in the Inbox or To do) is next reminded that its due date nears,
+ * while reminders are on: once it's `before` ahead of the due moment, then every `remindEvery`,
+ * never at or after the due moment itself (its arrival is announced instead).
+ */
+export function dueRemindsAt(data: Data, task: Task): number | undefined {
+	const s = data.dueSoon;
+	if (!s.on || !task.due || task.archived || (task.state !== "inbox" && task.state !== "todo")) return undefined;
+	const due = dueAt(task.due);
+	const start = due - s.before * MINUTE;
+	const last = task.dueRemindedAt;
+	const at = last === undefined || last < start ? start : s.remindEvery === null ? undefined : last + s.remindEvery * MINUTE;
+	return at !== undefined && at < due ? at : undefined;
+}
+
+/** A task not started yet whose due date is near (inside the reminder window): its Due cell turns amber. */
+export function dueWarning(data: Data, task: Task, now: number): boolean {
+	const s = data.dueSoon;
+	if (!s.on || !task.due || task.archived || (task.state !== "inbox" && task.state !== "todo")) return false;
+	const due = dueAt(task.due);
+	return now < due && now >= due - s.before * MINUTE;
+}
+
+// ── things that happen on their own ─────────────────────────────────────
+
+/**
+ * Schedules that ended, check-ins that came due, due dates that arrived or near, tasks that
+ * stalled and stall reminders since the last look, and stalled tasks touched again. Only hidden
+ * tasks move: a schedule ending (or a due date arriving early) brings a task to its home, and a
+ * check-in to To do, still watched; everything else is marked unread, saying why. Returns whether
+ * anything changed.
  */
 export function tick(data: Data, now: number): boolean {
 	let changed = resumeTouched(data, now).length > 0;
@@ -580,17 +664,23 @@ export function tick(data: Data, now: number): boolean {
 		if (task.archived || task.state === "settled") continue;
 		const due = task.due && task.dueAnnounced !== task.due && dueAt(task.due) <= now ? task.due : undefined;
 		if (task.state === "snoozed" && (task.snoozedUntil! <= now || due)) {
-			transition(data, task.id, "inbox", { reason: due ? "Due now" : "Snooze ended" }, now);
+			transition(data, task.id, homeOf(task), { reason: due ? "Due now" : startReason(task, now) }, now);
 			changed = true;
 		} else if (task.state === "watching" && ((task.watch?.next !== undefined && task.watch.next <= now) || due)) {
 			const reason = due ? `Due now · ${watchingFor(task.watch!, now)}` : checkInReason(task.watch!, now);
-			transition(data, task.id, "inbox", { reason, keepWatch: true }, now);
+			transition(data, task.id, "todo", { reason, keepWatch: true }, now);
 			changed = true;
 		} else if (due) {
 			markUnread(task, "Due now");
 			changed = true;
 		}
 		if (due) task.dueAnnounced = due;
+		const nears = dueRemindsAt(data, task);
+		if (!due && nears !== undefined && nears <= now) {
+			markUnread(task, dueReason(task, now));
+			task.dueRemindedAt = now;
+			changed = true;
+		}
 		const stalls = stallsAt(data, task);
 		const reminds = remindsAt(data, task);
 		if (stalls !== undefined && stalls <= now) {
@@ -614,6 +704,7 @@ export function nextWake(data: Data, now: number): number | undefined {
 			t.state === "snoozed" ? t.snoozedUntil : undefined,
 			t.state === "watching" ? t.watch?.next : undefined,
 			t.due && t.dueAnnounced !== t.due ? dueAt(t.due) : undefined,
+			dueRemindsAt(data, t),
 			stallsAt(data, t),
 			remindsAt(data, t),
 		];
@@ -622,9 +713,9 @@ export function nextWake(data: Data, now: number): number | undefined {
 	return next;
 }
 
-// ── snooze choices ──────────────────────────────────────────────────────
+// ── schedule choices ────────────────────────────────────────────────────
 
-/** Snooze menu choices, soonest first; "this evening" only while it's still ahead. */
+/** Schedule menu choices, soonest first; "this evening" only while it's still ahead. */
 export function snoozeChoices(now: number): { id: string; label: string; until: number }[] {
 	const d = new Date(now);
 	const at = (days: number, hour: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, hour, 0).getTime();

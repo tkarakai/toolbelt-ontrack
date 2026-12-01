@@ -5,14 +5,14 @@
 // changes in the details ToolBelt keeps for View details: the drawer's Workflow field (form
 // `task`, field `state`), a dialog's fields, or the task's row.
 import { PREVIEW_LIMITS, type PreviewMark, type PreviewResult } from "@toolbelt/sdk";
-import { MOVES } from "./declarations";
+import { targetOf } from "./declarations";
 import { STATUS_LABELS } from "./display";
 import * as life from "./lifecycle";
 import * as model from "./model";
 import { InvalidInput, type Data, type Task, type TaskState } from "./model";
 import { friendlyDue, labelInput, newTaskStart, REPEATS, relatedId, stateLabel, type Dialog, type WatchDialog } from "./ui";
 
-/** When a Snooze dialog's draft wakes the task (its date at 9:00 when it has no time). */
+/** When a Schedule dialog's draft brings the task back (its date at 9:00 when it has no time). */
 export function snoozeUntil(dialog: Extract<Dialog, { kind: "snooze" }>): number {
 	const due = model.parseDue(dialog.until) ?? "";
 	if (!due) throw new InvalidInput("Choose when it should come back.");
@@ -75,7 +75,7 @@ const stateMark = (before: Data, after: Data, id: number, now: number): PreviewM
 	to: stateLabel(after, model.findTask(after, id), now),
 });
 
-/** Where the task goes, as a sentence: "it moves from *Inbox* to *Snoozed*" or "it stays in *Snoozed*". */
+/** Where the task goes, as a sentence: "it moves from *Inbox* to *Scheduled*" or "it stays in *Scheduled*". */
 const movement = (from: TaskState, to: TaskState) => (from === to ? `it stays in *${stateName(to)}*` : `it moves from *${stateName(from)}* to *${stateName(to)}*`);
 
 /** Other tasks the change brings to the person's attention (a settle unblocking them). */
@@ -89,8 +89,10 @@ function sideEffects(before: Data, after: Data, id: number): string {
 /** The sentence a move starts with, per action. */
 const MOVE_VERBS: Record<string, (task: string) => string> = {
 	work: (t) => `Starts working on ${t}`,
+	accept: (t) => `Accepts ${t}`,
+	inbox: (t) => `Sends ${t} back to the Inbox`,
 	done: (t) => `Stops working on ${t} for now`,
-	wake: (t) => `Ends the snooze of ${t}`,
+	wake: (t) => `Brings ${t} back now`,
 	unwatch: (t) => `Stops watching ${t}`,
 	reopen: (t) => `Reopens ${t}`,
 	unstall: (t) => `Takes ${t} out of Stalled`,
@@ -101,7 +103,7 @@ const MOVE_VERBS: Record<string, (task: string) => string> = {
 /** A workflow move: the state machine's transition, run on a copy. */
 function describeMove(data: Data, name: string, id: number, now: number): PreviewResult {
 	const task = model.findTask(data, id);
-	const to = MOVES[name]!;
+	const to = targetOf(name, task);
 	if (to === "working" && task.state === "stalled") return { unavailable: "It's stalled: writing its next step (resume, or add-update) brings it back to Working on." };
 	if (to === "stalled" && !data.stall.on) return { unavailable: "Stalling is off in Settings." };
 	const after = structuredClone(data);
@@ -110,12 +112,13 @@ function describeMove(data: Data, name: string, id: number, now: number): Previe
 	return answer(`${MOVE_VERBS[name]!(ref(task))}: ${movement(task.state, to)}.${extra}${sideEffects(data, after, id)}`, [stateMark(data, after, id, now)]);
 }
 
-/** Snoozing until `until`, from the menu or the Snooze dialog. */
-function describeSnooze(data: Data, id: number, until: number, now: number): PreviewResult {
+/** Scheduling until `until`, from the menu or the Schedule dialog (which may say where it comes back to). */
+function describeSnooze(data: Data, id: number, until: number, now: number, accept?: boolean): PreviewResult {
 	const task = model.findTask(data, id);
 	const after = structuredClone(data);
-	life.transition(after, id, "snoozed", { until }, now);
-	return answer(`Snoozes ${ref(task)} until *${moment(until)}*: ${movement(task.state, "snoozed")}. It comes back to the Inbox then, or sooner when its due date arrives.`, [stateMark(data, after, id, now)]);
+	life.transition(after, id, "snoozed", { until, accept }, now);
+	const home = life.homeOf(model.findTask(after, id)) === "todo" ? "To do" : "the Inbox";
+	return answer(`Schedules ${ref(task)} until *${moment(until)}*: ${movement(task.state, "snoozed")}. It comes back to ${home} then, or sooner when its due date arrives.`, [stateMark(data, after, id, now)]);
 }
 
 /** Adding an update; on a stalled task it's the next step, back to Working on. */
@@ -204,7 +207,7 @@ function describeNewTask(data: Data, dialog: Extract<Dialog, { kind: "task" }>, 
 		start.state === "inbox"
 			? "to the Inbox"
 			: start.state === "snoozed" || start.state === "watching"
-				? `to the Inbox; the ${start.state === "snoozed" ? "Snooze" : "Watch"} dialog then opens on it to choose when`
+				? `to the Inbox; the ${start.state === "snoozed" ? "Schedule" : "Watch"} dialog then opens on it to choose when`
 				: `and moves it to *${stateName(start.state)}*`;
 	return answer(`Adds ${ref(task)} ${where}.${lines.length ? `\n\n${bullets(lines)}` : ""}`);
 }
@@ -281,7 +284,7 @@ function describeSave(data: Data, dialog: Dialog | undefined, now: number): Prev
 		case "task":
 			return dialog.id ? describeEdit(data, { ...dialog, id: dialog.id }, now) : describeNewTask(data, dialog, now);
 		case "snooze":
-			return describeSnooze(data, dialog.id, snoozeUntil(dialog), now);
+			return describeSnooze(data, dialog.id, snoozeUntil(dialog), now, dialog.then === "todo");
 		case "watch":
 			return describeWatch(data, dialog, now);
 		case "relate": {
@@ -328,13 +331,13 @@ function describeSave(data: Data, dialog: Dialog | undefined, now: number): Prev
  * for events it doesn't describe.
  */
 export function describe(stored: Data, dialog: Dialog | undefined, name: string, payload: any, now: number): PreviewResult {
-	// As the event would see it: the clock caught up first (a snooze that has ended since).
+	// As the event would see it: the clock caught up first (a start date that has come since).
 	const data = structuredClone(stored);
 	life.tick(data, now);
 	try {
 		if (name.startsWith("snooze:")) {
 			const choice = life.snoozeChoices(now).find((x) => `snooze:${x.id}` === name);
-			if (!choice) return { unavailable: "That snooze time has passed; read the screen again." };
+			if (!choice) return { unavailable: "That time has passed; read the screen again." };
 			return describeSnooze(data, rowTask(payload), choice.until, now);
 		}
 		if (name in MOVE_VERBS) return describeMove(data, name, rowTask(payload), now);

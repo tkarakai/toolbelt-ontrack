@@ -63,7 +63,7 @@ test("the previewed actions and the person-only Workflow field are declared", as
 	await start();
 	const { actions, forms } = host!.declarations;
 	const previewed = Object.entries(actions).filter(([, a]) => (a as any).preview).map(([id]) => id).sort();
-	expect(previewed).toEqual(["add-update", "delete", "done", "reopen", "save", "settle", "snooze:3h", "snooze:evening", "snooze:monday", "snooze:tomorrow", "stall", "unstall", "unwatch", "wake", "work"]);
+	expect(previewed).toEqual(["accept", "add-update", "delete", "done", "inbox", "reopen", "save", "settle", "snooze:3h", "snooze:evening", "snooze:monday", "snooze:tomorrow", "stall", "unstall", "unwatch", "wake", "work"]);
 	// The drawer's Workflow field is the person's: ToolBelt refuses agents filling it and points them to the moves.
 	expect(forms.task).toEqual({ effect: "write", fields: { state: { agent: false, describe: WORKFLOW_ACTIONS } } });
 	// Every action the describe names is one OnTrack declares, not a view-only opener disguised as a move.
@@ -80,17 +80,21 @@ test("each workflow move says the task, from and to, and marks the Workflow fiel
 	// #1 blocks #2: settling #1 unblocks it. #3 is being worked on.
 	d.tasks.find((t) => t.id === 1)!.relations.push({ task: 2, type: "blocks" });
 	Object.assign(d.tasks.find((t) => t.id === 3)!, { state: "working", sessions: [{ start: START - 60_000, by: "me" }] });
-	d.order = { inbox: [2, 1], working: [3] };
+	d.order = { inbox: [2, 1], todo: [], working: [3] };
+	// #6 was taken on before it was settled: reopening brings it to To do. #4 never was.
+	d.tasks.find((t) => t.id === 6)!.accepted = true;
 	const saved = await start(d);
 	const cases: [string, number, string, string, string][] = [
 		["work", 2, "Starts working on **#2 Reply to Anna**", "Inbox", "Working on"],
 		["stall", 3, "Marks **#3 Fix login bug** stalled", "Working on", "Stalled"],
-		["unstall", 3, "Takes **#3 Fix login bug** out of Stalled", "Stalled", "Inbox"],
-		["wake", 4, "Ends the snooze of **#4 Call the bank**", "Snoozed", "Inbox"],
-		["unwatch", 5, "Stops watching **#5 Contract from Cobra**", "Watching", "Inbox"],
-		["reopen", 6, "Reopens **#6 Old report**", "Settled", "Inbox"],
+		["unstall", 3, "Takes **#3 Fix login bug** out of Stalled", "Stalled", "To do"],
+		["wake", 4, "Brings **#4 Call the bank** back now", "Scheduled", "Inbox"],
+		["unwatch", 5, "Stops watching **#5 Contract from Cobra**", "Watching", "To do"],
+		["reopen", 6, "Reopens **#6 Old report**", "Settled", "To do"],
 		["settle", 1, "Settles **#1 Write spec**", "Inbox", "Settled"],
-		["done", 2, "Stops working on **#2 Reply to Anna** for now", "Working on", "Inbox"],
+		["done", 2, "Stops working on **#2 Reply to Anna** for now", "Working on", "To do"],
+		["inbox", 2, "Sends **#2 Reply to Anna** back to the Inbox", "To do", "Inbox"],
+		["accept", 2, "Accepts **#2 Reply to Anna**", "Inbox", "To do"],
 	];
 	for (const [name, id, opening, from, to] of cases) {
 		const before = workflow(id);
@@ -132,13 +136,13 @@ test("a snooze time says the concrete local time and marks the Workflow field", 
 	await start();
 	const p = await preview("snooze:tomorrow", { rowId: "1" });
 	const tomorrow = new Date(2026, 10, 15, 9, 0).getTime();
-	expect(p.text).toBe(`Snoozes **#1 Write spec** until *${moment(tomorrow)}*: it moves from *Inbox* to *Snoozed*. It comes back to the Inbox then, or sooner when its due date arrives.`);
-	expect(p.marks).toEqual([{ kind: "change", row: "1", form: "task", field: "state", from: "Inbox", to: expect.stringContaining("Snoozed until") }]);
+	expect(p.text).toBe(`Schedules **#1 Write spec** until *${moment(tomorrow)}*: it moves from *Inbox* to *Scheduled*. It comes back to the Inbox then, or sooner when its due date arrives.`);
+	expect(p.marks).toEqual([{ kind: "change", row: "1", form: "task", field: "state", from: "Inbox", to: expect.stringContaining("Scheduled until") }]);
 	await agent("snooze:tomorrow", { rowId: "1" });
 	expect(workflow(1)).toBe(p.marks![0]!.to!);
-	// A snoozed task snoozed again stays in Snoozed with the new time.
+	// A snoozed task snoozed again stays in Scheduled with the new time.
 	const again = await preview("snooze:monday", { rowId: "1" });
-	expect(again.text).toContain(`until *${moment(new Date(2026, 10, 16, 9, 0).getTime())}*: it stays in *Snoozed*.`);
+	expect(again.text).toContain(`until *${moment(new Date(2026, 10, 16, 9, 0).getTime())}*: it stays in *Scheduled*.`);
 	expect(again.marks![0]).toMatchObject({ from: p.marks![0]!.to });
 	// "This evening" is offered until 17:30; at noon it's ahead, so it's described.
 	expect((await preview("snooze:evening", { rowId: "2" })).text).toContain(moment(new Date(2026, 10, 14, 18, 0).getTime()));
@@ -149,7 +153,7 @@ test("a snooze time that has passed is declined", async () => {
 	host = fakeHost(ontrack({ load: () => fixture(), save: (d) => saved.push(d), now: () => new Date(2026, 10, 14, 19, 0).getTime() }));
 	await host.hello(CAPS);
 	await host.open("screen:tasks", AGENT);
-	expect(await preview("snooze:evening", { rowId: "1" })).toEqual({ unavailable: "That snooze time has passed; read the screen again." });
+	expect(await preview("snooze:evening", { rowId: "1" })).toEqual({ unavailable: "That time has passed; read the screen again." });
 });
 
 test("add-update quotes the agent's text as a value; on a stalled task it's the next step", async () => {
@@ -257,8 +261,12 @@ test("each dialog's Save describes the draft as it will be saved", async () => {
 	await agent("snooze", { rowId: "2" });
 	await agent("field", { form: "snooze", field: "until", value: "2026-11-18T14:30" });
 	const snooze = await preview("save", { dialog: "snooze" });
-	expect(snooze.text).toStartWith(`Snoozes **#2 Reply to Anna** until *${moment(new Date(2026, 10, 18, 14, 30).getTime())}*: it moves from *Inbox* to *Snoozed*.`);
-	expect(snooze.marks).toEqual([{ kind: "change", row: "2", form: "task", field: "state", from: "Inbox", to: expect.stringContaining("Snoozed until") }]);
+	expect(snooze.text).toStartWith(`Schedules **#2 Reply to Anna** until *${moment(new Date(2026, 10, 18, 14, 30).getTime())}*: it moves from *Inbox* to *Scheduled*.`);
+	expect(snooze.text).toEndWith("It comes back to the Inbox then, or sooner when its due date arrives.");
+	// Planned: it comes back to To do.
+	await agent("field", { form: "snooze", field: "then", value: "todo" });
+	expect((await preview("save", { dialog: "snooze" })).text).toEndWith("It comes back to To do then, or sooner when its due date arrives.");
+	expect(snooze.marks).toEqual([{ kind: "change", row: "2", form: "task", field: "state", from: "Inbox", to: expect.stringContaining("Scheduled until") }]);
 	await agent("dialog-close");
 	// Watch dialog: who, how often, when.
 	await agent("watch", { rowId: "3" });

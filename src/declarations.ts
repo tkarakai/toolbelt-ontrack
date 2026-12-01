@@ -3,24 +3,36 @@
 // that isn't `view`. Opening a dialog is `view`; its Save is the change. Actions with
 // `preview` are described before the person is asked to allow an agent's run (preview.ts).
 import type { ActionDeclaration, FormDeclaration } from "@toolbelt/sdk";
-import type { TaskState } from "./model";
+import { homeOf } from "./lifecycle";
+import type { Task, TaskState } from "./model";
 
-/** The Snooze menu's times (`snoozeChoices` in lifecycle.ts offers those still ahead). */
+/** The Schedule menu's times (`snoozeChoices` in lifecycle.ts offers those still ahead). */
 export const SNOOZE_CHOICE_IDS = ["3h", "evening", "tomorrow", "monday"] as const;
 
-/** Each move's action id and the state it moves the task to (see `actionFor` in ui.ts). */
-export const MOVES: Record<string, TaskState> = {
+/**
+ * Each move's action id and the state it moves the task to (see `actionFor` in ui.ts); `home` is
+ * the task's home, To do once it's accepted, else the Inbox.
+ */
+export const MOVES: Record<string, TaskState | "home"> = {
 	work: "working",
-	done: "inbox",
-	wake: "inbox",
-	unwatch: "inbox",
-	reopen: "inbox",
-	unstall: "inbox",
+	accept: "todo",
+	inbox: "inbox",
+	done: "todo",
+	wake: "home",
+	unwatch: "todo",
+	reopen: "home",
+	unstall: "todo",
 	stall: "stalled",
 	resume: "working",
 	snooze: "snoozed",
 	watch: "watching",
 	settle: "settled",
+};
+
+/** Where move `name` takes `task`. */
+export const targetOf = (name: string, task: Pick<Task, "accepted">): TaskState => {
+	const to = MOVES[name]!;
+	return to === "home" ? homeOf(task) : to;
 };
 
 const write = (describe?: string): ActionDeclaration => ({ effect: "write", ...(describe && { describe }) });
@@ -36,16 +48,18 @@ const revertible = (action: ActionDeclaration): ActionDeclaration => ({ ...actio
 export const ACTIONS: Record<string, ActionDeclaration> = {
 	// ── the state machine (TRANSITIONS in lifecycle.ts) ──
 	work: revertible(previewed("Starts working on the task: it moves to Working on.")),
-	done: revertible(previewed("Stops working on it for now: back to the Inbox. It doesn't finish the task; Settle does.")),
-	wake: revertible(previewed("Ends the snooze: back to the Inbox.")),
-	unwatch: revertible(previewed("Stops watching it: back to the Inbox.")),
-	reopen: revertible(previewed("Reopens a settled task: back to the Inbox.")),
-	unstall: revertible(previewed("Back to the Inbox from Stalled.")),
+	accept: revertible(previewed("Accepts the task: it moves to To do, reviewed and taken on but not started.")),
+	inbox: revertible(previewed("Sends the task back to the Inbox, as not reviewed yet.")),
+	done: revertible(previewed("Stops working on it for now: back to To do. It doesn't finish the task; Settle does.")),
+	wake: revertible(previewed("Ends the schedule now: back to To do, or to the Inbox if it wasn't accepted.")),
+	unwatch: revertible(previewed("Stops watching it: back to To do.")),
+	reopen: revertible(previewed("Reopens a settled task: back to To do, or to the Inbox if it wasn't accepted.")),
+	unstall: revertible(previewed("Back to To do from Stalled.")),
 	resume: view("Opens the Next step box for a stalled task; adding that update moves it back to Working on."),
 	stall: revertible(previewed("Marks a task you're working on stalled.")),
 	settle: revertible(previewed("Marks the task done: it moves to Settled. Reopen (reopen) brings it back.")),
-	snooze: view("Opens the Snooze dialog to choose when the task comes back."),
-	...Object.fromEntries(SNOOZE_CHOICE_IDS.map((id) => [`snooze:${id}`, revertible(previewed("Snoozes the task until this time."))])),
+	snooze: view("Opens the Schedule dialog to choose when the task comes back, and whether to To do or the Inbox."),
+	...Object.fromEntries(SNOOZE_CHOICE_IDS.map((id) => [`snooze:${id}`, revertible(previewed("Schedules the task out of sight until this time."))])),
 	watch: view("Opens the Watch dialog: who the task waits on and when to check in."),
 	// ── the rest of a task's actions ──
 	edit: view("Opens the Edit dialog."),
@@ -85,11 +99,11 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 
 /** Where an agent changes a task's workflow, instead of the drawer's Workflow field. */
 export const WORKFLOW_ACTIONS =
-	"change the workflow with the task's actions: work, done, stall, unstall, snooze:3h, snooze:evening, snooze:tomorrow, snooze:monday or snooze (a time of your own), watch, wake, unwatch, settle and reopen.";
+	"change the workflow with the task's actions: work, accept, inbox, done, stall, unstall, snooze:3h, snooze:evening, snooze:tomorrow, snooze:monday or snooze (a time of your own), watch, wake, unwatch, settle and reopen.";
 
 /** Dialog forms edit a draft until Save (`view`); the drawer and Settings save as they change. */
 export const FORMS: Record<string, FormDeclaration> = {
-	// Choosing Snoozed or Watching in the drawer's Workflow field only opens a dialog (two
+	// Choosing Scheduled or Watching in the drawer's Workflow field only opens a dialog (two
 	// approvals); agents move tasks with the workflow actions instead.
 	task: {
 		effect: "write",
@@ -106,4 +120,5 @@ export const FORMS: Record<string, FormDeclaration> = {
 	"label-color": { effect: "view" },
 	relationType: { effect: "view" },
 	stall: { effect: "write" },
+	dueSoon: { effect: "write" },
 };
