@@ -7,6 +7,7 @@ import { WORKFLOW_ACTIONS } from "../src/declarations";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { moment } from "../src/preview";
+import { friendlyDue } from "../src/ui";
 
 const START = new Date(2026, 10, 14, 12, 0).getTime(); // Saturday noon
 const AGENT = "agent:s1:screen:tasks";
@@ -320,7 +321,7 @@ test("settling a repeating task says it makes the next copy; Settle and stop rep
 	const saved = await start(d);
 	const writes = saved.length;
 	const settle = await preview("settle", { rowId: "1" });
-	expect(settle.text).toContain(`- Makes the next copy, **#7 Write spec**: due *Fri, Dec 10, 2027*, out of sight until *${moment(new Date(2027, 11, 3, 9, 0).getTime())}*`);
+	expect(settle.text).toContain(`- Makes the next copy, **#7 Write spec**: due *${friendlyDue("2027-12-10", START)}*, out of sight until *${moment(new Date(2027, 11, 3, 9, 0).getTime())}*`);
 	const stop = await preview("settle-stop", { rowId: "1" });
 	expect(stop.text).toBe("Settles **#1 Write spec** and stops it repeating (*Yearly on December 10*): it moves from *Inbox* to *Settled*. No next copy is made.");
 	expect(saved.length).toBe(writes);

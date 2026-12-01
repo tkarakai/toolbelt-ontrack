@@ -4,7 +4,7 @@ import { fakeHost } from "@toolbelt/sdk/testing";
 import { normalizeFilters } from "../src/display";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
-import { STATE_ICONS } from "../src/ui";
+import { friendlyDue, stamp, STATE_ICONS } from "../src/ui";
 
 /** The tests' wait before a selected task reads (the real one is READ_AFTER_MS). */
 const READ_MS = 100;
@@ -283,7 +283,9 @@ test("a repeating task: set in the drawer, settled into its next copy (recorded,
 	expect(row().cells.name.marks).toEqual([{ icon: "repeat", tooltip: "Yearly on December 10" }]);
 	expect(row().actions).toContain("settle-stop");
 	expect(paneNode("1", "task")).toBeDefined();
-	expect(row().pane.some((n: any) => n.type === "text" && n.text === "Copy 1 · next copy due Fri, Dec 10, 2027, appearing Dec 3, 2027 at 9:00 AM")).toBe(true);
+	// Worded as the drawer words dates, in this machine's locale.
+	const nextLine = `Copy 1 · next copy due ${friendlyDue("2027-12-10", START)}, appearing ${stamp(new Date(2027, 11, 3, 9, 0).getTime(), START)}`;
+	expect(row().pane.filter((n: any) => n.type === "text").map((n: any) => n.text)).toContain(nextLine);
 	// Settling makes next year's copy: recorded as added, and Undo takes both back.
 	const settled = await event("settle", { rowId: "1" });
 	expect(settled.records).toEqual(expect.arrayContaining([expect.objectContaining({ row: "4", kind: "add", to: "#4 Write spec" })]));
