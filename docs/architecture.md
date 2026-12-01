@@ -53,8 +53,8 @@ lists), `ui.tag-open` (a Related pill's task is a link; on Toolbelt 0.3.22 and l
 relation opens the picker) and `ui.duration-field` (the Stalling settings). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), and `ui.tag-create` adds New task to the drawer's Related picker. The package is portable JavaScript, uses SDK 0.10.0 (plugin
-protocol 3, approval previews, person-only fields, per-record history and revert) and needs Toolbelt 0.11.0 or newer (`requires.host`; the release tooling probes
+[History](#history)), and `ui.tag-create` adds New task to the drawer's Related picker. The package is portable JavaScript, uses SDK 0.11.0 (plugin
+protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`) and needs Toolbelt 0.11.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Subtasks
