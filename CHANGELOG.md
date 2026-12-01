@@ -13,9 +13,7 @@
 - The quick view lists To do after the Inbox, and T accepts there too.
 - Agents get Accept and Back to Inbox like the other moves, with previews, history and revert.
 - On upgrade, every task outside the Inbox counts as taken on, and Inbox tasks stay there for you to review. A Workflow filter showing the Inbox or Working on shows To do too, as does one saved as Ongoing; other saved Workflow selections need To do checked by hand.
-- Data schema 9.
-- **Create a related task from the drawer.** In a task's Related field, **+ Add**, pick the relation, and when the task doesn't exist yet, choose **New task** under the list (on ToolBelt 0.15.0 and later). The New task dialog opens named what you typed, already related to this task the other way round ("Blocks" here is "Blocked by" there); fill in the rest and save. The new task is added with the relation, and the task you started from stays selected, showing it.
-- Uses SDK 0.11.0. Still runs on ToolBelt 0.11.0; New task in the Related picker needs 0.15.0.
+- **Create a related task from the drawer.** In a task's Related field, **+ Add**, pick the relation, and when the task doesn't exist yet, choose **New task** under the list. The New task dialog opens named what you typed, already related to this task the other way round ("Blocks" here is "Blocked by" there); fill in the rest and save. The new task is added with the relation, and the task you started from stays selected, showing it.
 
 ## 0.18.0 — 2026-12-01
 - **Your tasks have a history.** Each task's drawer ends with a History section (on ToolBelt 0.14.0 and later): every change to the task, newest first, with what it was and what it became (Workflow, Name, Due, Description, each label, related tasks, updates), who made it and when. ToolBelt's History screen lists them too.
