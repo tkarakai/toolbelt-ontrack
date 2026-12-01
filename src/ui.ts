@@ -116,7 +116,8 @@ export const updateDraft = (u: Update, closeAfter?: boolean): UpdateDraft => ({ 
  * Subtasks choice (Toolbelt keeps one view per viewer: every person's screen shares one, each
  * agent has its own) and the dialog open in that viewer's instance.
  */
-export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog };
+/** `history`: the host fills a `history` node (`ui.history`), so the drawer shows the task's records. */
+export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean };
 
 /**
  * The Watch dialog's fields as shown: who it waits on, a `repeat` choice (see `REPEATS`) and the
@@ -744,6 +745,20 @@ export function taskPane(data: Data, task: Task, now: number): Node[] {
 	];
 }
 
+/**
+ * The drawer's History section, last: the task's changes, newest first, which ToolBelt fills
+ * (and offers Revert on) from its per-record history. Rows are named by the task id, as records are.
+ */
+export const historyCard = (id: number): Node => ({ type: "card", id: "history", title: "History", children: [{ type: "history", row: String(id), empty: "No changes recorded yet." }] });
+
+/** Rows with their task's History section in the drawer (a context row's is its task's). */
+const withHistory = (rows: Row[]): Row[] =>
+	rows.map((r) => ({
+		...r,
+		...(r.pane && { pane: [...r.pane, historyCard(Number(r.context ?? r.id))] }),
+		...(r.children && { children: withHistory(r.children) }),
+	}));
+
 /** "Grouping goes 10 levels deep at most": why a filter can't start grouping now. */
 const DEPTH_LIMIT = `Grouping goes ${MAX_LEVELS} levels deep at most`;
 
@@ -798,6 +813,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 		}
 		rows = [...groups].flatMap(([key, tasks]) => treeRows(data, forest(data, tasks), key || undefined, now));
 	}
+	if (view.history) rows = withHistory(rows);
 	const filters = data.filters.map((f) => filterNode(data, f, pool, now));
 	return {
 		type: "page",

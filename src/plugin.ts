@@ -3,14 +3,17 @@
 // choice are the SDK's view, one per viewer (Toolbelt saves the person's); each instance has its
 // own dialog, so an agent's drafts never touch the person's. In active mode a timer wakes snoozed
 // tasks, brings watched tasks back for their check-ins, announces due dates, stalls tasks left
-// untouched and reminds you of stalled ones; probe mode starts no timers.
-import { HUES, PERSON, type Context, type EventInfo, type Hue, type PluginDefinition, type TagValue, type View as SdkView } from "@toolbelt/sdk";
+// untouched and reminds you of stalled ones; probe mode starts no timers. Every write reports what
+// it changed, row by row (records.ts), and the person can revert workflow moves, snoozes, label
+// edits and field changes later (`onRevert`).
+import { HUES, InvalidInput as Refusal, PERSON, type Context, type EventInfo, type Hue, type PluginDefinition, type TagValue, type View as SdkView } from "@toolbelt/sdk";
 import { ACTIONS, FORMS, MOVES } from "./declarations";
 import * as display from "./display";
 import * as life from "./lifecycle";
 import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
+import * as records from "./records";
 import { applyValues, attention, fieldValue, fromTagValues, labelDraft, labelInput, newTaskStart, quickView, relatedEntries, relatedId, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type View } from "./ui";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
@@ -24,6 +27,8 @@ export const UNDO_MS = 8_000;
 export const READ_AFTER_MS = 1_600;
 /** The longest wait between checks, so a sleeping Mac catches up soon after waking. */
 const TICK_MS = 60_000;
+/** ToolBelt opens a revert's form-field edit in an instance of its own, named so. */
+const REVERT_INSTANCE = "toolbelt:revert:";
 
 export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_MS }: Options): PluginDefinition {
 	let data: Data = model.seed();
@@ -227,7 +232,14 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 		if (field === "state") {
 			const to = String(value) as model.TaskState;
 			if (to === task.state || !life.STATES.includes(to)) return false;
-			return moveTo(task, to, c, "screen:tasks", instance, before);
+			const asks = to === "snoozed" || to === "watching" || (to === "working" && task.state === "stalled");
+			// ToolBelt reverting a Workflow field edit can't fill the dialog these open.
+			if (asks && instance.startsWith(REVERT_INSTANCE))
+				throw new InvalidInput(to === "snoozed" ? "Snooze it again with Snooze… (Z): its old time isn't kept here." : to === "watching" ? "Watch it again with Watch… (W): its old check-ins aren't kept here." : "Write its next step (↵) to get back to Working on.");
+			const moved = moveTo(task, to, c, "screen:tasks", instance, before);
+			// Only a dialog opened: nothing changed yet (its Save records the move), so ToolBelt keeps no record of the field.
+			if (asks) unknown = true;
+			return moved;
 		}
 		const input = { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } };
 		if (field === "related") return editRelations(task, Array.isArray(value) ? (value as TagValue[]) : [], c, before);
@@ -287,6 +299,11 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		badge(c);
 		schedule();
 		c.invalidate();
+	}
+
+	/** Reports records; only a revertible action's keep what puts them back. */
+	function record(c: Context, changes: ReturnType<typeof records.changes>, revertible: boolean) {
+		for (const { revert, ...change } of changes) c.recorded(revertible && revert !== undefined ? { ...change, revert } : change);
 	}
 
 	/** The view declarations follow the labels (a filter each, with their values): sent again when they change. */
@@ -641,7 +658,8 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			clearTimeout(reading);
 		},
 		render: {
-			"screen:tasks": (_c, v) => tasksScreen(data, screenView(v), now()),
+			// The drawer shows the task's history where ToolBelt offers the history element.
+			"screen:tasks": (c, v) => tasksScreen(data, { ...screenView(v), history: c.capabilities.has("ui.history") }, now()),
 			// The screen id stays `labels` (renderer state and shortcuts key on it); it's titled Settings.
 			"screen:labels": (_c, v) => settingsScreen(data, screenView(v), now()),
 			quick: () => quickView(data, now()),
@@ -662,6 +680,31 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 		onPreview(_surface, name, payload, _c, ev) {
 			return describe(loadOnce(), dialogs.get(ev.instance), name, payload, now());
 		},
+		/**
+		 * The person reverts a record of a revertible action: put it back if the row still shows the
+		 * record's change, report what changed, and refuse with the reason otherwise.
+		 */
+		onRevert(change, c) {
+			loadOnce();
+			catchUp(c);
+			const before = structuredClone(data);
+			try {
+				records.revertChange(data, change, now());
+				data.filters = display.normalizeFilters(data);
+			} catch (e) {
+				data = before;
+				if (e instanceof InvalidInput) throw new Refusal(e.message);
+				throw e;
+			}
+			// A revert is a change of its own, which can be reverted in turn.
+			record(c, records.changes(before, data, now(), Number(change.row)), true);
+			undo = undefined;
+			save(data);
+			badge(c);
+			schedule();
+			redeclare(c);
+			c.invalidate();
+		},
 		// An agent's instance closes with its dialog; the person's dialog stays for their next look.
 		onClose(_surface, _c, { instance, origin }) {
 			if (origin === "agent") dialogs.delete(instance);
@@ -675,6 +718,8 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			try {
 				// Catch up with the clock first (a snooze may have ended since the last timer).
 				const timed = life.tick(data, now());
+				// What this event changes is recorded against the data after the clock's catch-up.
+				const base = timed ? structuredClone(data) : before;
 				let changed = onEvent(surface, name, payload, c, before, ev);
 				// A stalled task touched by this change (its next step written, or edited) is back to work.
 				for (const id of life.resumeTouched(data, now())) {
@@ -683,6 +728,8 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				}
 				// Labels come and go; the stored filter row follows them.
 				data.filters = display.normalizeFilters(data);
+				// What it changed, row by row. ToolBelt records form fields itself.
+				if (changed && name !== "field") record(c, records.changes(base, data, now(), payload?.rowId !== undefined ? rowTask(payload) : undefined), ACTIONS[name]?.revert === true);
 				// A later change withdraws the standing Undo, which would discard it.
 				if (undo && undo === offered && (changed || timed)) undo = undefined;
 				if (changed || timed) {
