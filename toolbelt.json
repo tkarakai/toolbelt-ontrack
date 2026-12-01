@@ -54,7 +54,8 @@
       "navigate",
       "ui.list-inset",
       "ui.filter-sections",
-      "ui.history"
+      "ui.history",
+      "ui.tag-create"
     ]
   },
   "data": {

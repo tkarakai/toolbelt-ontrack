@@ -52,8 +52,8 @@ groups as pills), `ui.row-dot` (the overdue dot), `ui.pane-buttons` (the drawer'
 lists), `ui.tag-open` (a Related pill's task is a link; on Toolbelt 0.3.22 and later its
 relation opens the picker) and `ui.duration-field` (the Stalling settings). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
-groups the Workflow filter's menu, and `ui.history` adds the drawer's History section (see
-[History](#history)). The package is portable JavaScript, uses SDK 0.10.0 (plugin
+groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
+[History](#history)), and `ui.tag-create` adds New task to the drawer's Related picker. The package is portable JavaScript, uses SDK 0.10.0 (plugin
 protocol 3, approval previews, person-only fields, per-record history and revert) and needs Toolbelt 0.11.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
@@ -147,7 +147,13 @@ are the relation types and their inverses (`~<type>`), `multiple` except Parent,
 are tasks as `#<id> <name>` (`relatedKeys`, `relatedEntries`, `relatedId`). `editRelations`
 diffs it: relations it no longer shows are removed (from whichever task holds them), new ones
 are made, one Undo for the change. `relate` focuses it (`focus: "related"`); the Relate dialog
-remains for narrow windows. In the drawer its `open` (`open-related`) follows a pill.
+remains for narrow windows. In the drawer its `open` (`open-related`) follows a pill, and with
+`ui.tag-create` (optional; `View.createRelated`, added by `withNewRelated`) its `create`
+(`new-related`, "New task") starts a related task from a key's picker: the New task dialog opens
+named the typed search (`text`), its Related holding the drawer's task under the reversed key
+(`reverseRelatedKey`: `blocks` ↔ `~blocks`; a type that reads the same both ways keeps its key).
+`NewTaskStart.from` remembers the drawer's task, so Save keeps it selected instead of landing on
+the new task.
 
 `BUILT_IN_RELATIONS` in `src/model.ts` names the relation types code relies on: `parent`
 (subtasks: `parentOf`, `setParent`, `forest`, the settled count, "All subtasks are settled") and

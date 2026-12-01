@@ -149,7 +149,10 @@ The details drawer edits the selected task in place; there's no dialog to open. 
   pick a workflow state (Schedule asks until when), a due date, or add, change and remove label
   pills. Related works like Labels: **+ Add**, pick the relation (Parent, Child, Blocks…), then
   search for the task; × removes one. Each change offers Undo. On a Related pill, click the
-  task (#12 Its name) to go to it, or the relation ("Blocks:") to pick another task.
+  task (#12 Its name) to go to it, or the relation ("Blocks:") to pick another task. When the
+  task doesn't exist yet, **New task** under the list (on ToolBelt 0.15.0 and later) opens the New
+  task dialog named what you typed, already related the other way round (Blocks here reads
+  Blocked by there); saving it adds the task and the relation, and this task stays selected.
 - The task's **Parent**, **Children** (with how many are settled), **Blocked by** and **Blocks**,
   when it has any, each as a list showing what the table shows: state, ID, name, labels, due date
   and dots. Click one (or ↵ on it) to go to that task in the list; the drawer follows.

@@ -15,7 +15,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, fieldValue, fromTagValues, labelDraft, labelInput, newTaskStart, quickView, relatedEntries, relatedId, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type View } from "./ui";
+import { applyValues, attention, fieldValue, fromTagValues, labelDraft, labelInput, newTaskStart, quickView, relatedEntries, relatedId, relatedValue, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type View } from "./ui";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
 
@@ -476,6 +476,16 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			case "new-task":
 				setDialog({ kind: "task", draft: { name: "", due: "", desc: "", labels: {} }, start: newTaskStart() });
 				return false;
+			// New task under the drawer's Related picker: the new task starts related to this one,
+			// read from its side, and named what was typed in the picker.
+			case "new-related": {
+				const from = model.findTask(data, rowId());
+				const key = reverseRelatedKey(data, String(p?.key ?? ""));
+				if (!key) throw new InvalidInput("That relation type no longer exists.");
+				const name = typeof p?.text === "string" ? p.text.trim() : "";
+				setDialog({ kind: "task", draft: { name, due: "", desc: "", labels: {} }, start: { ...newTaskStart(), related: [{ key, value: relatedValue(from) }], from: from.id } });
+				return false;
+			}
 			case "edit": {
 				const task = model.findTask(data, rowId());
 				setDialog({ kind: "task", id: task.id, draft: { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } } });
@@ -584,7 +594,8 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 						for (const r of related) model.relate(data, task.id, r.type, r.to!, r.inverse, t);
 						answer = { task: task.id };
 						setDialog(undefined);
-						c.navigate("tasks", { select: String(task.id) });
+						// Started from a task's Related picker: that task stays selected, now showing the relation.
+						if (start.from === undefined || !data.tasks.some((x) => x.id === start.from)) c.navigate("tasks", { select: String(task.id) });
 						// Its starting state: Scheduled and Watching ask when, in their dialog, on the new task.
 						// Scheduling a task as you create it is planning it: it comes back to To do.
 						if (start.state === "snoozed") setDialog(snoozeDialog(task, t, "todo"));
@@ -671,7 +682,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 		},
 		render: {
 			// The drawer shows the task's history where ToolBelt offers the history element.
-			"screen:tasks": (c, v) => tasksScreen(data, { ...screenView(v), history: c.capabilities.has("ui.history") }, now()),
+			"screen:tasks": (c, v) => tasksScreen(data, { ...screenView(v), history: c.capabilities.has("ui.history"), createRelated: c.capabilities.has("ui.tag-create") }, now()),
 			// The screen id stays `labels` (renderer state and shortcuts key on it); it's titled Settings.
 			"screen:labels": (_c, v) => settingsScreen(data, screenView(v), now()),
 			quick: () => quickView(data, now()),
