@@ -53,7 +53,8 @@
     "optional": [
       "navigate",
       "ui.list-inset",
-      "ui.filter-sections"
+      "ui.filter-sections",
+      "ui.history"
     ]
   },
   "data": {

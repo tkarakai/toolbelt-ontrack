@@ -49,9 +49,10 @@ groups as pills), `ui.row-dot` (the overdue dot), `ui.pane-buttons` (the drawer'
 `ui.cell-prefix` (the id pill before a task's name), `ui.list-open` (the drawer's relation
 lists), `ui.tag-open` (a Related pill's task is a link; on Toolbelt 0.3.22 and later its
 relation opens the picker) and `ui.duration-field` (the Stalling settings). Optional
-`ui.list-inset` indents the relation lists, whose items have no icon, and `ui.filter-sections`
-groups the Workflow filter's menu. The package is portable JavaScript, uses SDK 0.8.0 (plugin
-protocol 3, approval previews and person-only fields) and needs Toolbelt 0.11.0 or newer (`requires.host`; the release tooling probes
+`ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
+groups the Workflow filter's menu, and `ui.history` adds the drawer's History section (see
+[History](#history)). The package is portable JavaScript, uses SDK 0.10.0 (plugin
+protocol 3, approval previews, person-only fields, per-record history and revert) and needs Toolbelt 0.11.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Subtasks
@@ -287,6 +288,63 @@ sender's open dialog on Save, or as a toast to the person, and is the event's er
 read it in their result (no toast for them) and the change journal records it. OnTrack never
 marks a task read for an agent: only the person's `select` reads.
 
+## History
+
+Toolbelt keeps per-record history (SDK 0.10.0): each journaled change carries records, one per
+row and field, which the person can revert later. OnTrack reports records for every `write` and
+`destructive` action and every `reorder` (`record` in `src/plugin.ts`): after a change succeeds,
+`changes` in `src/records.ts` compares the data after the clock's catch-up with the data after
+the event, so a record says what the event really did, side effects included (a stalled task
+resuming, relations a delete took off other tasks, the values a label edit renamed or removed on
+each task). A thrown change reports nothing: its data is rolled back. Rows are named as the screens
+name them: a task by its id, a label `l<id>`, a relation type `r<id>`. Fields are what the screens
+call them and values are display text: Workflow (the drawer's Workflow label, "Snoozed until Dec 2
+at 9:00 AM"), Archived, Name, Due (a date, never "Today": records are read later), Description,
+each label by its name ("Priority: High → Urgent", one record per task, so a label edit or delete
+reports a record for every task it touched), each relation by how this task reads it ("Parent",
+"Child"; a relation is recorded on both tasks), Update (added, edited, deleted text), and on
+Settings rows a label's Name, Values, Colors, Color, Intensity, Allow free-form values and Type
+and a relation type's Name and From the other task. Added and removed tasks, labels and relation
+types are `add`/`remove` records. When nothing else changed on the task the event names, its
+Unread or Position ("2 of 5 in Working on") is recorded. Clock-driven fields (touched, reminders)
+and other tasks merely marked unread aren't recorded.
+
+**Form fields are Toolbelt's.** Field events of the `write` forms (the drawer's `task`, Settings'
+`stall`) report no records: Toolbelt records them itself, with their labels and option text, and
+reverts them by setting the field back. Choosing Snoozed or Watching in the drawer's Workflow (or
+Working on for a stalled task) only opens a dialog, so that field event isn't handled (`false`):
+nothing changed, and Toolbelt keeps no record of it; the dialog's Save records the move. When
+Toolbelt reverts a Workflow field edit back to one of those (in its `toolbelt:revert:` instance),
+OnTrack refuses with what to do instead, since the old time or check-ins aren't in the record.
+Toolbelt records an unlabeled field by its id, so the drawer's description field reads `desc` in
+its own records.
+
+**Revert.** The moves (`work`, `done`, `wake`, `unwatch`, `reopen`, `unstall`, `stall`,
+`settle`), the Snooze menu's times, `archive`, `unarchive`, `edit-update-text` and every dialog's
+`save` are declared `revert: true`; other actions' records are sent without their `revert`
+payload. A revert payload holds the value before and after (`Revert` in `src/records.ts`) for
+Workflow (the task's state with its snooze, watch, settled and stalled times), Archived, Name,
+Due, Description, a task's label value, an update's text and a label's setting. `onRevert` runs
+`revertChange`: it refuses (`InvalidInput`, the person reads the message) when the row is gone
+("#12 no longer exists.") or no longer shows the record's change ("#12's Workflow changed again
+since."), and otherwise puts the value back through the model's checks, which refuse a label
+value the label no longer has, so reverting a label edit as a whole (Toolbelt reverts a change's
+records newest first) puts the label's settings back before the tasks' values. A Workflow comes
+back exactly as it was (`restoreWorkflow` in `src/lifecycle.ts`), not through `TRANSITIONS`:
+a work session ends or starts, Inbox and Working on take it at the top, and it refuses an archived
+task, a snooze or check-in that has passed since, and Stalled while stalling is off. Tasks a settle
+unblocked stay unread. A revert reports its own records with their payloads, so it can be reverted
+in turn, and withdraws a standing Undo like any change.
+
+**The history element.** With `ui.history` (optional), each task row's drawer ends with a History
+card holding a `history` node for the task's id (`historyCard` in `src/ui.ts`; a context row's
+drawer shows its task's). Toolbelt fills it with the task's records, newest first, with Revert on
+the Mac. Without the capability the drawer has no History section, and records and revert still
+work from Toolbelt's History screen.
+
+**Snapshots.** OnTrack declares no `history`: its one data file, `ontrack.json`, is all data and
+is written whole by write-then-rename, so every snapshot keeps all of it. It keeps no cache.
+
 ## Code ownership
 
 | Location | Responsibility |
@@ -300,6 +358,7 @@ marks a task read for an agent: only the person's `select` reads.
 | `src/declarations.ts` | Every action and form id with its effect (protocol 3 declarations). |
 | `src/plugin.ts` | SDK lifecycle, declarations, event dispatch and results, previews, each instance's dialog, Undo and the wake timer; saves after each change. |
 | `src/preview.ts` | Approval previews: what an agent's event would do, computed on copies of the data. Pure. |
+| `src/records.ts` | Per-record history: the records a change makes (`changes`) and putting one back (`revertChange`). Pure. |
 | `src/index.ts` | Production entry: binds the plugin to `dataDir()`. |
 | `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8. |
 | `scripts/` | Build, package and clean-archive verification. |
@@ -381,6 +440,7 @@ ordering, drops and clock, `test/plugin.test.ts` drives the real plugin through 
 SDK's fake host (which checks every message and rejects renders with undeclared ids: each test
 fails on any), including agents acting in their own instances, `test/preview.test.ts` each
 preview's text, marks and declines through the fake host's `preview()` (which fails if anything
-is sent while describing) and that previews change no data, and `test/store.test.ts` covers
+is sent while describing) and that previews change no data, `test/history.test.ts` the records
+each kind of change reports, reverts, their refusals and the drawer's History section, and `test/store.test.ts` covers
 persistence and the migration process.
 `scripts/verify-package.ts` runs the built archive from an empty temporary folder.

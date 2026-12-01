@@ -27,20 +27,25 @@ const write = (describe?: string): ActionDeclaration => ({ effect: "write", ...(
 /** A write the person reads OnTrack's description of before allowing an agent's run. */
 const previewed = (describe?: string): ActionDeclaration => ({ ...write(describe), preview: true });
 const view = (describe?: string): ActionDeclaration => ({ effect: "view", ...(describe && { describe }) });
+/**
+ * A write the person can revert later from the task's history (ToolBelt's per-record history):
+ * its records carry what `onRevert` needs to put the change back (records.ts).
+ */
+const revertible = (action: ActionDeclaration): ActionDeclaration => ({ ...action, revert: true });
 
 export const ACTIONS: Record<string, ActionDeclaration> = {
 	// ── the state machine (TRANSITIONS in lifecycle.ts) ──
-	work: previewed("Starts working on the task: it moves to Working on."),
-	done: previewed("Stops working on it for now: back to the Inbox. It doesn't finish the task; Settle does."),
-	wake: previewed("Ends the snooze: back to the Inbox."),
-	unwatch: previewed("Stops watching it: back to the Inbox."),
-	reopen: previewed("Reopens a settled task: back to the Inbox."),
-	unstall: previewed("Back to the Inbox from Stalled."),
+	work: revertible(previewed("Starts working on the task: it moves to Working on.")),
+	done: revertible(previewed("Stops working on it for now: back to the Inbox. It doesn't finish the task; Settle does.")),
+	wake: revertible(previewed("Ends the snooze: back to the Inbox.")),
+	unwatch: revertible(previewed("Stops watching it: back to the Inbox.")),
+	reopen: revertible(previewed("Reopens a settled task: back to the Inbox.")),
+	unstall: revertible(previewed("Back to the Inbox from Stalled.")),
 	resume: view("Opens the Next step box for a stalled task; adding that update moves it back to Working on."),
-	stall: previewed("Marks a task you're working on stalled."),
-	settle: previewed("Marks the task done: it moves to Settled. Reopen (reopen) brings it back."),
+	stall: revertible(previewed("Marks a task you're working on stalled.")),
+	settle: revertible(previewed("Marks the task done: it moves to Settled. Reopen (reopen) brings it back.")),
 	snooze: view("Opens the Snooze dialog to choose when the task comes back."),
-	...Object.fromEntries(SNOOZE_CHOICE_IDS.map((id) => [`snooze:${id}`, previewed("Snoozes the task until this time.")])),
+	...Object.fromEntries(SNOOZE_CHOICE_IDS.map((id) => [`snooze:${id}`, revertible(previewed("Snoozes the task until this time."))])),
 	watch: view("Opens the Watch dialog: who the task waits on and when to check in."),
 	// ── the rest of a task's actions ──
 	edit: view("Opens the Edit dialog."),
@@ -53,13 +58,13 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	outdent: write("Moves a subtask out a level."),
 	up: write(),
 	down: write(),
-	archive: write(),
-	unarchive: write(),
+	archive: revertible(write()),
+	unarchive: revertible(write()),
 	delete: { effect: "destructive", preview: true },
 	"new-task": view("Opens the New task dialog."),
 	"quick-task": write("Adds a task named `text` to the Inbox."),
 	// ── updates ──
-	"edit-update-text": write("Changes the update's text to `text` (the drawer's timeline). Change times… (edit-update) opens the editor instead."),
+	"edit-update-text": revertible(write("Changes the update's text to `text` (the drawer's timeline). Change times… (edit-update) opens the editor instead.")),
 	"edit-update": view("Opens an update to change its text and times."),
 	"update-back": view(),
 	"delete-update": { effect: "destructive" },
@@ -67,7 +72,7 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	"open-task": view(),
 	"open-related": view(),
 	// ── dialogs and toasts ──
-	save: previewed("The dialog's main button: saves it."),
+	save: revertible(previewed("The dialog's main button: saves it.")),
 	undo: write(),
 	// ── Settings ──
 	"new-label": view("Opens the New label dialog."),

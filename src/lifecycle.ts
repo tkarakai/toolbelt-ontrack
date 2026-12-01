@@ -239,6 +239,49 @@ export function unarchive(data: Data, id: number, now: number) {
 	touch(task, now);
 }
 
+// ── putting a workflow back (revert) ────────────────────────────────────
+
+/** Where a task is in its workflow: its state and what goes with it. What a revert puts back. */
+export type Workflow = Pick<Task, "state" | "snoozedUntil" | "watch" | "settledAt" | "stalledAt" | "remindedAt">;
+const WORKFLOW_KEYS = ["snoozedUntil", "watch", "settledAt", "stalledAt", "remindedAt"] as const;
+
+export function workflowOf(task: Task): Workflow {
+	const w: Workflow = { state: task.state };
+	for (const key of WORKFLOW_KEYS) if (task[key] !== undefined) (w as any)[key] = structuredClone(task[key]);
+	return w;
+}
+
+/** Whether a task's workflow is still `w`: the same state, snooze end and watch. */
+export const sameWorkflow = (task: Task, w: Workflow) =>
+	JSON.stringify([task.state, task.snoozedUntil, task.watch?.on, task.watch?.next]) === JSON.stringify([w.state, w.snoozedUntil, w.watch?.on, w.watch?.next]);
+
+/**
+ * Puts a task's workflow back to `w`, exactly, instead of moving it through `TRANSITIONS`: the
+ * revert of a change undoes that change, whichever move made it. A work session ends or starts as
+ * it would; Inbox and Working on take it at the top. Refuses archived tasks, a snooze or check-in
+ * that has passed since (the clock would move it on at once), and Stalled while stalling is off.
+ * Tasks the change unblocked or marked unread stay as they are.
+ */
+export function restoreWorkflow(data: Data, id: number, w: Workflow, now: number) {
+	const task = findTask(data, id);
+	if (task.archived) fail("Unarchive it first (A).");
+	if (w.state === "snoozed" && !(w.snoozedUntil !== undefined && w.snoozedUntil > now)) fail("Its snooze would have ended already: snooze it again (Z).");
+	if (w.state === "watching" && w.watch?.next !== undefined && w.watch.next <= now) fail("Its check-in has passed since: watch it again (W).");
+	if (w.state === "stalled" && !data.stall.on) fail("Stalling is off in Settings.");
+	endSession(task, now);
+	for (const key of WORKFLOW_KEYS) delete task[key];
+	Object.assign(task, structuredClone(w));
+	if (task.state === "working") {
+		task.sessions.push({ start: now, by: ME });
+		task.touched = now;
+	}
+	// Stalled since no earlier than its last touch, or it would resume at once.
+	if (task.state === "stalled") task.stalledAt = Math.max(task.stalledAt ?? now, task.touched ?? 0);
+	for (const key of ["inbox", "working"] as const) data.order[key] = without(data.order[key], id);
+	if (task.state === "inbox" || task.state === "working") toTop(data, task.state, id);
+	touch(task, now);
+}
+
 /** Up or down one place within Inbox or Working. */
 export function move(data: Data, id: number, by: -1 | 1, now: number) {
 	const task = findTask(data, id);

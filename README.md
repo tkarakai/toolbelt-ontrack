@@ -332,8 +332,22 @@ say); they can't be deleted. A relation is stored
 once and shown on both tasks. A task can't be related to itself, and parent relations can't form
 a cycle. Deleting a task removes its relations; a relation type in use can't be deleted.
 
+### History
+
+Toolbelt (0.14.0 and later) keeps what each change did to your tasks, field by field: which task,
+what it was and what it became ("Workflow: Inbox → Snoozed until Dec 2 at 9:00 AM", "Priority:
+High → Urgent"), who made it (you, a paired device or an agent) and when. Each task's drawer ends
+with its **History**, newest first; Toolbelt's History screen lists every change. Changes to a
+task's workflow (moves, snoozes, watching, settling, archiving), its fields (name, due date,
+description, labels, related tasks set in the drawer, an update's text) and a label's settings can be **reverted**
+there, one at a time, long after Undo is gone. A label edit that renames or removes a value shows
+on every task it changed, and reverting it puts the label and those values back. A revert is
+refused, saying why, when the task changed again since or is gone; a snooze or check-in that has
+passed since can't come back. Reverting is a change too, so it can be reverted.
+
 Data lives in `ontrack.json` in the plugin's managed data folder. Removing the plugin retains data
-unless you choose to delete it.
+unless you choose to delete it. Toolbelt keeps snapshots of all of it, to restore from its History
+screen.
 
 ## Develop and maintain
 
