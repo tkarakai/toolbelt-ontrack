@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A description edited in a task's drawer reads “Description” in its history, instead of “desc”. Edits recorded before this can no longer be reverted from the history; set the description again instead.
 - **To do**: a new state, first under Progressing, for tasks you've reviewed and taken on but haven't started. T (Accept) moves an Inbox task there; P starts it. The Inbox now holds only what you haven't reviewed yet.
 - **Tasks you took on come back to To do, not the Inbox**: Done for now, P from Stalled, stopping watching, a check-in coming due, and a start date arriving or reopening a task you had accepted. Back to Inbox (in the ⋯ menu, the drawer's Workflow, or a drag) sends a task back to be reviewed again.
 - **Snoozed is now Scheduled**: Schedule… (Z) puts a task out of sight until a start date. Its dialog offers dates ahead of the task's due date (*Day before due*, *3 days before due*, *1 week before due*) and asks where it comes back to, To do or the Inbox. A task New task starts in Schedule… comes back to To do. When it comes back it says so, and when it's due: `Start date arrived · due in 7 days`.
