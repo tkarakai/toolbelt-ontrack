@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.18.0 — 2026-12-01
 - **Your tasks have a history.** Each task's drawer ends with a History section (on ToolBelt 0.14.0 and later): every change to the task, newest first, with what it was and what it became (Workflow, Name, Due, Description, each label, related tasks, updates), who made it and when. ToolBelt's History screen lists them too.
 - **Revert a change later**, from the drawer's History or ToolBelt's History screen: a move between states, a snooze or watch, settling, archiving, a field you edited, a label value, an update's text, or a label's settings. A label edit that renamed or removed a value shows on every task it changed, and reverting it puts both back. OnTrack refuses, saying why, when the task changed again since or is gone, or when a snooze or check-in has passed since.
 - Choosing Snoozed or Watching in the drawer's Workflow only opens its dialog, so it no longer counts as a change by itself; saving the dialog does.
