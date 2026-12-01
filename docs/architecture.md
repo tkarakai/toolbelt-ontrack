@@ -50,11 +50,13 @@ groups as pills), `ui.row-dot` (the overdue dot), `ui.pane-buttons` (the drawer'
 `ui.tag-multiple` (the Related field), `ui.heading-note` (the id above the drawer's name),
 `ui.cell-prefix` (the id pill before a task's name), `ui.list-open` (the drawer's relation
 lists), `ui.tag-open` (a Related pill's task is a link; on Toolbelt 0.3.22 and later its
-relation opens the picker) and `ui.duration-field` (the Stalling settings). Optional
+relation opens the picker), `ui.duration-field` (the Stalling settings) and `ui.recurrence-field`
+(the Repeats field). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), and `ui.tag-create` adds New task to the drawer's Related picker. The package is portable JavaScript, uses SDK 0.11.0 (plugin
-protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`) and needs Toolbelt 0.11.0 or newer (`requires.host`; the release tooling probes
+[History](#history)), and `ui.tag-create` adds New task to the drawer's Related picker. The package is portable JavaScript, uses SDK 0.12.0 (plugin
+protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
+the `recurrence` field and its rule helpers) and needs Toolbelt 0.15.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Subtasks
@@ -156,8 +158,9 @@ named the typed search (`text`), its Related holding the drawer's task under the
 the new task.
 
 `BUILT_IN_RELATIONS` in `src/model.ts` names the relation types code relies on: `parent`
-(subtasks: `parentOf`, `setParent`, `forest`, the settled count, "All subtasks are settled") and
-`blocks` (`afterSettle` unblocking). `deleteRelationType` refuses them, Settings offers them
+(subtasks: `parentOf`, `setParent`, `forest`, the settled count, "All subtasks are settled"),
+`blocks` (`afterSettle` unblocking) and `previous` (a repeating task's copies, held by the newer
+copy; see [Repeating tasks](#repeating-tasks)). `deleteRelationType` refuses them, Settings offers them
 only Edit, and `parseData` adds back one that's missing. The drawer's `familyCards` list them
 (Parent, Children, Blocked by, Blocks) as `list`s whose items are `rel:<id>` with the task's
 state, id, labels, due date and dots; their `open` (`open-task`) and `open-related` both select
@@ -264,6 +267,46 @@ Sundays when `weekends` is off. `stallsAt` is `after` minutes of counted time pa
 The plugin runs `resumeTouched` after each event too, to toast it. `nextWake` includes stall
 and reminder times.
 
+### Repeating tasks
+
+A task's `repeat` (`Repeat` in `src/model.ts`) holds its rule (the SDK's `Recurrence`), `from`
+(`schedule` or `settled`), `due` (copies are due on their date), `lead` (minutes early they
+appear), `anchor` (what the schedule counts from), `date` (this copy's scheduled date), `series`
+(the first copy's id), `n` (its number), and `next` (the copy that continued it) or `ended`.
+`src/lifecycle.ts` owns the rest, with the SDK's `occurrences` and `nextOccurrence`, so dates match
+the field's preview.
+
+- `isLive`: no `next` and not `ended`, the newest copy, whose rule acts; `editableRepeat`: no `next`
+  (an ended series can take a new rule). `newestCopy` follows `next`.
+- `appearsAt` is the date's start (its time, else 9:00, `startOf`) less `lead` when `due`.
+  `nextDate` is the schedule's next date after `date`, or, counted from settling, the rule's first
+  date after the settle day (with `count` counted by `n`).
+- `extendSeries(data, now)` makes the next copy of every live, unarchived copy that's settled or,
+  counting from the schedule, whose `appearsAt` has come, and repeats until each newest copy is
+  ahead (at most 1,000 copies a call); a rule with no date left sets `ended`. `copyOf` adds the
+  task through `addTask` (name, description, labels; due on the date when `due`), moves it to
+  Scheduled until it appears (`accept`) or to To do, unread (`startReason`), adds `previous` and the
+  parent, copies `repeat` with the new `date` and `n` (`anchor` becomes the date when counted from
+  settling), sets the old copy's `next`, and copies its unarchived subtasks fresh and recursively
+  (their due dates shifted by the days between the two dates, no `repeat`). `tick` runs it last, and
+  the plugin runs it after every event (before records), so a copy is recorded and Undo takes it
+  back with its event. `nextWake` includes live copies' `appearsAt`.
+- `setTaskRepeat(data, id, { rule?, from?, lead? }, now)` sets, changes or (rule `null`) stops a repeat,
+  refusing a copy with `next`. A first rule makes copy 1: `date` is the due date, else the rule's
+  first date from its start or today; `lead` defaults to how early it's scheduled before its due
+  date. A changed rule re-dates the newest copy to the rule's first date after the previous copy's
+  (or on or after its own, for copy 1) and resets `anchor`, moving the due date with it; a new date
+  or lead moves a scheduled copy's start.
+
+The drawer's `task` form has `repeat` (a `recurrence` field: value the rule or null, `anchor` the
+copy's date, due date or start, `none` "Doesn't repeat"), then `repeatFrom` and, with `due`,
+`repeatLead` (`repeatFields`); a copy with `next` shows none of them. `repeatLine` is the drawer's
+line under the fields (the copy number and the next copy's date, or the frozen rule and its
+continuation). The New task and Edit dialogs keep a `RepeatDraft` (`repeat` on the dialog state)
+with the same fields; Save calls `setTaskRepeat` (Edit only when it changed). Live rows carry a
+`repeat` mark. `settle-stop` (Settle and stop repeating, live copies outside Settled) stops the
+rule, then settles through `moveTo`, so it offers Undo.
+
 ### Due-date reminders
 
 `data.dueSoon` (`DueSoonSettings`: `on`, `before`, `remindEvery`) holds minutes. Settings' Due dates
@@ -303,11 +346,12 @@ and Edit dialogs' form is `task-draft`, apart from the drawer's `task`. No actio
 false`. Toolbelt rejects a render that uses an undeclared id; the tests fail on any.
 
 **Approval previews.** The moves (`work`, `accept`, `inbox`, `done`, `wake`, `unwatch`, `reopen`,
-`unstall`, `stall`, `settle`), the Schedule menu's times, `add-update`, `delete` and every dialog's `save` are
+`unstall`, `stall`, `settle`), `settle-stop`, the Schedule menu's times, `add-update`, `delete` and every dialog's `save` are
 declared `preview: true`. Before Toolbelt asks the person to allow an agent's run of one, it asks
 `onPreview`, and `describe` in `src/preview.ts` answers in light Markdown: the task, from → to
 with the concrete local time for a schedule and where it comes back to, the update's text quoted as a code block, what a delete
-takes (updates, relations; subtasks stay without a parent), the tasks that lose each value in a
+takes (updates, relations; subtasks stay without a parent), the next copy a move makes of a
+repeating task (its due date, when it appears, the subtasks copied under it), the tasks that lose each value in a
 label edit, and each dialog's draft as it will be saved. Marks point at what changes: the drawer's
 Workflow field (`row`, form `task`, field `state`, `from`/`to` as the field's option labels read
 before and after), a dialog's fields (`task-draft`, `label`, `label-values`), or the deleted row
@@ -340,6 +384,8 @@ each task). A thrown change reports nothing: its data is rolled back. Rows are n
 name them: a task by its id, a label `l<id>`, a relation type `r<id>`. Fields are what the screens
 call them and values are display text: Workflow (the drawer's Workflow label, "Scheduled until
 Dec 2 at 9:00 AM"), Archived, Name, Due (a date, never "Today": records are read later), Description,
+Repeats (the rule in words, what it counts from, how early copies appear, "continued by #58";
+recorded without a way back),
 each label by its name ("Priority: High → Urgent", one record per task, so a label edit or delete
 reports a record for every task it touched), each relation by how this task reads it ("Parent",
 "Child"; a relation is recorded on both tasks), Update (added, edited, deleted text), and on
@@ -350,8 +396,9 @@ Unread or Position ("2 of 5 in Working on") is recorded. Clock-driven fields (to
 and other tasks merely marked unread aren't recorded.
 
 **Form fields are Toolbelt's.** Field events of the `write` forms (the drawer's `task`, Settings'
-`stall`, `dueSoon`) report no records: Toolbelt records them itself, with their labels and option
-text, and reverts them by setting the field back. Choosing Scheduled or Watching in the drawer's Workflow (or
+`stall`, `dueSoon`) report no records of their own row: Toolbelt records them itself, with their
+labels and option text, and reverts them by setting the field back. Tasks such an event adds (a
+repeat's copies) are reported as `add` records. Choosing Scheduled or Watching in the drawer's Workflow (or
 Working on for a stalled task) only opens a dialog, so that field event isn't handled (`false`):
 nothing changed, and Toolbelt keeps no record of it; the dialog's Save records the move. When
 Toolbelt reverts a Workflow field edit back to one of those (in its `toolbelt:revert:` instance),
@@ -401,12 +448,12 @@ is written whole by write-then-rename, so every snapshot keeps all of it. It kee
 | `src/preview.ts` | Approval previews: what an agent's event would do, computed on copies of the data. Pure. |
 | `src/records.ts` | Per-record history: the records a change makes (`changes`) and putting one back (`revertChange`). Pure. |
 | `src/index.ts` | Production entry: binds the plugin to `dataDir()`. |
-| `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9. |
+| `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. |
 | `scripts/` | Build, package and clean-archive verification. |
 
 ## Data
 
-Schema 9 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `tasks`, `labels`,
+Schema 10 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `tasks`, `labels`,
 `relationTypes`, `order` (`inbox`, `todo`, `working`: task ids in the person's order), `filters` (the
 stored filter row where views start, above), `subtasks` (where the Subtasks choice starts), `stall` (stalling settings, above)
 and `dueSoon` (due-date reminder settings, above). IDs
@@ -434,7 +481,8 @@ Each task has `state` (`inbox`, `todo`, `working`, `stalled`, `snoozed`, `watchi
 `snoozedUntil` (its start date while Scheduled), `watch`, `settledAt`,
 `touched`, `stalledAt` and `remindedAt` (while stalled), `stalls` (how many times it stalled,
 kept), `dueAnnounced` (the due value already
-announced, so it's announced once), `dueRemindedAt` (the last reminder that it's near) and `sessions` (`{start, end?, by}`; `by` is `"me"` today and
+announced, so it's announced once), `dueRemindedAt` (the last reminder that it's near), `repeat`
+(see [Repeating tasks](#repeating-tasks)) and `sessions` (`{start, end?, by}`; `by` is `"me"` today and
 leaves room for an agent). A task's section is its `state` (`sectionOf`); there is
 no pinning (a yes/no label does that job). Scheduling, watching and stalling keep a task's
 Inbox, To do or Working on position; stalling ends the work session, and archiving a task in
@@ -480,7 +528,8 @@ and schema 7 (`stall` starts with its defaults, in minutes; a task in Working on
 latest work session or update, `lastWork`; a Status filter showing Working on shows Stalled too)
 and schema 8 (`order.todo` starts empty; every task outside the Inbox gets `accepted`; a stored
 Workflow selection showing the Inbox or Working on shows To do too; `dueSoon` starts with its
-defaults).
+defaults) and schema 9 (the built-in relation type `previous`, Previous / Next, joins unless one
+of that id exists; no task repeats yet). `parseData` refuses a damaged `repeat`.
 
 ## Tests
 

@@ -57,7 +57,8 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	unstall: revertible(previewed("Back to To do from Stalled.")),
 	resume: view("Opens the Next step box for a stalled task; adding that update moves it back to Working on."),
 	stall: revertible(previewed("Marks a task you're working on stalled.")),
-	settle: revertible(previewed("Marks the task done: it moves to Settled. Reopen (reopen) brings it back.")),
+	settle: revertible(previewed("Marks the task done: it moves to Settled. Reopen (reopen) brings it back. On a repeating task's newest copy, it makes the next copy.")),
+	"settle-stop": previewed("Settles a repeating task's newest copy and stops the series: no next copy is made."),
 	snooze: view("Opens the Schedule dialog to choose when the task comes back, and whether to To do or the Inbox."),
 	...Object.fromEntries(SNOOZE_CHOICE_IDS.map((id) => [`snooze:${id}`, revertible(previewed("Schedules the task out of sight until this time."))])),
 	watch: view("Opens the Watch dialog: who the task waits on and when to check in."),
@@ -100,7 +101,7 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 
 /** Where an agent changes a task's workflow, instead of the drawer's Workflow field. */
 export const WORKFLOW_ACTIONS =
-	"change the workflow with the task's actions: work, accept, inbox, done, stall, unstall, snooze:3h, snooze:evening, snooze:tomorrow, snooze:monday or snooze (a time of your own), watch, wake, unwatch, settle and reopen.";
+	"change the workflow with the task's actions: work, accept, inbox, done, stall, unstall, snooze:3h, snooze:evening, snooze:tomorrow, snooze:monday or snooze (a time of your own), watch, wake, unwatch, settle, settle-stop and reopen. A task's repeat is the drawer's Repeats, Counts from and Appears fields.";
 
 /** Dialog forms edit a draft until Save (`view`); the drawer and Settings save as they change. */
 export const FORMS: Record<string, FormDeclaration> = {

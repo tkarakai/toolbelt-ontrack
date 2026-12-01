@@ -6,7 +6,8 @@
 // sending the agent a message, Done for now is the agent finishing its turn. Time and relations
 // mark tasks unread, and only a hidden task moves when time comes, to its home: To do once you
 // accepted it, else the Inbox. Time stalls a task left untouched; nothing settles a task but you.
-import { addUpdate, CADENCE_UNITS, dueAt, findTask, InvalidInput, type Cadence, type Data, type Order, type StallSettings, type Task, type TaskState, type Watch } from "./model";
+import { isRecurrence, nextOccurrence, occurrences, type Recurrence } from "@toolbelt/sdk";
+import { addTask, addUpdate, CADENCE_UNITS, dueAt, findTask, InvalidInput, parentOf, type Cadence, type Data, type Order, type Repeat, type StallSettings, type Task, type TaskState, type Watch } from "./model";
 
 export const ME = "me";
 
@@ -692,6 +693,8 @@ export function tick(data: Data, now: number): boolean {
 			changed = true;
 		}
 	}
+	// Repeating tasks whose newest copy appeared or was settled get their next copy.
+	if (extendSeries(data, now).length) changed = true;
 	return changed;
 }
 
@@ -707,10 +710,187 @@ export function nextWake(data: Data, now: number): number | undefined {
 			dueRemindsAt(data, t),
 			stallsAt(data, t),
 			remindsAt(data, t),
+			isLive(t) && t.repeat!.from === "schedule" ? appearsAt(t.repeat!) : undefined,
 		];
 		for (const at of times) if (at !== undefined && at > now && (next === undefined || at < next)) next = at;
 	}
 	return next;
+}
+
+// ── repeating tasks ─────────────────────────────────────────────────────
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+/** A local moment as a date like due dates: `YYYY-MM-DD`, with `THH:MM` when `time`. */
+export function localStamp(ms: number, time: boolean): string {
+	const d = new Date(ms);
+	const day = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+	return time ? `${day}T${pad2(d.getHours())}:${pad2(d.getMinutes())}` : day;
+}
+
+/** A local date moved by whole days, keeping its time. */
+function shiftDate(date: string, days: number): string {
+	const [y, m, d] = date.slice(0, 10).split("-").map(Number);
+	const t = new Date(Date.UTC(y!, m! - 1, d! + days));
+	return `${t.getUTCFullYear()}-${pad2(t.getUTCMonth() + 1)}-${pad2(t.getUTCDate())}${date.slice(10)}`;
+}
+const dayNumber = (date: string) => {
+	const [y, m, d] = date.slice(0, 10).split("-").map(Number);
+	return Math.round(Date.UTC(y!, m! - 1, d!) / 86_400_000);
+};
+
+/** When a copy's date begins: its time, or 9:00 on a date alone. */
+export const startOf = (date: string) => dueAt(date.includes("T") ? date : `${date}T09:00`);
+/** When a copy appears: its date's start, `lead` earlier when copies are due on their date. */
+export const appearsAt = (r: Repeat) => startOf(r.date) - (r.due ? r.lead : 0) * MINUTE;
+
+/** The newest copy of its series, whose rule is live (not yet continued, not ended). */
+export const isLive = (t: Task) => !!t.repeat && t.repeat.next === undefined && !t.repeat.ended;
+/** Its rule can still change: the newest copy, ended or not. */
+export const editableRepeat = (t: Task) => !!t.repeat && t.repeat.next === undefined;
+
+/** The newest copy of a task's series, following its Next copies (undefined once one was deleted). */
+export function newestCopy(data: Data, task: Task): Task | undefined {
+	let at: Task | undefined = task;
+	for (let i = 0; at?.repeat?.next !== undefined && i < 100_000; i++) at = data.tasks.find((t) => t.id === at!.repeat!.next);
+	return at;
+}
+
+/**
+ * The date of the copy after this one: the schedule's next date after this copy's, or, counted
+ * from settling, the rule's first date after the day it was settled (its `count` counted by copy).
+ */
+export function nextDate(task: Task, now: number): string | undefined {
+	const r = task.repeat!;
+	if (r.from === "schedule") return nextOccurrence(r.rule, r.anchor, r.date);
+	if (r.rule.count !== undefined && r.n >= r.rule.count) return undefined;
+	const { count: _count, ...rule } = r.rule;
+	const settled = `${localStamp(task.settledAt ?? now, false)}${r.anchor.slice(10)}`;
+	return nextOccurrence(rule, settled, settled);
+}
+
+/** A fresh task like `src` (name, description, labels), due `due`, out of sight until `at` or in To do. */
+function freshCopy(data: Data, src: Task, due: string | undefined, at: number, now: number): Task {
+	const t = addTask(data, { name: src.name, due: due ?? "", desc: src.desc, labels: { ...src.labels } }, now);
+	if (at > now) transition(data, t.id, "snoozed", { until: at, accept: true }, now);
+	else transition(data, t.id, "todo", { reason: startReason(t, now) }, now);
+	return t;
+}
+
+/** `from`'s subtasks (not archived), fresh, under `to`, their due dates moved by `shift` days; and theirs. */
+function copySubtasks(data: Data, from: number, to: number, shift: number, at: number, now: number, depth = 0) {
+	if (depth > 32) return;
+	for (const child of data.tasks.filter((t) => !t.archived && parentOf(data, t.id) === from)) {
+		const kid = freshCopy(data, child, child.due ? shiftDate(child.due, shift) : undefined, at, now);
+		kid.relations.push({ task: to, type: "parent" });
+		copySubtasks(data, child.id, kid.id, shift, at, now, depth + 1);
+	}
+}
+
+/**
+ * The next copy of `from`'s series, on `date`: a fresh task with its name, description, labels and
+ * parent, chained to it (Previous / Next), due on `date` when the series is, its subtasks copied
+ * fresh, and out of sight until it appears (or in To do, unread, when that's already past).
+ * `from`'s rule is frozen from now on.
+ */
+function copyOf(data: Data, from: Task, date: string, now: number): Task {
+	const r = from.repeat!;
+	const repeat: Repeat = { ...r, date, n: r.n + 1, ...(r.from === "settled" && { anchor: date }) };
+	delete repeat.next;
+	delete repeat.ended;
+	const at = appearsAt(repeat);
+	const copy = freshCopy(data, from, r.due ? date : undefined, at, now);
+	copy.repeat = repeat;
+	copy.relations.push({ task: from.id, type: "previous" });
+	const parent = parentOf(data, from.id);
+	if (parent !== undefined) copy.relations.push({ task: parent, type: "parent" });
+	from.repeat!.next = copy.id;
+	from.updated = now;
+	copySubtasks(data, from.id, copy.id, dayNumber(date) - dayNumber(r.date), at, now);
+	return copy;
+}
+
+/**
+ * Every series whose newest copy appeared (its start came, counting from the schedule) or was
+ * settled gets its next copy, and so on until each newest copy is still ahead: after time away,
+ * every copy that came is there, in To do, unread. A series with no dates left ends. Archived
+ * copies pause their series. Returns the copies made (at most 1,000 per call, so a rule can't run
+ * away).
+ */
+export function extendSeries(data: Data, now: number): number[] {
+	const made: number[] = [];
+	for (let guard = 0; guard < 1_000; guard++) {
+		const ready = data.tasks.find((t) => isLive(t) && !t.archived && (t.state === "settled" || (t.repeat!.from === "schedule" && appearsAt(t.repeat!) <= now)));
+		if (!ready) break;
+		const date = nextDate(ready, now);
+		if (!date) {
+			ready.repeat!.ended = true;
+			continue;
+		}
+		made.push(copyOf(data, ready, date, now).id);
+	}
+	return made;
+}
+
+/** What a repeat's fields change: the rule (null stops it), what it counts from, how early copies appear. */
+export type RepeatInput = { rule?: Recurrence | null; from?: Repeat["from"]; lead?: number };
+
+/** The longest lead: copies appear at most a year early. */
+export const MAX_LEAD = 366 * 1440;
+
+/**
+ * Sets, changes or stops a task's repeat. A first rule makes the task copy 1 of its series: due
+ * on its due date (the schedule counts from it), else on the rule's first date from its start
+ * (or today); when it's scheduled with a due date, copies appear as early as it does. A new rule
+ * on the newest copy moves its date to the rule's first after the copy before it, its due date
+ * and start following. Only the newest copy's rule can change; null stops the series there.
+ */
+export function setTaskRepeat(data: Data, id: number, input: RepeatInput, now: number) {
+	const task = findTask(data, id);
+	const r = task.repeat;
+	if (r && !editableRepeat(task)) {
+		const newest = newestCopy(data, task);
+		fail(newest ? `This copy's rule is a record: change it on the newest copy, #${newest.id}.` : "This copy's rule is a record of its series, which has ended.");
+	}
+	if (input.rule === null) {
+		if (r) {
+			delete task.repeat;
+			task.updated = now;
+		}
+		return;
+	}
+	if (input.rule !== undefined && !isRecurrence(input.rule)) fail("That isn't a rule OnTrack can repeat by.");
+	if (input.from !== undefined && input.from !== "schedule" && input.from !== "settled") fail("Count from the schedule or from settling.");
+	if (input.lead !== undefined && !(Number.isInteger(input.lead) && input.lead >= 0 && input.lead <= MAX_LEAD)) fail("Copies appear on their date or up to a year early.");
+	if (!r) {
+		const rule = input.rule ?? fail("Choose how it repeats first.");
+		const due = !!task.due;
+		const base = task.due ?? (task.state === "snoozed" && task.snoozedUntil ? localStamp(task.snoozedUntil, true) : localStamp(now, false));
+		const date = task.due ?? occurrences(rule, base, { limit: 1 })[0] ?? fail("That rule has no dates ahead.");
+		const early = due && task.state === "snoozed" && task.snoozedUntil ? Math.max(0, Math.round((startOf(task.due!) - task.snoozedUntil) / MINUTE)) : 0;
+		task.repeat = { rule, from: input.from ?? "schedule", due, lead: input.lead ?? Math.min(early, MAX_LEAD), anchor: date, date, series: task.id, n: 1 };
+		task.updated = now;
+		return;
+	}
+	const next: Repeat = { ...r };
+	delete next.ended;
+	if (input.from !== undefined) next.from = input.from;
+	if (input.lead !== undefined) next.lead = input.lead;
+	const newRule = input.rule !== undefined && JSON.stringify(input.rule) !== JSON.stringify(r.rule);
+	if (newRule) {
+		next.rule = input.rule!;
+		const before = data.tasks.find((t) => t.repeat?.next === task.id);
+		const date = (before ? nextOccurrence(next.rule, before.repeat!.date, before.repeat!.date) : occurrences(next.rule, r.date, { limit: 1 })[0]) ?? fail("That rule has no dates ahead.");
+		next.anchor = next.date = date;
+		if (next.due && task.due !== date) {
+			task.due = date;
+			delete task.dueAnnounced;
+			delete task.dueRemindedAt;
+		}
+	}
+	task.repeat = next;
+	// Out of sight until it appears: a new date or lead moves that (the clock brings it out once past).
+	if (task.state === "snoozed" && (newRule || input.lead !== undefined)) task.snoozedUntil = appearsAt(next);
+	task.updated = now;
 }
 
 // ── schedule choices ────────────────────────────────────────────────────

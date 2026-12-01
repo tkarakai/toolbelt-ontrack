@@ -15,7 +15,7 @@ describe("seed", () => {
 			["Priority", "string"],
 			["Status", "string"],
 		]);
-		expect(d.relationTypes.map((t) => t.id)).toEqual(["parent", "relatedTo", "supersedes", "blocks"]);
+		expect(d.relationTypes.map((t) => t.id)).toEqual(["parent", "relatedTo", "supersedes", "blocks", "previous"]);
 		expect(d.nextLabelId).toBe(5);
 	});
 });
@@ -175,7 +175,7 @@ describe("relations", () => {
 		expect(() => m.deleteRelationType(d, "parent")).toThrow("Epic is built in");
 		expect(() => m.deleteRelationType(d, "blocks")).toThrow("Blocks is built in");
 		const old = { ...m.seed(), relationTypes: m.seed().relationTypes.filter((t) => t.id === "relatedTo") };
-		expect(m.parseData(JSON.parse(JSON.stringify(old))).relationTypes.map((t) => t.id)).toEqual(["relatedTo", "parent", "blocks"]);
+		expect(m.parseData(JSON.parse(JSON.stringify(old))).relationTypes.map((t) => t.id)).toEqual(["relatedTo", "parent", "blocks", "previous"]);
 	});
 });
 
@@ -222,8 +222,16 @@ test("schema 1 data gets a lifecycle; Status Done becomes settled", () => {
 	expect(nine.order).toEqual({ inbox: [1], todo: [], working: [] });
 	// Inbox tasks wait for review; the settled one was taken on.
 	expect(nine.tasks.map((t) => [t.state, t.accepted])).toEqual([["inbox", undefined], ["settled", true]]);
-	expect(m.parseData(JSON.parse(JSON.stringify(nine)))).toEqual(JSON.parse(JSON.stringify(nine)));
 	expect(() => m.upgrade8to9(nine)).toThrow(m.InvalidInput);
+	const ten = m.upgrade9to10(nine);
+	expect(ten.relationTypes.map((t) => t.id)).toEqual(["parent", "relatedTo", "supersedes", "blocks", "previous"]);
+	expect(m.upgrade9to10({ ...nine, relationTypes: [...nine.relationTypes, { id: "previous", name: "Before", inverse: "After" }] }).relationTypes.at(-1)).toEqual({ id: "previous", name: "Before", inverse: "After" });
+	expect(m.parseData(JSON.parse(JSON.stringify(ten)))).toEqual(JSON.parse(JSON.stringify(ten)));
+	expect(() => m.upgrade9to10(ten)).toThrow(m.InvalidInput);
+	// A damaged repeat fails loudly.
+	const badRepeat = JSON.parse(JSON.stringify(ten));
+	badRepeat.tasks[0].repeat = { rule: { freq: "weekly", interval: 0 }, from: "schedule", due: false, lead: 0, anchor: "2026-12-01", date: "2026-12-01", series: 1, n: 1 };
+	expect(() => m.parseData(badRepeat)).toThrow(m.InvalidInput);
 	expect(four.order).toEqual({ inbox: [1], working: [] });
 	expect(four.tasks.some((t: any) => "pinned" in t)).toBe(false);
 	expect(four.labels).toEqual(three.labels); // nothing was pinned, so no label

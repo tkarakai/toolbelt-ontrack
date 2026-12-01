@@ -4,7 +4,7 @@ import { fakeHost } from "@toolbelt/sdk/testing";
 import { normalizeFilters } from "../src/display";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
-import { STATE_ICONS } from "../src/ui";
+import { friendlyDue, stamp, STATE_ICONS } from "../src/ui";
 
 /** The tests' wait before a selected task reads (the real one is READ_AFTER_MS). */
 const READ_MS = 100;
@@ -93,8 +93,8 @@ test("creates a task with the rich fields and saves it on top of the Inbox", asy
 	expect(tree("screen:tasks").actions).toEqual([expect.objectContaining({ id: "new-task", key: "n" })]);
 	await event("new-task");
 	const fields = tree("screen:tasks").dialog.children[0].fields;
-	expect(fields.map((f: any) => [f.id, f.type])).toEqual([["name", "text"], ["state", "select"], ["due", "datetime"], ["labels", "tags"], ["related", "tags"], ["desc", "textarea"]]);
-	expect(fields[3].keys.map((k: any) => [k.label, !!k.flag])).toEqual([["Project", false], ["isPersonal", true], ["Priority", false], ["Status", false]]);
+	expect(fields.map((f: any) => [f.id, f.type])).toEqual([["name", "text"], ["state", "select"], ["due", "datetime"], ["repeat", "recurrence"], ["labels", "tags"], ["related", "tags"], ["desc", "textarea"]]);
+	expect(fields[4].keys.map((k: any) => [k.label, !!k.flag])).toEqual([["Project", false], ["isPersonal", true], ["Priority", false], ["Status", false]]);
 	await event("field", { form: "task-draft", field: "name", value: "Ship OnTrack" });
 	await event("field", { form: "task-draft", field: "due", value: "2026-11-13" });
 	await event("field", { form: "task-draft", field: "labels", value: [{ key: "3", value: "High" }, { key: "2" }] });
@@ -260,6 +260,65 @@ test("due dates near: the Due cell turns amber and the task is reminded, as Sett
 	await event("field", { form: "dueSoon", field: "on", value: false }, "screen:labels");
 	expect(form().fields.map((f: any) => f.id)).toEqual(["on"]);
 	expect(rows().find((r) => r.id === "1").cells.due.tone).toBeUndefined();
+});
+
+test("a repeating task: set in the drawer, settled into its next copy (recorded, undoable), stopped with Settle and stop repeating", async () => {
+	// START is Sat Nov 14 2026, 12:00.
+	const { saved, event } = await start(fixture());
+	const field = (id: string, row = "1") => paneNode(row, "task").fields.find((f: any) => f.id === id);
+	const task = (id: number) => saved.at(-1)!.tasks.find((t) => t.id === id)!;
+	await event("field", { form: "task", field: "due", value: "2026-12-10", rowId: "1" });
+	expect(field("repeat")).toMatchObject({ type: "recurrence", value: null, anchor: "2026-12-10", none: "Doesn't repeat" });
+	expect(field("repeatFrom")).toBeUndefined();
+	const rule = { freq: "yearly", interval: 1, byMonth: [12], byMonthDay: [10] };
+	const set = await event("field", { form: "task", field: "repeat", value: rule, rowId: "1" });
+	// The rule is the field's own change, ToolBelt's to record: nothing made, nothing recorded.
+	expect(set.records ?? []).toEqual([]);
+	expect(task(1).repeat).toMatchObject({ rule, due: true, lead: 0, date: "2026-12-10", n: 1 });
+	expect(field("repeatFrom")).toMatchObject({ value: "schedule" });
+	expect(field("repeatLead").options.map((o: any) => o.label)).toEqual(["On its due date", "1 day before", "3 days before", "1 week before", "2 weeks before", "30 days before"]);
+	await event("field", { form: "task", field: "repeatLead", value: String(7 * 1440), rowId: "1" });
+	expect(task(1).repeat!.lead).toBe(7 * 1440);
+	const row = () => rows().find((r) => r.id === "1");
+	expect(row().cells.name.marks).toEqual([{ icon: "repeat", tooltip: "Yearly on December 10" }]);
+	expect(row().actions).toContain("settle-stop");
+	expect(paneNode("1", "task")).toBeDefined();
+	// Worded as the drawer words dates, in this machine's locale.
+	const nextLine = `Copy 1 · next copy due ${friendlyDue("2027-12-10", START)}, appearing ${stamp(new Date(2027, 11, 3, 9, 0).getTime(), START)}`;
+	expect(row().pane.filter((n: any) => n.type === "text").map((n: any) => n.text)).toContain(nextLine);
+	// Settling makes next year's copy: recorded as added, and Undo takes both back.
+	const settled = await event("settle", { rowId: "1" });
+	expect(settled.records).toEqual(expect.arrayContaining([expect.objectContaining({ row: "4", kind: "add", to: "#4 Write spec" })]));
+	expect(task(4)).toMatchObject({ due: "2027-12-10", state: "snoozed", relations: [{ task: 1, type: "previous" }] });
+	expect(field("repeat")).toBeUndefined();
+	expect(row().pane.some((n: any) => n.type === "text" && n.text === "Yearly on December 10 · Copy 1 · continued by #4")).toBe(true);
+	await event("undo", undoPayload(), "toast");
+	expect(saved.at(-1)!.tasks.some((t) => t.id === 4)).toBe(false);
+	expect(task(1)).toMatchObject({ state: "inbox", repeat: { n: 1 } });
+	expect(task(1).repeat!.next).toBeUndefined();
+	// Settle and stop repeating: settled, no next copy, no rule left.
+	await event("settle-stop", { rowId: "1" });
+	expect(task(1).state).toBe("settled");
+	expect(task(1).repeat).toBeUndefined();
+	expect(saved.at(-1)!.tasks).toHaveLength(3);
+});
+
+test("New task can repeat from the start; the Edit dialog changes or stops the newest copy's rule", async () => {
+	const { saved, event } = await start(fixture());
+	await event("new-task");
+	const fields = () => tree("screen:tasks").dialog.children[0].fields;
+	await event("field", { form: "task-draft", field: "name", value: "Weekly review" });
+	await event("field", { form: "task-draft", field: "repeat", value: { freq: "weekly", interval: 1, byDay: [{ day: "fr" }] } });
+	// No due date: no Appears.
+	expect(fields().map((f: any) => f.id)).toEqual(["name", "state", "due", "repeat", "repeatFrom", "labels", "related", "desc"]);
+	await event("save", { dialog: "task" });
+	const added = saved.at(-1)!.tasks.at(-1)!;
+	expect(added.repeat).toMatchObject({ due: false, date: "2026-11-20", n: 1 });
+	await event("edit", { rowId: String(added.id) });
+	expect(fields().find((f: any) => f.id === "repeat").value).toEqual({ freq: "weekly", interval: 1, byDay: [{ day: "fr" }] });
+	await event("field", { form: "task-draft", field: "repeat", value: null });
+	await event("save", { dialog: "task" });
+	expect(saved.at(-1)!.tasks.find((t) => t.id === added.id)!.repeat).toBeUndefined();
 });
 
 test("Undo restores what settle, archive and delete changed, but only briefly", async () => {
@@ -526,7 +585,7 @@ test("the drawer edits a task in place: name, status, due, labels, description, 
 	const { event, saved } = await start(fixture());
 	const form = () => paneNode("1", "task");
 	expect(form()).toMatchObject({ type: "form", appearance: "inline" });
-	expect(form().fields.map((f: any) => f.id)).toEqual(["name", "state", "due", "labels", "related", "description"]);
+	expect(form().fields.map((f: any) => f.id)).toEqual(["name", "state", "due", "repeat", "labels", "related", "description"]);
 	// The id sits above the title (and before it in the table); when it was made, just above the updates.
 	expect(form().fields[0].note).toBe("#1");
 	expect(rows().find((r) => r.id === "1").cells.name.prefix).toEqual({ text: "#1" });

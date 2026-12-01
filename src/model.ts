@@ -1,9 +1,9 @@
 // OnTrack's data model and the pure operations on it. Nothing here touches the disk or the SDK,
 // so every rule is testable on plain objects.
-import { HUES, leastUsedHue, type Hue } from "@toolbelt/sdk";
+import { HUES, isLocalDate, isRecurrence, leastUsedHue, type Hue, type Recurrence } from "@toolbelt/sdk";
 import { defaultFilters, normalizeFilters, type FilterSetting } from "./display";
 
-export const SCHEMA = 9;
+export const SCHEMA = 10;
 
 export type LabelType = "string" | "bool";
 
@@ -118,6 +118,35 @@ export type Watch = {
 	checks: number;
 };
 
+/**
+ * A repeating task's place in its series. Settling a copy leaves it as that occurrence's record;
+ * the next copy is a fresh task chained to it (built-in relation Previous / Next). Only the newest
+ * copy's rule is live: once `next` is set (or the series `ended`), it's a record of what made the
+ * next one.
+ */
+export type Repeat = {
+	/** When it repeats (the SDK's `Recurrence`, an iCalendar RRULE subset on local dates). */
+	rule: Recurrence;
+	/** Count from the schedule, or from when a copy is settled ("3 months after I replace it"). */
+	from: "schedule" | "settled";
+	/** Copies are due on their date; without, the date is only when they appear. */
+	due: boolean;
+	/** Minutes before its date a copy appears (with `due`; 0: on its date). */
+	lead: number;
+	/** The local date (maybe with a time) the schedule counts from. */
+	anchor: string;
+	/** This copy's scheduled date (local); its due date may be moved apart from it. */
+	date: string;
+	/** The first copy's id. */
+	series: number;
+	/** This copy's number in the series, from 1. */
+	n: number;
+	/** The copy that continued the series. */
+	next?: number;
+	/** The series ended here: its rule had no dates left. */
+	ended?: true;
+};
+
 /** A stretch of work on a task, by whoever worked on it ("me" now; an agent later). */
 export type Session = { start: number; end?: number; by: string };
 
@@ -177,6 +206,8 @@ export type Task = {
 	dueAnnounced?: string;
 	/** Epoch ms of the last reminder that its due date nears; deleted when the due date changes. */
 	dueRemindedAt?: number;
+	/** It repeats: its rule and place in its series. */
+	repeat?: Repeat;
 	sessions: Session[];
 	/** Progress notes, in the order they were written (shown newest first). */
 	updates: Update[];
@@ -266,6 +297,7 @@ export function seed(): Data {
 			{ id: "relatedTo", name: "Related to", inverse: "Related to" },
 			{ id: "supersedes", name: "Supersedes", inverse: "Superseded by" },
 			{ id: "blocks", name: "Blocks", inverse: "Blocked by" },
+			{ id: "previous", name: "Previous", inverse: "Next" },
 		],
 		order: { inbox: [], todo: [], working: [] },
 	};
@@ -701,6 +733,7 @@ export function saveRelationType(data: Data, input: { id?: string; name: string;
 export const BUILT_IN_RELATIONS: readonly (RelationType & { role: string })[] = [
 	{ id: "parent", name: "Parent", inverse: "Child", role: "Makes subtasks" },
 	{ id: "blocks", name: "Blocks", inverse: "Blocked by", role: "A blocked task comes back once nothing blocks it" },
+	{ id: "previous", name: "Previous", inverse: "Next", role: "Chains the copies of a repeating task" },
 ];
 export const isBuiltInRelation = (id: string) => BUILT_IN_RELATIONS.some((t) => t.id === id);
 
@@ -786,6 +819,26 @@ export function lastWork(task: Pick<Task, "sessions" | "updates">): number | und
 
 // ── loading ─────────────────────────────────────────────────────────────
 
+/** A stored repeat as written: a valid rule, dates and numbers. */
+function validRepeat(r: unknown): boolean {
+	const v = r as Repeat;
+	return (
+		!!v &&
+		typeof v === "object" &&
+		isRecurrence(v.rule) &&
+		(v.from === "schedule" || v.from === "settled") &&
+		typeof v.due === "boolean" &&
+		Number.isInteger(v.lead) &&
+		v.lead >= 0 &&
+		isLocalDate(v.anchor, true) &&
+		isLocalDate(v.date, true) &&
+		Number.isInteger(v.series) &&
+		Number.isInteger(v.n) &&
+		v.n >= 1 &&
+		(v.next === undefined || Number.isInteger(v.next))
+	);
+}
+
 /** Checks a parsed data file's shape, so a damaged file fails loudly instead of half-loading. */
 export function parseData(value: unknown): Data {
 	const d = value as Data;
@@ -794,6 +847,7 @@ export function parseData(value: unknown): Data {
 	if (!Number.isInteger(d.nextTaskId) || !Number.isInteger(d.nextLabelId) || !Number.isInteger(d.nextUpdateId)) fail("The data file is damaged.");
 	if (d.tasks.some((t) => !Array.isArray(t?.updates))) fail("The data file is damaged.");
 	if (d.tasks.some((t) => t.watch !== undefined && (typeof t.watch?.since !== "number" || !Number.isInteger(t.watch.checks)))) fail("The data file is damaged.");
+	if (d.tasks.some((t) => t.repeat !== undefined && !validRepeat(t.repeat))) fail("The data file is damaged.");
 	if (!d.order || !Array.isArray(d.order.inbox) || !Array.isArray(d.order.todo) || !Array.isArray(d.order.working)) fail("The data file is damaged.");
 	if (d.labels.some((l) => !Array.isArray(l?.values) || l.values.some((v) => typeof v?.text !== "string" || !isHue(v.color)))) fail("The data file is damaged.");
 	if (!Array.isArray(d.filters) || !SUBTASK_MODES.includes(d.subtasks)) fail("The data file is damaged.");
@@ -928,7 +982,7 @@ export function upgrade7to8(old: any): Omit<Data, "schema" | "dueSoon"> & { sche
  * stored Workflow selection showing the Inbox or Working on shows To do too. Due-date reminders
  * start with their defaults.
  */
-export function upgrade8to9(old: any): Data {
+export function upgrade8to9(old: any): Omit<Data, "schema"> & { schema: 9 } {
 	if (!old || old.schema !== 8 || !Array.isArray(old.tasks)) fail("Expected schema 8 data.");
 	const tasks = old.tasks.map((t: Task) => (t.state === "inbox" || (t.state as string) === "todo" ? t : { ...t, accepted: true as const }));
 	const filters = Array.isArray(old.filters)
@@ -941,5 +995,15 @@ export function upgrade8to9(old: any): Data {
 				return { ...f, selected };
 			})
 		: old.filters;
-	return { ...old, schema: SCHEMA, tasks, filters, order: { inbox: old.order?.inbox ?? [], todo: old.order?.todo ?? [], working: old.order?.working ?? [] }, dueSoon: repairDueSoon(old.dueSoon) };
+	return { ...old, schema: 9, tasks, filters, order: { inbox: old.order?.inbox ?? [], todo: old.order?.todo ?? [], working: old.order?.working ?? [] }, dueSoon: repairDueSoon(old.dueSoon) };
+}
+
+/**
+ * Schema 9 → 10: tasks can repeat (`repeat`; none does yet), and the built-in relation Previous /
+ * Next chains a series' copies. Made when missing; a type of that id already there is kept.
+ */
+export function upgrade9to10(old: any): Data {
+	if (!old || old.schema !== 9 || !Array.isArray(old.tasks) || !Array.isArray(old.relationTypes)) fail("Expected schema 9 data.");
+	const relationTypes = old.relationTypes.some((t: RelationType) => t.id === "previous") ? old.relationTypes : [...old.relationTypes, { id: "previous", name: "Previous", inverse: "Next" }];
+	return { ...old, schema: SCHEMA, relationTypes };
 }

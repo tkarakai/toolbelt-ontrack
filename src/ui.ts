@@ -1,12 +1,12 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
-import { asset, HUES, search, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Tag, type TagKey, type TagValue } from "@toolbelt/sdk";
-import { arranged, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, sectionOf, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
+import { asset, describeRecurrence, HUES, search, type Recurrence, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Tag, type TagKey, type TagValue } from "@toolbelt/sdk";
+import { appearsAt, arranged, editableRepeat, isLive, localStamp, nextDate, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, sectionOf, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, YES, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, colorOf, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Task, type TaskInput, type Update, type Watch } from "./model";
 
 export type Dialog =
-	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; error?: string }
+	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; repeat?: RepeatDraft; error?: string }
 	| { kind: "relate"; from: number; type: string; to: string; error?: string }
 	| SnoozeDialog
 	| WatchDialog
@@ -22,6 +22,71 @@ export type Dialog =
  */
 export type NewTaskStart = { state: Task["state"]; related: TagValue[]; from?: number };
 export const newTaskStart = (): NewTaskStart => ({ state: "inbox", related: [] });
+
+/**
+ * A repeat as the New task and Edit dialogs hold it until Save: the rule (null: doesn't repeat),
+ * what it counts from and how early copies appear, in minutes.
+ */
+export type RepeatDraft = { rule: Recurrence | null; from: "schedule" | "settled"; lead: number };
+export const repeatDraft = (task?: Task): RepeatDraft => (task?.repeat ? { rule: task.repeat.rule, from: task.repeat.from, lead: task.repeat.lead } : { rule: null, from: "schedule", lead: 0 });
+
+/** How early copies can appear, as the Appears field offers it (minutes before their date). */
+const LEADS: { value: number; label: string }[] = [
+	{ value: 0, label: "On its due date" },
+	{ value: 1440, label: "1 day before" },
+	{ value: 3 * 1440, label: "3 days before" },
+	{ value: 7 * 1440, label: "1 week before" },
+	{ value: 14 * 1440, label: "2 weeks before" },
+	{ value: 30 * 1440, label: "30 days before" },
+];
+/** The Appears field's choices, with `lead` among them even when it isn't one of the usual ones. */
+const leadOptions = (lead: number) => [...(LEADS.some((l) => l.value === lead) ? [] : [{ value: lead, label: `${span(lead * 60_000)} before` }]), ...LEADS].map((l) => ({ value: String(l.value), label: l.label }));
+
+/**
+ * The fields that edit a repeat (form `task` in the drawer, `task-draft` in the dialogs): the rule
+ * (the `recurrence` field, its preview counted from `anchor`), and once there is one, what it counts
+ * from and, for copies with due dates, how early they appear.
+ */
+export function repeatFields(r: RepeatDraft, anchor: string | undefined, due: boolean): Field[] {
+	return [
+		{ type: "recurrence", id: "repeat", label: "Repeats", value: r.rule, ...(anchor && { anchor }), none: "Doesn't repeat" },
+		...(r.rule
+			? [
+					{
+						type: "select" as const,
+						id: "repeatFrom",
+						label: "Counts from",
+						value: r.from,
+						options: [
+							{ value: "schedule", label: "The schedule" },
+							{ value: "settled", label: "When I settle it" },
+						],
+					},
+					...(due ? [{ type: "select" as const, id: "repeatLead", label: "Appears", value: String(r.lead), options: leadOptions(r.lead) }] : []),
+				]
+			: []),
+	];
+}
+
+/** Where a task's repeat preview counts from: its copy date, due date, or start. */
+const repeatAnchor = (task: Task) => task.repeat?.date ?? task.due ?? (task.state === "snoozed" && task.snoozedUntil ? localStamp(task.snoozedUntil, true) : undefined);
+
+/** A repeating task's place in its series, in a line: "Copy 3 · next copy due Fri, Dec 10, 2027". */
+export function repeatLine(data: Data, task: Task, now: number): string | undefined {
+	const r = task.repeat;
+	if (!r) return undefined;
+	const copy = `Copy ${r.n}`;
+	if (r.next !== undefined) {
+		const next = data.tasks.find((t) => t.id === r.next);
+		return next ? `${describeRecurrence(r.rule)} · ${copy} · continued by #${next.id}` : `${describeRecurrence(r.rule)} · ${copy} · its next copy was deleted, which ended the series`;
+	}
+	if (r.ended) return `${copy}, the last of its series`;
+	if (r.from === "settled") return `${copy} · the next copy is dated from when you settle this one`;
+	const next = nextDate(task, now);
+	if (!next) return `${copy}, the last of its series`;
+	const appears = appearsAt({ ...r, date: next });
+	return `${copy} · next copy ${r.due ? "due " : "on "}${friendlyDue(next, now)}${r.due && r.lead ? `, appearing ${stamp(appears, now)}` : ""}`;
+}
 
 /**
  * The Schedule dialog (`snooze`): when the task comes back (a local datetime) and where to, To do
@@ -315,6 +380,8 @@ export function taskActions(now: number): Action[] {
 		{ id: "resume", label: "Write the next step", icon: "footprints", inline: true, group: "flow", focus: "update" },
 		{ id: "stall", label: "Mark stalled", icon: "hourglass", key: "shift+p", group: "flow" },
 		{ id: "settle", label: "Settle", icon: "check", key: "s", group: "flow" },
+		// A repeating task's newest copy: settled, with no next copy.
+		{ id: "settle-stop", label: "Settle and stop repeating", icon: "check-check", group: "flow" },
 		{
 			id: "snooze",
 			label: "Schedule…",
@@ -379,6 +446,7 @@ export function actionsFor(task: Task, stallOn = true): string[] {
 	const moves = TRANSITIONS[task.state].filter((to) => to !== "stalled" || stallOn).map((to) => actionFor(task, to));
 	// P's move first (start, or one step back), then the rest in the table's order.
 	const ids = [...moves.filter((id) => P_MOVES.has(id)), ...moves.filter((id) => !P_MOVES.has(id))];
+	if (isLive(task) && task.state !== "settled") ids.push("settle-stop");
 	ids.push("edit", "write-update", "relate");
 	if (task.state !== "settled") ids.push(task.unread ? "mark-read" : "mark-unread");
 	if (arranged(section)) ids.push("up", "down");
@@ -495,6 +563,7 @@ function taskRow(data: Data, task: Task, now: number, group?: string, tree?: Row
 		// An archived task outside Archived says so; its Archived pill does when it has one.
 		...(task.archived && says.get(STATUS) !== "archived" && !pills.some((p) => p.icon === "archive") ? [{ icon: "archive", tooltip: "Archived" }] : []),
 		...(task.watch && task.state !== "watching" ? [{ icon: STATE_ICONS.watching, tooltip: task.watch.on ? `Watching: waiting on ${task.watch.on}` : "Watching" }] : []),
+		...(task.repeat && isLive(task) ? [{ icon: "repeat", tooltip: describeRecurrence(task.repeat.rule) }] : []),
 	];
 	const sub =
 		task.unread && task.unreadReason
@@ -757,6 +826,8 @@ export function taskPane(data: Data, task: Task, now: number): Node[] {
 				{ type: "text", id: "name", label: "Name", value: task.name, heading: true, note: `#${task.id}`, placeholder: "What needs doing" },
 				...(task.archived ? [] : [{ type: "select" as const, id: "state", label: "Workflow", value: task.state, options: statusOptions(data, task, now) }]),
 				{ type: "datetime", id: "due", label: isOverdue(task, now) ? "Overdue" : "Due", value: task.due ?? "", placeholder: "No due date" },
+				// The newest copy's rule (or none yet); an older copy's is a record, in the line below.
+				...(task.repeat && !editableRepeat(task) ? [] : repeatFields(repeatDraft(task), repeatAnchor(task), !!(task.repeat?.due ?? task.due))),
 				{ type: "tags", id: "labels", label: "Labels", value: toTagValues(task.labels), keys: tagKeys(data) },
 				// Relations are added like labels: + Add, the relation, then the task.
 				...(data.relationTypes.length ? [{ type: "tags" as const, id: "related", label: "Related", value: relatedEntries(data, task.id).map((e) => e.value), keys: relatedKeys(data, task.id), open: GO_TO_RELATED }] : []),
@@ -764,6 +835,7 @@ export function taskPane(data: Data, task: Task, now: number): Node[] {
 			],
 		},
 		...(task.watch && task.state !== "settled" ? [{ type: "text" as const, text: watchFacts(task, now), tone: "muted" as const }] : []),
+		...(repeatLine(data, task, now) ? [{ type: "text" as const, text: repeatLine(data, task, now)!, tone: "muted" as const }] : []),
 		// Stalled, or about to: a section of its own, before the relations.
 		...(stallCard(data, task, now) ? [stallCard(data, task, now)!] : []),
 		// The built-in relations, each a list of its tasks, as rich as their rows; a click goes there.
@@ -1162,6 +1234,7 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 								? [{ type: "select" as const, id: "state", label: "Workflow", value: start.state, options: NEW_STATES, description: start.state === "snoozed" || start.state === "watching" ? "Saving asks when to bring it back." : undefined }]
 								: []),
 							{ type: "datetime", id: "due", label: "Due", value: d.due, placeholder: "No due date", description: "Optional. Without a time, it's due at the end of the day." },
+							...(dialog.repeat ? repeatFields(dialog.repeat, d.due || undefined, dialog.id ? !!(data.tasks.find((t) => t.id === dialog.id)?.repeat?.due ?? d.due) : !!d.due) : []),
 							{ type: "tags", id: "labels", label: "Labels", value: toTagValues(d.labels), keys: tagKeys(data) },
 							...(start && data.relationTypes.length ? [{ type: "tags" as const, id: "related", label: "Related", value: start.related, keys: relatedKeys(data) }] : []),
 							{ type: "textarea", id: "desc", label: "Description", value: d.desc, markdown: true, rows: 8, placeholder: "Markdown: # heading, **bold**, - list, [link](https://…)" },

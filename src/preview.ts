@@ -4,7 +4,7 @@
 // declines with the model's message when the event would be refused). Marks point at what
 // changes in the details ToolBelt keeps for View details: the drawer's Workflow field (form
 // `task`, field `state`), a dialog's fields, or the task's row.
-import { PREVIEW_LIMITS, type PreviewMark, type PreviewResult } from "@toolbelt/sdk";
+import { describeRecurrence, PREVIEW_LIMITS, type PreviewMark, type PreviewResult } from "@toolbelt/sdk";
 import { targetOf } from "./declarations";
 import { STATUS_LABELS } from "./display";
 import * as life from "./lifecycle";
@@ -78,11 +78,22 @@ const stateMark = (before: Data, after: Data, id: number, now: number): PreviewM
 /** Where the task goes, as a sentence: "it moves from *Inbox* to *Scheduled*" or "it stays in *Scheduled*". */
 const movement = (from: TaskState, to: TaskState) => (from === to ? `it stays in *${stateName(to)}*` : `it moves from *${stateName(from)}* to *${stateName(to)}*`);
 
-/** Other tasks the change brings to the person's attention (a settle unblocking them). */
-function sideEffects(before: Data, after: Data, id: number): string {
+/**
+ * Other tasks the change brings to the person's attention (a settle unblocking them), and the
+ * copies it makes of a repeating task (its next copy, and that copy's subtasks).
+ */
+function sideEffects(before: Data, after: Data, id: number, now: number): string {
+	const made = life.extendSeries(after, now);
 	const lines = after.tasks
-		.filter((t) => t.id !== id && t.unread && !before.tasks.find((b) => b.id === t.id)?.unread)
+		.filter((t) => t.id !== id && !made.includes(t.id) && t.unread && !before.tasks.find((b) => b.id === t.id)?.unread)
 		.map((t) => `${ref(t)} shows as new: *${esc(t.unreadReason ?? "")}*`);
+	for (const copyId of made) {
+		const copy = model.findTask(after, copyId);
+		const facts = [copy.due ? `due *${esc(friendlyDue(copy.due, now))}*` : undefined, copy.state === "snoozed" && copy.snoozedUntil ? `out of sight until *${moment(copy.snoozedUntil)}*` : `in *${stateName(copy.state)}*`].filter(Boolean).join(", ");
+		lines.push(`Makes the next copy, ${ref(copy)}: ${facts}`);
+		const kids = after.tasks.filter((t) => !before.tasks.some((b) => b.id === t.id) && !made.includes(t.id) && model.parentOf(after, t.id) === copyId);
+		if (kids.length) lines.push(`With ${plural(kids.length, "subtask")} copied under it: ${kids.map(ref).join(", ")}`);
+	}
 	return lines.length ? `\n\n${bullets(lines)}` : "";
 }
 
@@ -109,7 +120,17 @@ function describeMove(data: Data, name: string, id: number, now: number): Previe
 	const after = structuredClone(data);
 	life.transition(after, id, to, {}, now);
 	const extra = task.watch?.on && !model.findTask(after, id).watch ? ` Watching for ${esc(task.watch.on)} ends.` : "";
-	return answer(`${MOVE_VERBS[name]!(ref(task))}: ${movement(task.state, to)}.${extra}${sideEffects(data, after, id)}`, [stateMark(data, after, id, now)]);
+	return answer(`${MOVE_VERBS[name]!(ref(task))}: ${movement(task.state, to)}.${extra}${sideEffects(data, after, id, now)}`, [stateMark(data, after, id, now)]);
+}
+
+/** Settling a repeating task's newest copy with no next copy. */
+function describeSettleStop(data: Data, id: number, now: number): PreviewResult {
+	const task = model.findTask(data, id);
+	if (!life.isLive(task)) return { unavailable: "It isn't repeating." };
+	const after = structuredClone(data);
+	life.setTaskRepeat(after, id, { rule: null }, now);
+	life.transition(after, id, "settled", {}, now);
+	return answer(`Settles ${ref(task)} and stops it repeating (*${esc(describeRecurrence(task.repeat!.rule))}*): ${movement(task.state, "settled")}. No next copy is made.${sideEffects(data, after, id, now)}`, [stateMark(data, after, id, now)]);
 }
 
 /** Scheduling until `until`, from the menu or the Schedule dialog (which may say where it comes back to). */
@@ -203,6 +224,7 @@ function describeNewTask(data: Data, dialog: Extract<Dialog, { kind: "task" }>, 
 		lines.push(`${esc(label)} ${ref(other)}`);
 	}
 	if (task.desc.trim()) lines.push("With a description");
+	if (dialog.repeat?.rule) lines.push(`Repeats *${esc(describeRecurrence(dialog.repeat.rule))}*${dialog.repeat.from === "settled" ? ", counted from when it's settled" : ""}`);
 	const where =
 		start.state === "inbox"
 			? "to the Inbox"
@@ -347,6 +369,8 @@ export function describe(stored: Data, dialog: Dialog | undefined, name: string,
 				return describeUpdate(data, rowTask(payload), payload.text, now);
 			case "delete":
 				return describeDelete(data, rowTask(payload));
+			case "settle-stop":
+				return describeSettleStop(data, rowTask(payload), now);
 			case "save":
 				return describeSave(data, dialog, now);
 		}

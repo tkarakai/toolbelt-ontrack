@@ -7,6 +7,7 @@ import { WORKFLOW_ACTIONS } from "../src/declarations";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { moment } from "../src/preview";
+import { friendlyDue } from "../src/ui";
 
 const START = new Date(2026, 10, 14, 12, 0).getTime(); // Saturday noon
 const AGENT = "agent:s1:screen:tasks";
@@ -63,7 +64,7 @@ test("the previewed actions and the person-only Workflow field are declared", as
 	await start();
 	const { actions, forms } = host!.declarations;
 	const previewed = Object.entries(actions).filter(([, a]) => (a as any).preview).map(([id]) => id).sort();
-	expect(previewed).toEqual(["accept", "add-update", "delete", "done", "inbox", "reopen", "save", "settle", "snooze:3h", "snooze:evening", "snooze:monday", "snooze:tomorrow", "stall", "unstall", "unwatch", "wake", "work"]);
+	expect(previewed).toEqual(["accept", "add-update", "delete", "done", "inbox", "reopen", "save", "settle", "settle-stop", "snooze:3h", "snooze:evening", "snooze:monday", "snooze:tomorrow", "stall", "unstall", "unwatch", "wake", "work"]);
 	// The drawer's Workflow field is the person's: ToolBelt refuses agents filling it and points them to the moves.
 	expect(forms.task).toEqual({ effect: "write", fields: { state: { agent: false, describe: WORKFLOW_ACTIONS } } });
 	// Every action the describe names is one OnTrack declares, not a view-only opener disguised as a move.
@@ -309,4 +310,20 @@ test("describing changes nothing: no message, no save, the same screens and dial
 	await agent("field", { form: "nothing", field: "x", value: 1 });
 	expect(screens()).toBe(shown);
 	expect(tree("screen:tasks", AGENT).dialog).toMatchObject({ id: "snooze" });
+});
+
+test("settling a repeating task says it makes the next copy; Settle and stop repeating says it doesn't", async () => {
+	const d = fixture();
+	Object.assign(d.tasks.find((t) => t.id === 1)!, {
+		due: "2026-12-10",
+		repeat: { rule: { freq: "yearly", interval: 1, byMonth: [12], byMonthDay: [10] }, from: "schedule", due: true, lead: 7 * 1440, anchor: "2026-12-10", date: "2026-12-10", series: 1, n: 1 },
+	});
+	const saved = await start(d);
+	const writes = saved.length;
+	const settle = await preview("settle", { rowId: "1" });
+	expect(settle.text).toContain(`- Makes the next copy, **#7 Write spec**: due *${friendlyDue("2027-12-10", START)}*, out of sight until *${moment(new Date(2027, 11, 3, 9, 0).getTime())}*`);
+	const stop = await preview("settle-stop", { rowId: "1" });
+	expect(stop.text).toBe("Settles **#1 Write spec** and stops it repeating (*Yearly on December 10*): it moves from *Inbox* to *Settled*. No next copy is made.");
+	expect(saved.length).toBe(writes);
+	expect(await preview("settle-stop", { rowId: "2" })).toEqual({ unavailable: "It isn't repeating." });
 });

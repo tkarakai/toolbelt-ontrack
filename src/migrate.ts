@@ -3,16 +3,16 @@
 // watching and turns pins into a label; schema 5 gives a text label one list of values, each with
 // a color; schema 6 saves the Tasks filter row and when tasks were archived; schema 7 saves how
 // subtasks show; schema 8 lets tasks you're working on stall, with its settings; schema 9 adds To
-// do, the accepted flag and due-date reminders. Retry-safe: data already at schema 9 is validated
-// and kept.
+// do, the accepted flag and due-date reminders; schema 10 lets tasks repeat. Retry-safe: data
+// already at schema 10 is validated and kept.
 import { defineMigration } from "@toolbelt/sdk";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SCHEMA, seed, upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5, upgrade5to6, upgrade6to7, upgrade7to8, upgrade8to9 } from "./model";
+import { SCHEMA, seed, upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5, upgrade5to6, upgrade6to7, upgrade7to8, upgrade8to9, upgrade9to10 } from "./model";
 import { FILE, load, save } from "./store";
 
 defineMigration(({ toSchema, fromSchema, targetDir, progress }) => {
-	if (toSchema !== SCHEMA || !(fromSchema === null || fromSchema === 1 || fromSchema === 2 || fromSchema === 3 || fromSchema === 4 || fromSchema === 5 || fromSchema === 6 || fromSchema === 7 || fromSchema === 8 || fromSchema === SCHEMA)) throw Error(`Unsupported schema change ${fromSchema} → ${toSchema}`);
+	if (toSchema !== SCHEMA || !(fromSchema === null || fromSchema === 1 || fromSchema === 2 || fromSchema === 3 || fromSchema === 4 || fromSchema === 5 || fromSchema === 6 || fromSchema === 7 || fromSchema === 8 || fromSchema === 9 || fromSchema === SCHEMA)) throw Error(`Unsupported schema change ${fromSchema} → ${toSchema}`);
 	const file = join(targetDir, FILE);
 	if (!existsSync(file)) {
 		save(targetDir, seed());
@@ -51,8 +51,12 @@ defineMigration(({ toSchema, fromSchema, targetDir, progress }) => {
 		progress("Tasks you're working on now stall when left untouched");
 	}
 	if (raw?.schema === 8) {
-		save(targetDir, upgrade8to9(raw));
+		raw = upgrade8to9(raw);
 		progress("Tasks you've taken on now come back to To do, not the Inbox");
+	}
+	if (raw?.schema === 9) {
+		save(targetDir, upgrade9to10(raw));
+		progress("Tasks can now repeat");
 		return;
 	}
 	load(targetDir);
