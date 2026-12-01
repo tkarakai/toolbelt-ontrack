@@ -76,6 +76,7 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	unarchive: revertible(write()),
 	delete: { effect: "destructive", preview: true },
 	"new-task": view("Opens the New task dialog."),
+	"new-related": view("Opens the New task dialog related to the drawer's task: `key` is the Related key picked on that task, `text` (optional) the new task's name."),
 	"quick-task": write("Adds a task named `text` to the Inbox."),
 	// ── updates ──
 	"edit-update-text": revertible(write("Changes the update's text to `text` (the drawer's timeline). Change times… (edit-update) opens the editor instead.")),

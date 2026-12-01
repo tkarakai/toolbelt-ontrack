@@ -17,9 +17,10 @@ export type Dialog =
 /**
  * What a new task starts with besides its fields: its workflow state and relations, as the
  * Related field holds them (key: a relation type's id, `~` before it for its inverse; value:
- * `#<id> <name>`).
+ * `#<id> <name>`). `from`: the task whose drawer started it (New task in its Related picker),
+ * which stays selected after Save.
  */
-export type NewTaskStart = { state: Task["state"]; related: TagValue[] };
+export type NewTaskStart = { state: Task["state"]; related: TagValue[]; from?: number };
 export const newTaskStart = (): NewTaskStart => ({ state: "inbox", related: [] });
 
 /**
@@ -46,6 +47,17 @@ export function relatedKeys(data: Data, except?: number): TagKey[] {
 		{ key: t.id, label: t.name, values, ...(t.id !== "parent" && { multiple: true }) },
 		...(t.inverse === t.name ? [] : [{ key: `~${t.id}`, label: t.inverse, values, multiple: true }]),
 	]);
+}
+
+/**
+ * The Related key that reads a relation from its other side: a task related under `key` to a new
+ * one is, to the new task, under this key ("Blocks" ↔ "Blocked by", "Parent" ↔ "Child"; a type
+ * that reads the same both ways keeps its key). Undefined for a key no relation type has.
+ */
+export function reverseRelatedKey(data: Data, key: string): string | undefined {
+	const type = data.relationTypes.find((t) => t.id === key.replace(/^~/, ""));
+	if (!type) return undefined;
+	return key.startsWith("~") || type.inverse === type.name ? type.id : `~${type.id}`;
 }
 
 /**
@@ -122,8 +134,12 @@ export const updateDraft = (u: Update, closeAfter?: boolean): UpdateDraft => ({ 
  * Subtasks choice (Toolbelt keeps one view per viewer: every person's screen shares one, each
  * agent has its own) and the dialog open in that viewer's instance.
  */
-/** `history`: the host fills a `history` node (`ui.history`), so the drawer shows the task's records. */
-export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean };
+/**
+ * `history`: the host fills a `history` node (`ui.history`), so the drawer shows the task's records.
+ * `createRelated`: the host offers a `tags` field's `create` (`ui.tag-create`), so the drawer's
+ * Related picker can start a new related task.
+ */
+export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean };
 
 /**
  * The Watch dialog's fields as shown: who it waits on, a `repeat` choice (see `REPEATS`) and the
@@ -783,6 +799,19 @@ export function taskPane(data: Data, task: Task, now: number): Node[] {
  */
 export const historyCard = (id: number): Node => ({ type: "card", id: "history", title: "History", children: [{ type: "history", row: String(id), empty: "No changes recorded yet." }] });
 
+/** New task, under the drawer's Related picker (`ui.tag-create`): a task related to this one, from what was typed. */
+export const NEW_RELATED: Action = { id: "new-related", label: "New task", icon: "plus" };
+
+/** Rows whose drawer's Related field offers New task (`NEW_RELATED`). */
+const withNewRelated = (rows: Row[]): Row[] =>
+	rows.map((r) => ({
+		...r,
+		...(r.pane && {
+			pane: r.pane.map((n) => (n.type === "form" && n.id === "task" ? { ...n, fields: n.fields.map((f) => (f.type === "tags" && f.id === "related" ? { ...f, create: NEW_RELATED } : f)) } : n)),
+		}),
+		...(r.children && { children: withNewRelated(r.children) }),
+	}));
+
 /** Rows with their task's History section in the drawer (a context row's is its task's). */
 const withHistory = (rows: Row[]): Row[] =>
 	rows.map((r) => ({
@@ -845,6 +874,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 		}
 		rows = [...groups].flatMap(([key, tasks]) => treeRows(data, forest(data, tasks), key || undefined, now));
 	}
+	if (view.createRelated) rows = withNewRelated(rows);
 	if (view.history) rows = withHistory(rows);
 	const filters = data.filters.map((f) => filterNode(data, f, pool, now));
 	return {
