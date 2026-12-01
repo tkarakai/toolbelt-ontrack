@@ -216,8 +216,14 @@ test("schema 1 data gets a lifecycle; Status Done becomes settled", () => {
 	expect(() => m.upgrade6to7(seven)).toThrow(m.InvalidInput);
 	const eight = m.upgrade7to8(seven);
 	expect(eight.stall).toEqual(m.DEFAULT_STALL);
-	expect(m.parseData(JSON.parse(JSON.stringify(eight)))).toEqual(JSON.parse(JSON.stringify(eight)));
 	expect(() => m.upgrade7to8(eight)).toThrow(m.InvalidInput);
+	const nine = m.upgrade8to9(eight);
+	expect(nine.dueSoon).toEqual(m.DEFAULT_DUE_SOON);
+	expect(nine.order).toEqual({ inbox: [1], todo: [], working: [] });
+	// Inbox tasks wait for review; the settled one was taken on.
+	expect(nine.tasks.map((t) => [t.state, t.accepted])).toEqual([["inbox", undefined], ["settled", true]]);
+	expect(m.parseData(JSON.parse(JSON.stringify(nine)))).toEqual(JSON.parse(JSON.stringify(nine)));
+	expect(() => m.upgrade8to9(nine)).toThrow(m.InvalidInput);
 	expect(four.order).toEqual({ inbox: [1], working: [] });
 	expect(four.tasks.some((t: any) => "pinned" in t)).toBe(false);
 	expect(four.labels).toEqual(three.labels); // nothing was pinned, so no label

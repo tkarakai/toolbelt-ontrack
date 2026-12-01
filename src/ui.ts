@@ -1,14 +1,14 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
 import { asset, HUES, search, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Tag, type TagKey, type TagValue } from "@toolbelt/sdk";
-import { cadenceLabel, defaultCheck, duration, inSection, nextOnSchedule, remindsAt, sectionOf, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
+import { arranged, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, sectionOf, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, YES, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, colorOf, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Task, type TaskInput, type Update, type Watch } from "./model";
 
 export type Dialog =
 	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; error?: string }
 	| { kind: "relate"; from: number; type: string; to: string; error?: string }
-	| { kind: "snooze"; id: number; until: string; error?: string }
+	| SnoozeDialog
 	| WatchDialog
 	| { kind: "label"; id?: number; draft: LabelDraft; error?: string }
 	| { kind: "relationType"; id?: string; name: string; inverse: string; error?: string }
@@ -21,6 +21,12 @@ export type Dialog =
  */
 export type NewTaskStart = { state: Task["state"]; related: TagValue[] };
 export const newTaskStart = (): NewTaskStart => ({ state: "inbox", related: [] });
+
+/**
+ * The Schedule dialog (`snooze`): when the task comes back (a local datetime) and where to, To do
+ * or the Inbox (`then`).
+ */
+export type SnoozeDialog = { kind: "snooze"; id: number; until: string; then: "todo" | "inbox"; error?: string };
 
 /** A task as the Related field names it. */
 export const relatedValue = (task: Pick<Task, "id" | "name">) => `#${task.id} ${task.name}`;
@@ -273,32 +279,37 @@ function matches(data: Data, task: Task, s: ReturnType<typeof search>) {
 
 /**
  * Every task action; each row offers the ones that fit its state (`actionsFor`). The state
- * machine: P starts work from the Inbox and brings a task back to the Inbox from anywhere else;
- * Z, W and S put it in Snoozed, Watching or Settled (Z and W change the time when it's there;
- * Settle is one-way, and P reopens a settled task); ⇧P marks a task you're working on stalled,
- * and the next step (an update) brings it back. A archives, E edits, R relates, U marks read.
+ * machine: P starts work from the Inbox and To do and otherwise goes one step back (to To do, or
+ * to the task's home from Scheduled, Watching and Settled); T accepts a task into To do and Back
+ * to Inbox un-accepts it; Z, W and S put it in Scheduled, Watching or Settled (Z and W change the
+ * time when it's there; Settle is one-way, and P reopens a settled task); ⇧P marks a task you're
+ * working on stalled, and the next step (an update) brings it back. A archives, E edits, R
+ * relates, U marks read.
  */
 export function taskActions(now: number): Action[] {
 	return [
 		{ id: "work", label: "Start working on it", icon: "play", key: "p", inline: true, group: "flow" },
-		{ id: "done", label: "Done for now", icon: "inbox", key: "p", inline: true, group: "flow" },
-		{ id: "wake", label: "Back to Inbox", icon: "inbox", key: "p", inline: true, group: "flow" },
-		{ id: "unwatch", label: "Back to Inbox", icon: "inbox", key: "p", inline: true, group: "flow" },
-		{ id: "reopen", label: "Back to Inbox", icon: "inbox", key: "p", inline: true, group: "flow" },
-		{ id: "unstall", label: "Back to Inbox", icon: "inbox", key: "p", inline: true, group: "flow" },
+		{ id: "accept", label: "Accept", icon: "list-todo", key: "t", inline: true, group: "flow" },
+		{ id: "done", label: "Done for now", icon: "list-todo", key: "p", inline: true, group: "flow" },
+		{ id: "wake", label: "Bring back now", icon: "calendar-x", key: "p", inline: true, group: "flow" },
+		{ id: "unwatch", label: "Stop watching", icon: "eye-off", key: "p", inline: true, group: "flow" },
+		{ id: "reopen", label: "Reopen", icon: "rotate-ccw", key: "p", inline: true, group: "flow" },
+		{ id: "unstall", label: "Back to To do", icon: "list-todo", key: "p", inline: true, group: "flow" },
 		// A stalled task goes back to Working on through an update: this lands in the drawer's box.
 		{ id: "resume", label: "Write the next step", icon: "footprints", inline: true, group: "flow", focus: "update" },
 		{ id: "stall", label: "Mark stalled", icon: "hourglass", key: "shift+p", group: "flow" },
 		{ id: "settle", label: "Settle", icon: "check", key: "s", group: "flow" },
 		{
 			id: "snooze",
-			label: "Snooze…",
-			icon: "alarm-clock",
+			label: "Schedule…",
+			icon: "calendar-clock",
 			key: "z",
 			group: "flow",
-			menu: snoozeChoices(now).map((c) => ({ id: `snooze:${c.id}`, label: c.label, icon: "alarm-clock" })),
+			menu: snoozeChoices(now).map((c) => ({ id: `snooze:${c.id}`, label: c.label, icon: "calendar-clock" })),
 		},
 		{ id: "watch", label: "Watch…", icon: "eye", key: "w", group: "flow" },
+		// Un-accepting: rare, so it has no key; the ⋯ menu, the drawer's Workflow and drags do it.
+		{ id: "inbox", label: "Back to Inbox", icon: "inbox", group: "flow" },
 		// Both go into the details drawer when it's showing; otherwise they open a dialog.
 		{ id: "edit", label: "Edit", icon: "pencil", key: "e", group: "edit", focus: "name" },
 		// Its own id, a view: it goes to the drawer's composer (add-update, which takes the text and
@@ -318,16 +329,29 @@ export function taskActions(now: number): Action[] {
 	];
 }
 
-/** The action that moves a task into each state (into the Inbox, by where it comes from). */
-const MOVE: Record<Exclude<Task["state"], "inbox">, string> = { working: "work", stalled: "stall", snoozed: "snooze", watching: "watch", settled: "settle" };
-const BACK: Record<Exclude<Task["state"], "inbox">, string> = { working: "done", stalled: "unstall", snoozed: "wake", watching: "unwatch", settled: "reopen" };
+/** The action that moves a task into each of these states, from anywhere. */
+const MOVE: Record<"stalled" | "snoozed" | "watching" | "settled", string> = { stalled: "stall", snoozed: "snooze", watching: "watch", settled: "settle" };
+/** P's one step back, by where the task is (to To do, or to its home). */
+const BACK: Partial<Record<Task["state"], string>> = { working: "done", stalled: "unstall", snoozed: "wake", watching: "unwatch", settled: "reopen" };
 
 /**
  * The action id that makes `task` move to `to` (which `TRANSITIONS` must allow). Back to Working
- * on from Stalled is writing the next step.
+ * on from Stalled is writing the next step. Into To do or the Inbox it's P's step back when that's
+ * where P goes; otherwise Accept (into To do) or Back to Inbox.
  */
-export const actionFor = (task: Task, to: Task["state"]) =>
-	to === "inbox" ? BACK[task.state as Exclude<Task["state"], "inbox">] : to === "working" && task.state === "stalled" ? "resume" : MOVE[to];
+export function actionFor(task: Task, to: Task["state"]): string {
+	if (to === "working") return task.state === "stalled" ? "resume" : "work";
+	if (to === "todo" || to === "inbox") {
+		const back = BACK[task.state];
+		const backTo = task.state === "snoozed" || task.state === "settled" ? homeOf(task) : "todo";
+		if (back && backTo === to) return back;
+		return to === "todo" ? "accept" : "inbox";
+	}
+	return MOVE[to];
+}
+
+/** The moves on P, one per state. */
+const P_MOVES = new Set(["work", "resume", "done", "unstall", "wake", "unwatch", "reopen"]);
 
 /**
  * The action ids a task offers: its moves from `TRANSITIONS` (P, ⇧P, Z, W, S), then the rest.
@@ -336,10 +360,12 @@ export const actionFor = (task: Task, to: Task["state"]) =>
 export function actionsFor(task: Task, stallOn = true): string[] {
 	if (task.archived) return ["unarchive", "edit", "write-update", "delete"];
 	const section = sectionOf(task);
-	const ids = TRANSITIONS[task.state].filter((to) => to !== "stalled" || stallOn).map((to) => actionFor(task, to));
+	const moves = TRANSITIONS[task.state].filter((to) => to !== "stalled" || stallOn).map((to) => actionFor(task, to));
+	// P's move first (start, or one step back), then the rest in the table's order.
+	const ids = [...moves.filter((id) => P_MOVES.has(id)), ...moves.filter((id) => !P_MOVES.has(id))];
 	ids.push("edit", "write-update", "relate");
 	if (task.state !== "settled") ids.push(task.unread ? "mark-read" : "mark-unread");
-	if (section === "inbox" || section === "working") ids.push("up", "down");
+	if (arranged(section)) ids.push("up", "down");
 	ids.push("archive", "delete");
 	return ids;
 }
@@ -353,6 +379,7 @@ export function actionsFor(task: Task, stallOn = true): string[] {
  */
 export const STATE_ICONS = {
 	inbox: asset("state-inbox"),
+	todo: asset("state-todo"),
 	progressing: asset("state-progressing"),
 	working: asset("state-working"),
 	stalled: asset("state-stalled"),
@@ -363,7 +390,7 @@ export const STATE_ICONS = {
 
 /**
  * How each group looks and takes drops. Status groups are the states' sections, as before:
- * Progressing holds Working on, Stalled, Snoozed and Watching (a drop on it starts work), Settled starts
+ * Progressing holds To do, Working on, Stalled, Scheduled and Watching (a drop on it starts work), Settled starts
  * collapsed, and Archived, the last, starts collapsed and dimmed. A drop into a label's group sets
  * that value (into its No group clears it); into Today or No date sets or clears the due date.
  */
@@ -371,10 +398,11 @@ export const LOOKS: Looks = {
 	status: (value) =>
 		(({
 			inbox: { label: "Inbox", icon: STATE_ICONS.inbox, empty: "Inbox zero", dropLabel: "Move to Inbox", dropIcon: STATE_ICONS.inbox },
+			todo: { label: "To do", icon: STATE_ICONS.todo, empty: "Nothing accepted and waiting", dropLabel: "Move to To do", dropIcon: STATE_ICONS.todo },
 			progressing: { label: "Progressing", icon: STATE_ICONS.progressing, dropLabel: "Start working on it", dropIcon: STATE_ICONS.working },
 			working: { label: "Working on", icon: STATE_ICONS.working, empty: "Nothing you're working on", dropLabel: "Start working on it", dropIcon: STATE_ICONS.working },
 			stalled: { label: "Stalled", icon: STATE_ICONS.stalled, empty: "Nothing stalled", order: "fixed", dropLabel: "Mark stalled", dropIcon: STATE_ICONS.stalled },
-			snoozed: { label: "Snoozed", icon: STATE_ICONS.snoozed, empty: "Nothing snoozed", order: "fixed", dropLabel: "Snooze…", dropIcon: STATE_ICONS.snoozed },
+			snoozed: { label: "Scheduled", icon: STATE_ICONS.snoozed, empty: "Nothing scheduled", order: "fixed", dropLabel: "Schedule…", dropIcon: STATE_ICONS.snoozed },
 			watching: { label: "Watching", icon: STATE_ICONS.watching, empty: "Nothing to watch", order: "fixed", dropLabel: "Watch…", dropIcon: STATE_ICONS.watching },
 			settled: { label: "Settled", icon: STATE_ICONS.settled, empty: "Nothing settled yet", collapsed: true, order: "fixed", dropLabel: "Settle", dropIcon: STATE_ICONS.settled },
 			archived: { label: "Archived", icon: "archive", collapsed: true, muted: true, order: "fixed", dropLabel: "Archive", dropIcon: "archive" },
@@ -397,13 +425,15 @@ return { label: name, ...(pill && { pill }), order: "fixed", dropLabel: none ? `
 };
 
 /** Every task in table order: each state's in its own order, then archived ones, newest first. */
-const HOME_ORDER: SectionId[] = ["inbox", "working", "stalled", "snoozed", "watching", "settled"];
+const HOME_ORDER: SectionId[] = ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled"];
 export const tableOrder = (data: Data) => [...HOME_ORDER.flatMap((id) => inSection(data, id)), ...data.tasks.filter((t) => t.archived).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0) || b.id - a.id)];
 
-function dueCell(task: Task, now: number): Cell {
+/** The due date: red once overdue, amber while a task not started yet is in its reminder window. */
+function dueCell(data: Data, task: Task, now: number): Cell {
 	if (!task.due) return null;
 	const overdue = isOverdue(task, now);
-	return { text: friendlyDue(task.due, now), tone: overdue ? "danger" : undefined, icon: overdue ? "alarm-clock" : undefined };
+	const soon = !overdue && dueWarning(data, task, now);
+	return { text: friendlyDue(task.due, now), tone: overdue ? "danger" : soon ? "warning" : undefined, icon: overdue ? "alarm-clock" : soon ? "calendar-clock" : undefined };
 }
 
 /** "Waiting on Cobra team · 3 weeks · every week · checked 2×": a watched task's second line. */
@@ -479,7 +509,7 @@ function taskRow(data: Data, task: Task, now: number, group?: string, tree?: Row
 				sub,
 				marks: marks.length ? marks : undefined,
 			},
-			due: dueCell(task, now),
+			due: dueCell(data, task, now),
 			when: whenCell(data, task, now),
 		},
 		pane: taskPane(data, task, now),
@@ -534,11 +564,12 @@ const SUBTASK_OPTIONS: { value: SubtaskMode; label: string; description?: string
 	{ value: "parent", label: "Follow their parent", description: "The whole family sits with its top parent", section: "Subtask hierarchy" },
 ];
 
-/** Where a new task can start: anywhere (Snoozed and Watching ask for their details on save). */
+/** Where a new task can start: anywhere (Scheduled and Watching ask for their details on save). */
 const NEW_STATES: { value: Task["state"]; label: string }[] = [
 	{ value: "inbox", label: "Inbox" },
+	{ value: "todo", label: "To do" },
 	{ value: "working", label: "Working on" },
-	{ value: "snoozed", label: "Snooze…" },
+	{ value: "snoozed", label: "Schedule…" },
 	{ value: "watching", label: "Watching…" },
 	{ value: "settled", label: "Settled" },
 ];
@@ -551,12 +582,13 @@ function statusOptions(data: Data, task: Task, now: number) {
 	const since = workingSince(task);
 	const at = (ms: number) => stamp(ms, now);
 	// Only the states `TRANSITIONS` allows from here, in list order, and the current one.
-	const reachable = (value: string) => value === task.state || (TRANSITIONS[task.state].includes(value as Task["state"]) && (value !== "stalled" || data.stall.on));
+	const reachable = (value: string) => value === task.state || (TRANSITIONS[task.state].includes(value as Task["state"]) && !refusal(task, value as Task["state"]) && (value !== "stalled" || data.stall.on));
 	return ([
 		{ value: "inbox", label: "Inbox" },
+		{ value: "todo", label: "To do" },
 		{ value: "working", label: task.state === "working" && since ? `Working on · since ${at(since)}` : task.state === "stalled" ? "Working on · write the next step…" : "Working on" },
 		{ value: "stalled", label: task.state === "stalled" && task.stalledAt ? `Stalled since ${at(task.stalledAt)}` : "Stalled" },
-		{ value: "snoozed", label: task.state === "snoozed" && task.snoozedUntil ? `Snoozed until ${at(task.snoozedUntil)}` : "Snooze…" },
+		{ value: "snoozed", label: task.state === "snoozed" && task.snoozedUntil ? `Scheduled until ${at(task.snoozedUntil)}` : "Schedule…" },
 		{
 			value: "watching",
 			label: task.state === "watching" ? (task.watch?.next !== undefined ? `Watching · next check-in ${at(task.watch.next)}` : "Watching · no reminders") : "Watching…",
@@ -565,7 +597,7 @@ function statusOptions(data: Data, task: Task, now: number) {
 	] satisfies { value: (typeof STATES)[number]; label: string }[]).filter((o) => reachable(o.value));
 }
 
-/** The drawer's Workflow field's label for where the task is now ("Snoozed until Nov 30, 9:00 AM"). */
+/** The drawer's Workflow field's label for where the task is now ("Scheduled until Nov 30, 9:00 AM"). */
 export const stateLabel = (data: Data, task: Task, now: number) => statusOptions(data, task, now).find((o) => o.value === task.state)?.label ?? task.state;
 
 /**
@@ -847,7 +879,7 @@ paneButtons: true,
 						: { title: "No tasks yet", description: "Create one with New task (N).", icon: "list-checks" },
 			},
 		],
-		dialog: view.dialog &&["task", "relate", "snooze", "watch", "updates"].includes(view.dialog.kind) ? dialogNode(data, view.dialog, now) : undefined,
+		dialog: view.dialog && ["task", "relate", "snooze", "watch", "updates"].includes(view.dialog.kind) ? dialogNode(data, view.dialog, now) : undefined,
 	};
 }
 
@@ -899,7 +931,39 @@ export function stallForm(data: Data): Node {
 	return { type: "form", id: "stall", title: "Stalling", description: "Tasks you chose to work on but stopped touching.", fields };
 }
 
-/** Labels and relation types, each table with its own New button above it; then Stalling. */
+/** Quick picks for when due-date reminders start, in minutes. */
+const DUE_SOON_PRESETS = [60, 4 * 60, DAY, 2 * DAY, 3 * DAY, 7 * DAY, 14 * DAY];
+
+/**
+ * Settings' Due dates section, next to Stalling: whether tasks not started yet (in the Inbox or To
+ * do) remind you as their due date nears, how long before, and how often until it's due. Each
+ * change saves on its own (`setDueSoon`).
+ */
+export function dueSoonForm(data: Data): Node {
+	const s = data.dueSoon;
+	const fields: Field[] = [
+		{ type: "switch", id: "on", label: "Remind me before due dates", value: s.on, description: "A task in the Inbox or To do is marked unread as its due date nears, saying how soon, and its due date turns amber." },
+		...(s.on
+			? ([
+					{ type: "duration", id: "before", label: "Start reminding", value: s.before, min: 60, max: MAX_STALL_MINUTES, presets: DUE_SOON_PRESETS.map((value) => ({ value })), description: "This long before it's due." },
+					{
+						type: "duration",
+						id: "remindEvery",
+						label: "Remind me every",
+						value: s.remindEvery,
+						min: 1,
+						max: MAX_STALL_MINUTES,
+						none: "Never",
+						presets: [{ value: null }, ...STALL_PRESETS.map((value) => ({ value }))],
+						description: "Until it's due or you start it. Never: only the first reminder.",
+					},
+				] satisfies Field[])
+			: []),
+	];
+	return { type: "form", id: "dueSoon", title: "Due dates", description: "Tasks you haven't started as their due date nears.", fields };
+}
+
+/** Labels and relation types, each table with its own New button above it; then Stalling and Due dates. */
 export function settingsScreen(data: Data, view: View, now: number): Node {
 	const uses = (label: Label) => data.tasks.filter((t) => t.labels[label.id] !== undefined).length;
 	return {
@@ -975,6 +1039,7 @@ export function settingsScreen(data: Data, view: View, now: number): Node {
 				],
 			},
 			stallForm(data),
+			dueSoonForm(data),
 		],
 		dialog: view.dialog && ["label", "relationType"].includes(view.dialog.kind) ? dialogNode(data, view.dialog, now) : undefined,
 	};
@@ -1013,10 +1078,27 @@ export const fieldValue = (value: unknown) => (value === NONE ? "" : value);
 const save: Action = { id: "save", label: "Save", primary: true };
 const error = (text?: string): Node[] => (text ? [{ type: "text", text, tone: "danger" }] : []);
 
-/** The Snooze dialog for a task: its current wake time while snoozed, else tomorrow at 9:00. */
-export function snoozeDialog(task: Task, now: number): Extract<Dialog, { kind: "snooze" }> {
+/**
+ * The Schedule dialog for a task: its current start while scheduled, else tomorrow at 9:00, and
+ * coming back to its home (`then`, To do once it's accepted) unless told otherwise.
+ */
+export function snoozeDialog(task: Task, now: number, then: "todo" | "inbox" = homeOf(task)): SnoozeDialog {
 	const until = task.state === "snoozed" && task.snoozedUntil && task.snoozedUntil > now ? toLocalInput(task.snoozedUntil) : defaultSnooze(now);
-	return { kind: "snooze", id: task.id, until };
+	return { kind: "snooze", id: task.id, until, then };
+}
+
+/** Start dates ahead of a due date, while they're still ahead: the day before, 3 days and a week before, at 9:00. */
+function beforeDue(due: string | undefined, now: number) {
+	if (!due) return [];
+	const [y, m, d] = due.slice(0, 10).split("-").map(Number);
+	return [
+		{ label: "Day before due", days: 1 },
+		{ label: "3 days before due", days: 3 },
+		{ label: "1 week before due", days: 7 },
+	]
+		.map((p) => ({ label: p.label, at: new Date(y!, m! - 1, d! - p.days, 9, 0).getTime() }))
+		.filter((p) => p.at > now)
+		.map((p) => ({ label: p.label, value: toLocalInput(p.at) }));
 }
 
 /** The default custom snooze: tomorrow at 9:00, local time. */
@@ -1095,11 +1177,12 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 		}
 		case "snooze": {
 			const choices = snoozeChoices(now);
+			const due = data.tasks.find((t) => t.id === dialog.id)?.due;
 			return {
 				id: "snooze",
-				title: `Snooze ${taskName(data, dialog.id)}`,
-				description: "It comes back to the top of the Inbox, marked unread.",
-				actions: [{ ...save, label: "Snooze", disabled: !dialog.until }],
+				title: `Schedule ${taskName(data, dialog.id)}`,
+				description: `Out of sight until then. It comes back to the top of ${dialog.then === "todo" ? "To do" : "the Inbox"}, marked unread; its due date arriving brings it back sooner.`,
+				actions: [{ ...save, label: "Schedule", disabled: !dialog.until }],
 				children: [
 					...error(dialog.error),
 					{
@@ -1109,11 +1192,21 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 							{
 								type: "datetime",
 								id: "until",
-								label: "Until",
+								label: "Start on",
 								value: dialog.until,
 								placeholder: "Pick when it comes back",
-								presets: choices.map((c) => ({ label: c.label, value: toLocalInput(c.until) })),
+								presets: [...choices.map((c) => ({ label: c.label, value: toLocalInput(c.until) })), ...beforeDue(due, now)],
 								description: "A date alone means 9:00 that day.",
+							},
+							{
+								type: "select",
+								id: "then",
+								label: "Then",
+								value: dialog.then,
+								options: [
+									{ value: "todo", label: "To do: I've taken it on" },
+									{ value: "inbox", label: "Inbox: I'll review it then" },
+								],
 							},
 						],
 					},
@@ -1129,7 +1222,7 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 				title: dialog.checkIn ? `Check in · ${taskName(data, dialog.id)}` : `Watch ${taskName(data, dialog.id)}`,
 				description: dialog.checkIn
 					? "Still waiting? It goes back to Watching until the next check-in, proposed on its schedule. The check is logged as an update."
-					: "Out of your hands for now. At each check-in it comes back to the top of the Inbox, unread, saying why; W sends it back here, P keeps it in the Inbox.",
+					: "Out of your hands for now. At each check-in it comes back to the top of To do, unread, saying why; W sends it back here, P starts working on it.",
 				actions: [{ ...save, label: dialog.checkIn ? "Keep watching" : "Watch" }],
 				children: [
 					...error(dialog.error),
@@ -1272,20 +1365,22 @@ const latestUpdate = (t: Task) => {
 };
 
 /**
- * The menu-bar quick view: a line to jot a new task into the Inbox (N), then the Inbox, what
- * you're working on and what stalled, in the table's order. A stalled task's update (U) is its
+ * The menu-bar quick view: a line to jot a new task into the Inbox (N), then the Inbox, To do,
+ * what you're working on and what stalled, in the table's order. T accepts an Inbox task into To
+ * do. A stalled task's update (U) is its
  * next step, which brings it back to Working on. Every task carries one icon, its state's (the table's
- * section or group icon). Each task can be started, stopped, settled, snoozed or given an update
+ * section or group icon). Each task can be started, stopped, settled, scheduled or given an update
  * (U) without opening the window; ↵ opens it there. Unread tasks are bold; overdue ones get a red dot
  * and a red title.
  */
 export function quickView(data: Data, now: number): Node {
 	const waiting = inSection(data, "inbox");
+	const todo = inSection(data, "todo");
 	const working = inSection(data, "working");
 	const stalled = inSection(data, "stalled");
 	const later = {
 		update: { id: "add-update", label: "Add update", icon: "message-square-plus", key: "u", input: { placeholder: "What changed? ↵ adds it" } },
-		snooze: { id: "snooze", label: "Snooze…", icon: "alarm-clock", key: "z" },
+		snooze: { id: "snooze", label: "Schedule…", icon: "calendar-clock", key: "z" },
 		watch: { id: "watch", label: "Watch…", icon: "eye", key: "w" },
 		settle: { id: "settle", label: "Settle", icon: "check", key: "s" },
 	};
@@ -1302,7 +1397,7 @@ export function quickView(data: Data, now: number): Node {
 				unread: t.unread || undefined,
 				actions: [
 					{ ...later.update, label: "Write the next step", input: { placeholder: "Next step… ↵ moves it back to Working on" } },
-					{ id: "unstall", label: "Back to Inbox", icon: "inbox", key: "p" },
+					{ id: "unstall", label: "Back to To do", icon: "list-todo", key: "p" },
 					later.snooze,
 					later.settle,
 				],
@@ -1315,14 +1410,21 @@ export function quickView(data: Data, now: number): Node {
 			id: String(t.id),
 			title: t.name,
 			subtitle,
-			icon: since ? STATE_ICONS.working : STATE_ICONS.inbox,
+			icon: since ? STATE_ICONS.working : STATE_ICONS[t.state === "todo" ? "todo" : "inbox"],
 			dot: overdueDot(t, now),
 			titleStyle: isOverdue(t, now) ? { color: "danger" as const } : undefined,
 			...(t.due ? { metaAt: dueAt(t.due) } : {}),
 			unread: t.unread || undefined,
 			actions: since
-				? [{ id: "done", label: "Done for now", icon: "inbox", key: "p" }, later.update, later.snooze, later.settle]
-				: [{ id: "work", label: "Start working on it", icon: "play", key: "p" }, ...(t.watch ? [later.watch] : []), later.update, later.snooze, later.settle],
+				? [{ id: "done", label: "Done for now", icon: "list-todo", key: "p" }, later.update, later.snooze, later.settle]
+				: [
+						{ id: "work", label: "Start working on it", icon: "play", key: "p" },
+						...(t.state === "inbox" ? [{ id: "accept", label: "Accept", icon: "list-todo", key: "t" }] : []),
+						...(t.watch ? [later.watch] : []),
+						later.update,
+						later.snooze,
+						later.settle,
+					],
 		};
 	};
 	return {
@@ -1333,7 +1435,7 @@ export function quickView(data: Data, now: number): Node {
 			{
 				type: "list",
 				id: "focus",
-				items: [...waiting, ...working, ...stalled].slice(0, 15).map(item),
+				items: [...waiting, ...todo, ...working, ...stalled].slice(0, 15).map(item),
 				empty: { title: "Inbox zero", description: "Nothing waiting for you.", icon: STATE_ICONS.inbox },
 			},
 		],

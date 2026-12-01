@@ -28,16 +28,18 @@ The Tasks table (id `tasks`) declares `appearance: "document"`, `selectEvents`, 
 and, while anything groups, `sections` and `reorder`; New task has key N. Its columns are the
 name (the task id as its `prefix` pill), Due and When. An overdue task's red dot is `Row.dot`. The sections come from the filter
 row (see [Filters and grouping](#filters-and-grouping)): with the default Status grouping they
-are inbox, progressing (no rows of its own; sub-sections working, stalled, snoozed, watching), settled and,
-when Archived is shown, archived, with the same ids as before. Each row's `group` is its innermost
-section's id. Snoozed, Watching, Settled, Archived and label groups sort themselves (`order:
+are inbox, progressing (no rows of its own; sub-sections todo, working, stalled, snoozed, watching), settled and,
+when Archived is shown, archived, with the same ids as before. `snoozed` is shown as Scheduled; its
+ids (state, section, filter value, the `snooze` and `wake` actions, the `state-snoozed` icon) keep
+the old name so saved views and agents' ids stay valid. Each row's `group` is its innermost
+section's id. Scheduled, Watching, Settled, Archived and label groups sort themselves (`order:
 "fixed"`). Undo toasts carry `key: "cmd+z"` (`ui.toast-key`). Saving a new task calls `navigate("tasks", {select})` so the
 list lands on it (optional `navigate` capability; Toolbelt honors navigation only while handling
 the event, on the screen that sent it, and gives an agent's to the agent). Settings wraps each table in a card
 whose action creates its kind of row. A `reorder` event becomes `dropInto` (below); a `select` event from the person (`origin:
 "person"`) marks the task read after `READ_AFTER_MS` (1.6 s, about 2 s with Toolbelt's 400 ms
 settle) unless another selection comes first. Required capabilities are `ui.core`, `ui.action-key`, `lifecycle`, `ui.split-action` (the
-Snooze menu), `ui.rich-fields`, `ui.row-select`, `ui.row-reorder`, `ui.modifier-keys` and
+Schedule menu), `ui.rich-fields`, `ui.row-select`, `ui.row-reorder`, `ui.modifier-keys` and
 `ui.timeline` (update timelines), `ui.row-pane` (the editable details drawer), `ui.composer`
 (update boxes, the quick view's New task line and its Add update prompt), `assets` (state
 icons), `ui.sub-sections` (Progressing), `ui.toast-key` (⌘Z for Undo), `ui.options-field` (label
@@ -104,10 +106,12 @@ its selections limited to values that exist. `tasksScreen` uses that row in plac
 `data.filters`. The toolbar can't group past the limit (`groupDisabled`), and `onView` refuses a
 view asking for more; the cap in `normalizeFilters` remains for the stored row. `ui.ts` sends each filter with faceted counts (the
 search and the other filters applied), `groupDisabled` once it couldn't fit, and Status's
-`default` (Ongoing: every state but archived). Filter values are Status values (the six states
+`default` (Ongoing: every state but archived). Filter values are Status values (the seven states
 and `archived`), Due buckets (`overdue` open tasks past due, `today`, `next6`, `later`, `past`
 finished tasks, `none`; `dueBucket`) and label values, with `__none` for no value and `yes` for a
-yes/no label. View changes save nothing and don't withdraw a standing Undo; Undo restores data,
+yes/no label. A view's Workflow selection that is exactly the Ongoing of 0.18 and earlier (the six
+states without `todo`) reads as today's Ongoing in `filterRow`, since Toolbelt saved it before To
+do existed; any other selection is taken as chosen. View changes save nothing and don't withdraw a standing Undo; Undo restores data,
 not views.
 
 `groupTasks` nests the shown tasks (`tableOrder`: each state's order, then archived newest
@@ -118,7 +122,7 @@ selected state at the top of a Status grouping (Stalled only while stalling is o
 icon, collapsed/muted state and drop behavior. `dropTarget` reads a drop's section id back into
 values; `dropInto` in `plugin.ts` sets labels and the due date (only Today or No date can be
 set; other Due groups refuse), then archives (onto Archived), unarchives (out of it) and makes the
-state move through `moveTo`, or reorders within the task's own Inbox or Working on. One Undo
+state move through `moveTo`, or reorders within the task's own Inbox, To do or Working on. One Undo
 covers the drop. The timer redraws once the day changes, so Due groups move on at midnight.
 
 A row's pills (`rowTags`) leave out what its group's header says (`groupSays`, the group's id
@@ -131,8 +135,8 @@ heading with the id as its `note`, status, due, labels, related, description), a
 archived or worked, the created/changed line and an Updates section with the `update` composer
 and an editable `updates` timeline. The row's actions show as buttons below (`paneButtons`), in
 their groups: flow, edit, order, other, then danger (Delete). Pane events carry
-`rowId`; `editInPlace` in `src/plugin.ts` applies form fields (status runs the lifecycle; Snooze
-opens the snooze dialog; `related` goes to `editRelations`), `add-update` with `text` adds an update, and `edit-update-text` edits
+`rowId`; `editInPlace` in `src/plugin.ts` applies form fields (status runs the lifecycle; Schedule
+opens the Schedule dialog; `related` goes to `editRelations`), `add-update` with `text` adds an update, and `edit-update-text` edits
 one. The row's Add update and the table's `enter` are `write-update` (a `view`), whose `focus` is
 the composer; the composer's own action is `add-update` (a `write`, with `text`), so an agent adding
 an update directly is asked once. `edit` focuses the name.
@@ -154,8 +158,9 @@ state, id, labels, due date and dots; their `open` (`open-task`) and `open-relat
 the task's row (or a context row standing for it) with `navigate`, or say it's hidden by the
 search or filters. The row is looked up in the view of the instance that sent the event
 (`onEvent`'s `event.view`), so an agent's view decides for the agent. New task's dialog state carries `start` (`NewTaskStart`: the Workflow
-state and Related values); saving adds the task, relates it, then moves it (Snoozed and Watching
-open their dialog on the new task).
+state and Related values); saving adds the task, relates it, then moves it (Scheduled and Watching
+open their dialog on the new task; the Schedule dialog then starts on To do, since scheduling a
+task as you create it is planning it).
 
 The Updates dialog (id `updates`, view state `{kind: "updates", id, draft, editing?}`) shows a
 composer form (`update-new`) or the update being edited (`update-edit`) above a `timeline` of
@@ -169,6 +174,12 @@ added, and that update brings the task back to Working on. `moveTo` opens it for
 task moving to Working on (a drag, the drawer's Status), as do `write-update` and
 `resume` when the host sends them.
 
+The Schedule dialog (id `snooze`, view state `SnoozeDialog`: `until` as a local datetime and
+`then`, `todo` or `inbox`) opens from `snooze` and the drawer's Workflow. `then` starts at the
+task's home (`homeOf`); saving passes `accept: then === "todo"` to the transition. Its `until`
+presets are the Schedule menu's times and, with a due date, the day, 3 days and a week before it
+at 9:00 while ahead (`beforeDue`). The menu's times (`snooze:<id>`) keep the task's home.
+
 The Watch dialog (id `watch`, view state `WatchDialog`: `on`, a `repeat` id from `REPEATS`,
 `next` as a local datetime and `nextSet`) opens from `watch` and the drawer's
 Status. Until the person picks `next`, changing `repeat` moves it to the default for that
@@ -180,17 +191,28 @@ cadence. Saving it offers Undo.
 `transition(data, id, to, options, now)` is the only code that changes `state`. It refuses a
 move the table doesn't allow, or any move of an archived task, with `refusal`'s message (which
 names the key that helps), then applies the move's effects: work sessions, unread with a reason
-for every move into the Inbox, the watch bookkeeping (`watchInto`), the snooze time, settling and
-its relations, and order. The clock (`tick`) and drags (`drop`) call it too.
+for every move into the Inbox or To do (but Inbox → To do, which reads it), the `accepted` flag,
+the watch bookkeeping (`watchInto`), the schedule time, settling and its relations, and order.
+The clock (`tick`) and drags (`drop`) call it too.
+
+A task's `accepted` flag says it was reviewed and taken on: moves into To do, Working on, Stalled
+and Watching set it, a move into the Inbox clears it, and Scheduled and Settled keep it (a move
+into Scheduled can set or clear it with `accept`). `homeOf` is where a task comes back to: To do
+when accepted, else the Inbox. `ARRANGED` (`inbox`, `todo`, `working`) are the sections in the
+person's order (`data.order`, `move`, `drop`, `place`).
 
 Each move has one action id, and `actionsFor` derives a row's moves from the table
-(`actionFor`): P is `work` from the Inbox and, back to the Inbox, `done` (Working on), `unstall`
-(Stalled), `wake` (Snoozed), `unwatch` (Watching) and `reopen` (Settled); ⇧P `stall` (only while
-stalling is on), Z `snooze`, W `watch` and S `settle`. Settling is one-way: a settled task
-offers nothing on S, and `reopen` (P) is the way back. Stalled → Working on is `resume` (Write the
+(`actionFor`), P's move first: P is `work` from the Inbox and To do, `done` (Working on → To do),
+`unstall` (Stalled → To do), `wake` (Scheduled → home), `unwatch` (Watching → To do) and `reopen`
+(Settled → home); T is `accept` (into To do where P goes elsewhere: from the Inbox, and from
+Scheduled or Settled whose home is the Inbox); `inbox` (Back to Inbox, no key) is the move into
+the Inbox where P goes elsewhere; ⇧P `stall` (only while stalling is on), Z `snooze`, W `watch` and
+S `settle`. `MOVES` in `src/declarations.ts` maps each id to its state, `home` for `wake` and
+`reopen`, which `targetOf` resolves per task. Settling is one-way: a settled task offers nothing on
+S, and `reopen` (P) is the way back. Stalled → Working on is `resume` (Write the
 next step, `focus: "update"`): it lands in the drawer's update box, and the update brings the
 task back. In the plugin, every entry point (row actions, drags, the drawer's Status, the quick
-view) goes through `moveTo`: Snoozed and Watching open their dialog (from the quick view, in the
+view) goes through `moveTo`: Scheduled and Watching open their dialog (from the quick view, in the
 main window), whose save is the `transition`, and a stalled task going to Working on opens its
 Next step box; other states are a `transition` at once. The drawer's
 Status offers only the states the table allows from where the task is. Other row keys: A
@@ -204,11 +226,11 @@ Saving moves it to Watching, which counts the check and logs it as an update. Fr
 shows in the main window. A drop into Watching of such a task opens the same dialog.
 
 The quick view is a `stack`: a one-line `quick-task` composer (N) that adds to the Inbox, then the
-`focus` list (Inbox, then Working on, then Stalled, in table order; each item's `icon` is its state's from `STATE_ICONS`, the one icon per state and group that headers, drop targets and the When column also use; and
-its only `dot` and its red `titleStyle` mark overdue), whose items offer `add-update` with `input` (U), `snooze:tomorrow` (Z),
+`focus` list (Inbox, then To do, Working on and Stalled, in table order; each item's `icon` is its state's from `STATE_ICONS`, the one icon per state and group that headers, drop targets and the When column also use; and
+its only `dot` and its red `titleStyle` mark overdue), whose items offer `add-update` with `input` (U), `accept` (T, Inbox items), `snooze` (Z),
 `watch` (W, on tasks back from a check-in; opens the main window), Z also on tasks being worked
 on, and the lifecycle actions. A stalled task offers `add-update` (U, its next step), `unstall`
-(P), Z and S.
+(P, to To do), Z and S.
 
 ### Stalling
 
@@ -236,6 +258,18 @@ Sundays when `weekends` is off. `stallsAt` is `after` minutes of counted time pa
 The plugin runs `resumeTouched` after each event too, to toast it. `nextWake` includes stall
 and reminder times.
 
+### Due-date reminders
+
+`data.dueSoon` (`DueSoonSettings`: `on`, `before`, `remindEvery`) holds minutes. Settings' Due dates
+section is the `dueSoon` form after Stalling, each field saved alone through `setDueSoon` (`before`
+1 hour to 30 days, `remindEvery` 1 minute to 30 days or `null`); `parseData` repairs it
+(`DEFAULT_DUE_SOON`: on, 3 days, a day). `dueRemindsAt` is when a task in the Inbox or To do with
+a due date is next reminded: `before` ahead of `dueAt`, then `remindEvery` past `dueRemindedAt`,
+never at or after the due moment, whose arrival `tick` announces instead (`Due now`). `tick` marks
+it unread (`dueReason`: `Due in 3 days · not started`, worded by `dueIn`) and sets
+`dueRemindedAt`; `updateTask` deletes it when the due date changes. `dueWarning` (inside the window,
+not yet due) turns the Due cell amber. `nextWake` includes reminder times.
+
 The drawer's stall section (`stallCard`) is a `card` titled *Stalled* or *Stalls soon* with
 `details` rows (the untouched time in the warning tone) and one muted line on what to do; the
 other moves are the drawer's buttons. A stalled task's unread line isn't repeated above it.
@@ -245,28 +279,28 @@ The Workflow filter's Progressing options carry `section: "Progressing"`
 ## Agents
 
 The manifest's `agent.access` is `act`. `src/declarations.ts` declares every action id the trees
-and toasts use (`ACTIONS`, including each Snooze menu time) and every form (`FORMS`), with its
+and toasts use (`ACTIONS`, including each Schedule menu time) and every form (`FORMS`), with its
 effect: opening a dialog or the Next step box, following a relation and `update-back` are `view`;
 moves, edits, Save, Undo and the rest are `write`; deletes are `destructive`. `add-update` is
 `write` because with `text` it adds an update. A handler never does more or less than its
 effect: `add-update` without text, `work` on a stalled task (only the next step would open) and
 `resume` on a task that isn't stalled (it would move it) aren't handled, so a tree drawn before
 the task changed can't make one id do the other's job. The drawer's Workflow is a field of the
-`write` form `task`, and choosing Snoozed or Watching there (or Working on for a stalled task)
+`write` form `task`, and choosing Scheduled or Watching there (or Working on for a stalled task)
 only opens a dialog, which would cost an agent two approvals; so the field is the person's
 (`fields.state: { agent: false, describe: WORKFLOW_ACTIONS }`): Toolbelt shows it to agents as
 "person only" and refuses filling it, and agents use the move actions, whose `snooze`, `watch`
 and `resume` open the same dialogs without asking. Dialog forms (`task-draft`, `relate`, `snooze`,
 `watch`, `update-new`, `update-edit`, `label`, `label-values`, `label-color`, `relationType`) are
-`view`: drafts until Save. The drawer's `task` and Settings' `stall` are `write`. The New task
+`view`: drafts until Save. The drawer's `task` and Settings' `stall` and `dueSoon` are `write`. The New task
 and Edit dialogs' form is `task-draft`, apart from the drawer's `task`. No action is `agent:
 false`. Toolbelt rejects a render that uses an undeclared id; the tests fail on any.
 
-**Approval previews.** The moves (`work`, `done`, `wake`, `unwatch`, `reopen`, `unstall`,
-`stall`, `settle`), the Snooze menu's times, `add-update`, `delete` and every dialog's `save` are
+**Approval previews.** The moves (`work`, `accept`, `inbox`, `done`, `wake`, `unwatch`, `reopen`,
+`unstall`, `stall`, `settle`), the Schedule menu's times, `add-update`, `delete` and every dialog's `save` are
 declared `preview: true`. Before Toolbelt asks the person to allow an agent's run of one, it asks
 `onPreview`, and `describe` in `src/preview.ts` answers in light Markdown: the task, from → to
-with the concrete local time for a snooze, the update's text quoted as a code block, what a delete
+with the concrete local time for a schedule and where it comes back to, the update's text quoted as a code block, what a delete
 takes (updates, relations; subtasks stay without a parent), the tasks that lose each value in a
 label edit, and each dialog's draft as it will be saved. Marks point at what changes: the drawer's
 Workflow field (`row`, form `task`, field `state`, `from`/`to` as the field's option labels read
@@ -275,11 +309,11 @@ before and after), a dialog's fields (`task-draft`, `label`, `label-values`), or
 changes anything: it catches the clock up on a copy, runs the model's own functions (`transition`,
 `addUpdate`, `updateLabel`, …) on another copy and compares, so a payload the event would refuse
 is declined with the same message (`{ unavailable }`), as is a task that's gone or a Save with no
-dialog open. The Snooze and Watch dialogs' drafts are read by the same helpers the events use
+dialog open. The Schedule and Watch dialogs' drafts are read by the same helpers the events use
 (`snoozeUntil`, `watchInput`).
 
 An agent acts the way the person does, through the same events in its own instance: it opens
-New task, Relate, Snooze, Watch or a label's editor, fills the draft, and presses Save, which
+New task, Relate, Schedule, Watch or a label's editor, fills the draft, and presses Save, which
 Toolbelt asks the person to approve. `onEvent` returns `{ data }` with what it created: `{ task }`
 for Save in New task and for `quick-task`, `{ task, update }` for an added update, `{ label }` for
 a new label. An event naming nothing OnTrack handles (an unknown action, a field or Save for a
@@ -298,8 +332,8 @@ the event, so a record says what the event really did, side effects included (a 
 resuming, relations a delete took off other tasks, the values a label edit renamed or removed on
 each task). A thrown change reports nothing: its data is rolled back. Rows are named as the screens
 name them: a task by its id, a label `l<id>`, a relation type `r<id>`. Fields are what the screens
-call them and values are display text: Workflow (the drawer's Workflow label, "Snoozed until Dec 2
-at 9:00 AM"), Archived, Name, Due (a date, never "Today": records are read later), Description,
+call them and values are display text: Workflow (the drawer's Workflow label, "Scheduled until
+Dec 2 at 9:00 AM"), Archived, Name, Due (a date, never "Today": records are read later), Description,
 each label by its name ("Priority: High → Urgent", one record per task, so a label edit or delete
 reports a record for every task it touched), each relation by how this task reads it ("Parent",
 "Child"; a relation is recorded on both tasks), Update (added, edited, deleted text), and on
@@ -310,8 +344,8 @@ Unread or Position ("2 of 5 in Working on") is recorded. Clock-driven fields (to
 and other tasks merely marked unread aren't recorded.
 
 **Form fields are Toolbelt's.** Field events of the `write` forms (the drawer's `task`, Settings'
-`stall`) report no records: Toolbelt records them itself, with their labels and option text, and
-reverts them by setting the field back. Choosing Snoozed or Watching in the drawer's Workflow (or
+`stall`, `dueSoon`) report no records: Toolbelt records them itself, with their labels and option
+text, and reverts them by setting the field back. Choosing Scheduled or Watching in the drawer's Workflow (or
 Working on for a stalled task) only opens a dialog, so that field event isn't handled (`false`):
 nothing changed, and Toolbelt keeps no record of it; the dialog's Save records the move. When
 Toolbelt reverts a Workflow field edit back to one of those (in its `toolbelt:revert:` instance),
@@ -319,11 +353,11 @@ OnTrack refuses with what to do instead, since the old time or check-ins aren't 
 Toolbelt records an unlabeled field by its id, so the drawer's description field reads `desc` in
 its own records.
 
-**Revert.** The moves (`work`, `done`, `wake`, `unwatch`, `reopen`, `unstall`, `stall`,
-`settle`), the Snooze menu's times, `archive`, `unarchive`, `edit-update-text` and every dialog's
+**Revert.** The moves (`work`, `accept`, `inbox`, `done`, `wake`, `unwatch`, `reopen`, `unstall`,
+`stall`, `settle`), the Schedule menu's times, `archive`, `unarchive`, `edit-update-text` and every dialog's
 `save` are declared `revert: true`; other actions' records are sent without their `revert`
 payload. A revert payload holds the value before and after (`Revert` in `src/records.ts`) for
-Workflow (the task's state with its snooze, watch, settled and stalled times), Archived, Name,
+Workflow (the task's state with its `accepted` flag and its schedule, watch, settled and stalled times), Archived, Name,
 Due, Description, a task's label value, an update's text and a label's setting. `onRevert` runs
 `revertChange`: it refuses (`InvalidInput`, the person reads the message) when the row is gone
 ("#12 no longer exists.") or no longer shows the record's change ("#12's Workflow changed again
@@ -331,8 +365,8 @@ since."), and otherwise puts the value back through the model's checks, which re
 value the label no longer has, so reverting a label edit as a whole (Toolbelt reverts a change's
 records newest first) puts the label's settings back before the tasks' values. A Workflow comes
 back exactly as it was (`restoreWorkflow` in `src/lifecycle.ts`), not through `TRANSITIONS`:
-a work session ends or starts, Inbox and Working on take it at the top, and it refuses an archived
-task, a snooze or check-in that has passed since, and Stalled while stalling is off. Tasks a settle
+a work session ends or starts, the Inbox, To do and Working on take it at the top, and it refuses an
+archived task, a start date or check-in that has passed since, and Stalled while stalling is off. Tasks a settle
 unblocked stay unread. A revert reports its own records with their payloads, so it can be reverted
 in turn, and withdraws a standing Undo like any change.
 
@@ -360,14 +394,15 @@ is written whole by write-then-rename, so every snapshot keeps all of it. It kee
 | `src/preview.ts` | Approval previews: what an agent's event would do, computed on copies of the data. Pure. |
 | `src/records.ts` | Per-record history: the records a change makes (`changes`) and putting one back (`revertChange`). Pure. |
 | `src/index.ts` | Production entry: binds the plugin to `dataDir()`. |
-| `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8. |
+| `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9. |
 | `scripts/` | Build, package and clean-archive verification. |
 
 ## Data
 
-Schema 8 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `tasks`, `labels`,
-`relationTypes`, `order` (`inbox`, `working`: task ids in the person's order), `filters` (the
-stored filter row where views start, above), `subtasks` (where the Subtasks choice starts) and `stall` (stalling settings, above). IDs
+Schema 9 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `tasks`, `labels`,
+`relationTypes`, `order` (`inbox`, `todo`, `working`: task ids in the person's order), `filters` (the
+stored filter row where views start, above), `subtasks` (where the Subtasks choice starts), `stall` (stalling settings, above)
+and `dueSoon` (due-date reminder settings, above). IDs
 are never reused. A task's `updates` are `{id, added, updated, text}` (epoch ms, Markdown) in
 the order written; they are shown newest first by `added`. Adding, editing or deleting one
 changes the task's `updated`.
@@ -387,36 +422,40 @@ wall-clock string, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, deliberately without a ti
 `{task, type}` is stored on one task and read from both sides through the relation type's `name`
 and `inverse`.
 
-Each task has `state` (`inbox`, `working`, `stalled`, `snoozed`, `watching`, `settled`),
-`archived` with `archivedAt`, `unread` with `unreadReason`, `snoozedUntil`, `watch`, `settledAt`,
+Each task has `state` (`inbox`, `todo`, `working`, `stalled`, `snoozed`, `watching`, `settled`),
+`accepted` (`true` or absent, above), `archived` with `archivedAt`, `unread` with `unreadReason`,
+`snoozedUntil` (its start date while Scheduled), `watch`, `settledAt`,
 `touched`, `stalledAt` and `remindedAt` (while stalled), `stalls` (how many times it stalled,
 kept), `dueAnnounced` (the due value already
-announced, so it's announced once) and `sessions` (`{start, end?, by}`; `by` is `"me"` today and
+announced, so it's announced once), `dueRemindedAt` (the last reminder that it's near) and `sessions` (`{start, end?, by}`; `by` is `"me"` today and
 leaves room for an agent). A task's section is its `state` (`sectionOf`); there is
-no pinning (a yes/no label does that job). Snoozing, watching and stalling keep a task's
-Inbox/Working position; stalling ends the work session, and archiving a stalled task puts it in
-the Inbox.
+no pinning (a yes/no label does that job). Scheduling, watching and stalling keep a task's
+Inbox, To do or Working on position; stalling ends the work session, and archiving a task in
+Working on or Stalled puts it in To do.
 
 `watch` is `{on?, since, every?, anchor?, next?, checked?, checks}`: who it waits on, when watching
 started, an optional cadence `{n, unit: "day" | "week" | "month"}`, the first check-in of the
 current schedule, the next check-in, the last check and how many there were. Repeats are
 `anchor` plus whole cadences on the local calendar (`addCadence`, month ends clamp), so the day
-and time never drift. No `next` means no reminders. A check-in moves the task to the Inbox but
+and time never drift. No `next` means no reminders. A check-in moves the task to To do but
 keeps `watch`, so watching it again is that check (counted, logged as an update); moving to Working on or Settled, or P from Watching,
 deletes it. When a move into Watching gets a date on the old schedule (same cadence), it keeps `anchor`; any
 other date becomes the new `anchor`.
 
-The clock: `tick(now)` brings touched stalled tasks back to Working on, wakes snoozes that ended (unread, "Snooze ended"), brings watched tasks
-whose check-in came due to the top of the Inbox (unread, with `checkInReason`: who, how long, the
-last check, the cadence), wakes snoozed and watched tasks whose due date arrived and marks open tasks unread when their due date arrives ("Due now"), then stalls tasks left
-untouched and reminds of stalled ones (see [Stalling](#stalling)).
+The clock: `tick(now)` brings touched stalled tasks back to Working on, brings scheduled tasks
+whose start date came to the top of their home (unread, "Start date arrived · due in 7 days"),
+brings watched tasks whose check-in came due to the top of To do (unread, with `checkInReason`:
+who, how long, the last check, the cadence), wakes scheduled and watched tasks whose due date
+arrived the same way and marks other open tasks unread when their due date arrives ("Due now"),
+reminds of due dates that near (see [Due-date reminders](#due-date-reminders)), then stalls tasks
+left untouched and reminds of stalled ones (see [Stalling](#stalling)).
 Settling marks tasks it blocked unread once nothing else blocks them, and a parent unread once
 all its children are settled. Nothing settles automatically. In active mode a timer runs `tick` at
 the next wake time or at least every minute; every event runs it too. Probe mode starts no timer.
 
 Each event works on a clone of the data; a rejected change (`InvalidInput`) restores it and shows
-the message in the open dialog or a toast. Every state move (`moveTo`, or saving the Snooze and
-Watch dialogs, or a Snooze menu time), archive, and every removal (task, update, relation, label,
+the message in the open dialog or a toast. Every state move (`moveTo`, or saving the Schedule and
+Watch dialogs, or a Schedule menu time), archive, and every removal (task, update, relation, label,
 relation type) keep the previous data for `UNDO_MS` (eight seconds, Toolbelt's toast with a
 button) behind the toast's Undo button. The toast's payload carries a token; `undo` accepts only
 the latest token. Any later data change, including a clock tick, withdraws the Undo so restoring
@@ -431,7 +470,10 @@ label join its list, A–Z, after the listed ones; labels keep showing one color
 filter row starts as the list looked: Status grouping and showing Ongoing, then Due and each
 label; archived tasks get `archivedAt` from `updated`) and schema 6 (`subtasks` starts `off`)
 and schema 7 (`stall` starts with its defaults, in minutes; a task in Working on gets `touched` from its
-latest work session or update, `lastWork`; a Status filter showing Working on shows Stalled too).
+latest work session or update, `lastWork`; a Status filter showing Working on shows Stalled too)
+and schema 8 (`order.todo` starts empty; every task outside the Inbox gets `accepted`; a stored
+Workflow selection showing the Inbox or Working on shows To do too; `dueSoon` starts with its
+defaults).
 
 ## Tests
 

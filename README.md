@@ -14,27 +14,30 @@ keeps room for a real agent later.
 
 - **Tasks** is grouped by Workflow to start with, in sections. There is no Pinned section: to keep
   some tasks in view, give them a yes/no label (say, *Pinned*) and filter by it. **Inbox** holds
-  open tasks in your order; new tasks and tasks that come back land at the top. **Progressing**
-  holds everything still in motion, in four sub-sections, one per state: **Working on**, what
-  you're doing now, in your order; **Stalled**, tasks you chose but stopped touching, longest
-  stalled first (see [Stalling](#stalling)); **Snoozed**, hidden until its wake time, soonest
-  first; and **Watching**, tasks out of your hands for now, next check-in first (see
-  [Watching](#watching)).
+  what you haven't reviewed yet, in your order: new tasks land at the top (yours, an agent's,
+  the quick view's). **Progressing** holds everything you took on, in five sub-sections, one per
+  state: **To do**, tasks you accepted but haven't started, in your order (where tasks you took
+  on come back to; see [To do and the Inbox](#to-do-and-the-inbox)); **Working on**, what you're
+  doing now, in your order; **Stalled**, tasks you chose but stopped touching, longest stalled
+  first (see [Stalling](#stalling)); **Scheduled**, out of sight until a start date, soonest
+  first (see [Scheduling](#scheduling)); and **Watching**, tasks out of your hands for now, next
+  check-in first (see [Watching](#watching)).
   No task sits directly under Progressing; each sub-section shows even when it's empty and
   collapses on its own. **Settled** (done) is a collapsed shelf, newest first. **Archived** tasks
   are out of the way: include *Archived* in the Workflow filter and they show in a last, dimmed,
   collapsed group, newest archived first. You can group and filter by Due and by any label too:
   see [Filters and grouping](#filters-and-grouping). Each task's ID is a small pill before its
   name. **New task** is N: besides the name, due date, labels and description, pick where it
-  starts in the Workflow (Snoozed and Watching ask when on save) and its related tasks, added
+  starts in the Workflow (Scheduled and Watching ask when on save) and its related tasks, added
   like labels. Once it's saved, the list lands on it.
 - **Dots** sit to the left of a task's name, so names line up: blue for unread, red for overdue
   (the red one to the left of the blue one).
-- **Keys** follow the [state machine](#states-and-keys): P starts work or brings a task back to
-  the Inbox; ⇧P marks a task you're working on stalled; Z, W and S snooze, watch and settle. **A** archives and unarchives. **E** edits,
-  **↵** or **⇧U** adds an update, **R** goes to the drawer's Related field, **U** marks read/unread, **⌥↑/⌥↓** move (Inbox
-  and Working on), **⌥→/⌥←** make a subtask or move it out (with [subtasks](#subtasks) on), and
-  **Delete** is in the ⋯ menu.
+- **Keys** follow the [state machine](#states-and-keys): P starts work, or goes one step back
+  (to To do, or to where the task came from); T accepts an Inbox task into To do; ⇧P marks a task
+  you're working on stalled; Z, W and S schedule, watch and settle. **A** archives and unarchives. **E** edits,
+  **↵** or **⇧U** adds an update, **R** goes to the drawer's Related field, **U** marks read/unread, **⌥↑/⌥↓** move (Inbox,
+  To do and Working on), **⌥→/⌥←** make a subtask or move it out (with [subtasks](#subtasks) on), and
+  **Back to Inbox** and **Delete** are in the ⋯ menu.
 - **Undo** follows every move between states (by key, drag, the drawer's Workflow or the quick
   view) and every removal: archiving or deleting a task, deleting an update, removing a
   relation, deleting a label or relation type. Click it or press ⌘Z (in a text field ⌘Z still
@@ -42,29 +45,31 @@ keeps room for a real agent later.
   reverts only the latest change: a newer change, other than opening a task or changing the
   filters, withdraws it, so Undo never discards work done since. Edits, new tasks and updates, read/unread, unarchiving
   and reordering don't offer it.
-- **Drag** tasks within the Inbox and Working on to order them, or between groups. A drop
+- **Drag** tasks within the Inbox, To do and Working on to order them, or between groups. A drop
   into a Workflow group is the same move as its key and follows the same
-  [state machine](#states-and-keys): into the Inbox is P, onto Settled settles, into Snoozed or
+  [state machine](#states-and-keys): into To do accepts it, into the Inbox sends it back there,
+  onto Settled settles, into Scheduled or
   Watching opens the same dialog as Z or W, out of Stalled into Working on opens the Next step
   box, onto Archived archives (and out of it unarchives),
-  and a move the keys don't allow (Snoozed straight to Working on, say) is refused with a
+  and a move the keys don't allow (Scheduled straight to Working on, say) is refused with a
   hint. A drop lands in the sub-section it's in; a drop on the Progressing header itself starts
   work. A drop into a label's group sets that value (into its *No* group clears it), and into
   Due's Today or No date sets or clears the due date; one Undo reverts the whole drop.
-- **Unread** tasks are bold with a blue dot and say why: back from Working on, the snooze ended, a
-  check-in came due (spelled out: who it's waiting on, for how long, the last check and how
-  often), it stalled or is still stalled, the due date arrived, a task blocking it was settled, or all its subtasks were settled. Keeping a
+- **Unread** tasks are bold with a blue dot and say why: back from Working on, its start date
+  arrived, a check-in came due (spelled out: who it's waiting on, for how long, the last check and how
+  often), it stalled or is still stalled, its due date is near or arrived, a task blocking it was settled, or all its subtasks were settled. Keeping a
   task open for about two seconds marks it read. Nothing settles on its own.
 - Search matches names, descriptions, updates and label values.
 - The **details drawer** is where you edit a task: see [Editing in the drawer](#editing-in-the-drawer).
 - **Settings** (⌘S) defines labels (with color swatches) and relation types, each table with its
-  own New button above it, and how tasks stall (see [Stalling](#stalling)).
-- The menu-bar **quick view** is a focus list in the table's order: the Inbox, then what you're
+  own New button above it, how tasks stall (see [Stalling](#stalling)) and how due dates remind
+  you (see [Due-date reminders](#due-date-reminders)).
+- The menu-bar **quick view** is a focus list in the table's order: the Inbox, To do, then what you're
   working on (with elapsed time and its latest update), then what stalled. On a stalled task, U
-  writes its next step, which brings it back to Working on, and P brings it back to the Inbox. Each task shows one icon for its state;
+  writes its next step, which brings it back to Working on, and P brings it back to To do. Each task shows one icon for its state;
   unread tasks are bold with a blue dot, overdue ones have a red dot and a red title, as in the table. Without opening the window you can
-  jot a new task into the Inbox (N, then ↵), start or stop working (P), add an update (U, then ↵),
-  settle (S), snooze (Z) and, on a task back from a check-in, watch it again (W). Z and W open
+  jot a new task into the Inbox (N, then ↵), accept it (T), start or stop working (P), add an update (U, then ↵),
+  settle (S), schedule (Z) and, on a task back from a check-in, watch it again (W). Z and W open
   their dialog in the main window, on the task. Enter opens the task in the main window. The
   plugin badge counts open tasks that are unread or overdue.
 
@@ -81,9 +86,10 @@ the rest. Toolbelt keeps the search, filters and grouping for you: they're the s
 window, the menu bar and on your other devices, and they come back the next time you open OnTrack.
 Upgrading from OnTrack 0.14 or earlier keeps the filters and grouping you had.
 
-- **Workflow** offers the six states and Archived, the way the list groups them: the Inbox, then
-  Progressing's four states under that heading, then Settled and Archived. It starts on *Ongoing* (everything but
-  Archived), and **Reset to Ongoing** brings that back.
+- **Workflow** offers the seven states and Archived, the way the list groups them: the Inbox, then
+  Progressing's five states under that heading, then Settled and Archived. It starts on *Ongoing* (everything but
+  Archived), and **Reset to Ongoing** brings that back. A Workflow selection you saved as Ongoing
+  before To do existed shows To do too; other saved selections need To do checked by hand.
 - **Due** offers Overdue (open tasks past due), Today, Next 6 days, Later, Past (finished tasks
   with an earlier date) and No date. Groups move on by themselves at midnight.
 - A **label** offers its values and *No <label>* (a yes/no label: Yes and No).
@@ -91,14 +97,14 @@ Upgrading from OnTrack 0.14 or earlier keeps the filters and grouping you had.
 AI agents connected to Toolbelt can read your tasks, each with search, filters, grouping and
 Subtasks choice of its own: what an agent looks at never changes what you see. When you allow it
 (Settings → Agents, *Read and act*), an agent can also work with your tasks the way you do: create
-them through New task, relate, snooze and watch them through their dialogs, move them through the
+them through New task, relate, schedule and watch them through their dialogs, move them through the
 workflow, settle them, write updates and edit labels. Toolbelt asks you before each change unless
 you allow that agent's changes for a while, and always before deleting or before a label edit
 that takes values off tasks. When it asks, OnTrack says in its own words what the change will do:
-the task and where it moves (from Inbox to Snoozed, until Mon, Nov 30, 9:00 AM), the update's
+the task and where it moves (from Inbox to Scheduled, until Mon, Nov 30, 9:00 AM), the update's
 text, what a delete takes with it and which tasks lose a label value, and **View details**
 highlights the task's Workflow field as it will read. An agent moves tasks with their actions
-(Start, Snooze…, Watch…, Settle, Reopen…), not the drawer's Workflow field, which stays yours.
+(Start, Accept, Schedule…, Watch…, Settle, Reopen…), not the drawer's Workflow field, which stays yours.
 An agent's dialogs are its own, so your open drafts stay yours, and a task an agent opens stays
 unread for you. Its changes offer you Undo like your own.
 
@@ -106,7 +112,7 @@ Groups show only when they have tasks, except at the top of a Workflow grouping,
 you show is there even when empty, as before. Settled and Archived start collapsed. Grouping
 goes 10 levels deep at most (Workflow counts two, for Progressing); a filter that would go deeper
 can't turn Group by on and says why. Tasks keep Workflow order inside every group (each state's
-own order, then Archived). Dragging to reorder Inbox and Working on works when Workflow is the
+own order, then Archived). Dragging to reorder the Inbox, To do and Working on works when Workflow is the
 last level; elsewhere a drag moves a task between groups.
 
 A task's row doesn't repeat what its group's header says: grouped by a label, the task drops that
@@ -140,7 +146,7 @@ The details drawer edits the selected task in place; there's no dialog to open. 
 - The task's **ID**, then its **name**, large: click it (or press E on the task) to rename it; ↵
   saves, Esc puts it back.
 - **Workflow**, **Due**, **Labels** and **Related**, which read as text until you point at them:
-  pick a workflow state (Snooze asks until when), a due date, or add, change and remove label
+  pick a workflow state (Schedule asks until when), a due date, or add, change and remove label
   pills. Related works like Labels: **+ Add**, pick the relation (Parent, Child, Blocks…), then
   search for the task; × removes one. Each change offers Undo. On a Related pill, click the
   task (#12 Its name) to go to it, or the relation ("Blocks:") to pick another task.
@@ -156,7 +162,7 @@ The details drawer edits the selected task in place; there's no dialog to open. 
   ↑/↓, press E (or ↵, or double-click) to edit an update's text in place, or ⌫ to delete it.
   Change times… adjusts when it was added or last updated.
 
-- The task's actions as buttons at the bottom: the workflow moves (Start, Settle, Snooze, Watch)
+- The task's actions as buttons at the bottom: the workflow moves (Start, Accept, Settle, Schedule, Watch)
   first, then quieter rows for editing, ordering and archiving, with Delete apart at the end.
   Every action is in the row's ⋯ menu in the list, too.
 
@@ -172,44 +178,95 @@ for time spent.
 
 Dates use Toolbelt's date picker: type them the way you say them (`fri 5pm`, `+3d`, `next mon`,
 `nov 20`), pick Today, Tomorrow, Next Monday or In a week, or move through the month with the
-arrow and Page keys; ⌫ clears. Snooze's picker offers the Snooze menu's times as quick picks.
+arrow and Page keys; ⌫ clears. Schedule's picker offers the Schedule menu's times as quick picks,
+and dates ahead of the task's due date.
 
 ### States and keys
 
 A task is in one state at a time, and the table below is every move it can make: the keys, a
 drag, the drawer's Workflow and the quick view all go through it, and anything else is refused
-with a hint (for example "Bring it back to the Inbox first (P), then start working on it.").
-**P** is the way back: it starts work from the Inbox and brings a task back to the Inbox from
-anywhere else. **Z** and **W** put a task in Snoozed or Watching, or change the time when it's
-already there; **S** settles it. Settling is one-way: **S** on a settled task does nothing, and
-**P** (Back to Inbox) reopens it. **⇧P** marks a task you're working on stalled; writing its next step
-(**↵**) brings it back.
+with a hint (for example "Bring it back to To do first (P), then start working on it.").
+**P** starts work from the Inbox and To do, and otherwise goes one step back: to To do from
+Working on and Stalled, and to the task's home (see below) from Scheduled, Watching and
+Settled. **T** accepts a task into To do. **Z** and **W** put a task in Scheduled or Watching, or
+change the time when it's already there; **S** settles it. Settling is one-way: **S** on a settled
+task does nothing, and **P** (Reopen) reopens it. **⇧P** marks a task you're working on stalled;
+writing its next step (**↵**) brings it back. **Back to Inbox**, in the ⋯ menu, sends a task back
+to be reviewed again.
 
-| From \ key | **P** | **⇧P** | **Z** | **W** | **S** |
-| --- | --- | --- | --- | --- | --- |
-| **Inbox** | → Working on | — | → Snoozed (menu) | → Watching (dialog) | → Settled |
-| **Working on** | → Inbox (Done for now, unread) | → Stalled | → Snoozed | → Watching | → Settled |
-| **Stalled** | → Inbox (unread) | — | → Snoozed | → Watching | → Settled |
-| **Snoozed** | → Inbox (wake) | — | change the snooze time | → Watching | → Settled |
-| **Watching** | → Inbox (stop watching) | — | — | change the watch | → Settled |
-| **Settled** | → Inbox (reopen) | — | — | → Watching | — |
-| *Archived* | **A** unarchives; E edits, ⇧U adds an update, Delete | | | | |
+| From \ key | **P** | **T** | **⇧P** | **Z** | **W** | **S** |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Inbox** | → Working on | → To do (Accept) | — | → Scheduled (menu) | → Watching (dialog) | → Settled |
+| **To do** | → Working on | — | — | → Scheduled | → Watching | → Settled |
+| **Working on** | → To do (Done for now, unread) | — | → Stalled | → Scheduled | → Watching | → Settled |
+| **Stalled** | → To do (unread) | — | — | → Scheduled | → Watching | → Settled |
+| **Scheduled** | → its home (Bring back now) | → To do, when its home is the Inbox | — | change the start date | → Watching | → Settled |
+| **Watching** | → To do (stop watching) | — | — | — | change the watch | → Settled |
+| **Settled** | → its home (Reopen) | → To do, when its home is the Inbox | — | — | → Watching | — |
+| *Archived* | **A** unarchives; E edits, ⇧U adds an update, Delete | | | | | |
 
-From Stalled, ↵ (an update) is the way back to Working on: see [Stalling](#stalling).
+Back to Inbox is offered from To do, Working on, Stalled, and from Scheduled and Settled when
+their home is To do. From Stalled, ↵ (an update) is the way back to Working on: see
+[Stalling](#stalling).
 
-Three rules keep it simple. **P** into the Inbox always marks the task unread, saying why (Back
-from Working on, Back from Stalled, Back from Snoozed, Back from Watching, Reopened from Settled); P into Working
-on it reads it, since you just chose it. **Z** always asks how long (starting from the current
-wake time when it's already snoozed), and **W** always asks when to check in, whether from the
-key, a drag, the drawer's Workflow or the quick view. Snoozing a task in Watching or Settled needs
-P first.
+Three rules keep it simple. A move into the Inbox or To do from anywhere but the Inbox marks the
+task unread, saying why (Back from Working on, Back from Stalled, Back from Scheduled, Back from
+Watching, Back from To do, Reopened from Settled); accepting from the Inbox and P into Working on
+read it, since you just chose it. **Z** always asks when (starting from the current start date when it's already
+scheduled), and **W** always asks when to check in, whether from the key, a drag, the drawer's
+Workflow or the quick view. Scheduling a task in Watching or Settled needs P first.
 
-On their own: a snooze ending, a check-in coming due or a due date arriving brings a task back
-to the top of the Inbox, unread, saying why. A task a check-in brought back stays watched (an eye
-mark), so **W** from the Inbox is that check-in. A task you're working on and leave untouched
-stalls, and a stalled task you touch goes back to Working on (see [Stalling](#stalling)). The
-drawer's Workflow lists the same states, in the same order (Inbox, Working on, Stalled, Snoozed,
-Watching, Settled), but only those the task can move to from where it is. An archived task doesn't move until it's unarchived (A).
+The drawer's Workflow lists the same states, in the same order (Inbox, To do, Working on,
+Stalled, Scheduled, Watching, Settled), but only those the task can move to from where it is. An
+archived task doesn't move until it's unarchived (A); archiving a task in Working on or Stalled
+leaves it in To do underneath.
+
+### To do and the Inbox
+
+The Inbox is for what you haven't reviewed yet; To do is for what you have, and took on. A task
+is **accepted** once it moves to To do, Working on, Stalled or Watching, and stops being accepted
+when it goes back to the Inbox; Scheduled and Settled keep whatever it was. Its **home** is To do
+when it's accepted, else the Inbox.
+
+Things that happen on their own mark a task unread, saying why, and move it only when it's out of
+sight: a start date arriving brings a scheduled task to the top of its home, and a check-in
+brings a watched task to the top of To do. A due date arriving on a hidden task does the same;
+on a task you can see, it only marks it unread (`Due now`). A task a check-in brought back stays
+watched (an eye mark), so **W** in To do is that check-in. A task you're working on and leave
+untouched stalls, and a stalled task you touch goes back to Working on (see
+[Stalling](#stalling)).
+
+### Scheduling
+
+**Schedule…** (Z, Scheduled in the drawer's Workflow, or a drag into Scheduled) puts a task out of
+sight until a start date. Z's menu offers 3 hours, This evening, Tomorrow 9:00 and Next Monday
+9:00; its dialog asks:
+
+- **Start on**: a date and time (a date alone means 9:00), with the menu's times as quick picks
+  and, when the task has a due date, *Day before due*, *3 days before due* and *1 week before due*
+  while they're ahead.
+- **Then**: where it comes back to, To do (you've taken it on) or the Inbox (you'll review it
+  then). It starts at the task's home; a task New task starts in Schedule… starts on To do.
+
+So to start paying property taxes due Dec 10 a week early: give the task its due date, press Z,
+pick *1 week before due* and To do. On Dec 3 it's on top of To do, unread: `Start date arrived ·
+due in 7 days`, and [due-date reminders](#due-date-reminders) keep at it until it's done. A due
+date arriving brings a scheduled task back early.
+
+### Due-date reminders
+
+A task in the Inbox or To do (not started yet) with a due date is marked unread as the date nears,
+saying how soon (`Due in 3 days · not started`, `Due tomorrow at 5:00 PM · not started`), and its
+Due date turns amber. It's reminded again every day until it's due, when `Due now` and the red
+overdue dot take over. Starting work, scheduling or watching it stops the reminders; changing the
+due date starts them over.
+
+**Settings** (⌘S) has a Due dates section after Stalling, each change saved at once:
+
+- **Remind me before due dates**: on by default.
+- **Start reminding**: 3 days before by default, 1 hour to 30 days.
+- **Remind me every**: a day by default, any length up to 30 days, or Never (only the first
+  reminder).
 
 ### Stalling
 
@@ -234,9 +291,9 @@ it's been untouched, since when it's stalled, how many times and the next remind
   smallest concrete thing to do, as an update. Saving it moves the task back to the top of
   Working on. Dragging it back to Working on, or choosing Working on in the drawer's Workflow,
   opens a *Next step* box for the same.
-- **Snooze** it (Z) if you're putting it off on purpose; **Watch** it (W) if it turns out you're
-  waiting on someone; **P** brings it back to the Inbox when you're no longer committed; **Settle**
-  (S) drops it or calls it done.
+- **Schedule** it (Z) if you're putting it off on purpose; **Watch** it (W) if it turns out you're
+  waiting on someone; **P** brings it back to To do, and Back to Inbox to the Inbox when you're no
+  longer committed; **Settle** (S) drops it or calls it done.
 
 A task remembers how many times it stalled, so the ones you keep avoiding show.
 
@@ -267,8 +324,8 @@ Settled included. The Watch dialog asks:
   Repeats keep its day and time (monthly on the 31st falls on the last day of shorter months).
 
 A watched row reads `Waiting on Cobra team · 3 weeks · every week · checked 2×`, with its next
-check-in in the When column. When a check-in comes due, the task goes back to the top of the
-Inbox, unread, saying why: `Time to check in · waiting on Cobra team for 3 weeks · last checked 7
+check-in in the When column. When a check-in comes due, the task goes back to the top of To do,
+unread, saying why: `Time to check in · waiting on Cobra team for 3 weeks · last checked 7
 days ago · every week`. It stays watched, marked with an eye. Then:
 
 - Nothing's changed: **Watch** it again (W). The dialog is titled *Check in*: it proposes the
@@ -279,8 +336,8 @@ days ago · every week`. It stays watched, marked with an eye. Then:
 - It's on you again: **Start working on it** (P), which ends its watch.
 - It's finished: **Settle** (S).
 
-In Watching, **W** changes the watch (not a check) and **P** stops watching: back to the Inbox as
-an ordinary task.
+In Watching, **W** changes the watch (not a check) and **P** stops watching: back to To do as an
+ordinary task.
 
 A due date arriving brings a watched task back early too. The drawer shows the whole schedule:
 since when, how often, the next check-in, and how many times you checked. Use updates for the
@@ -335,14 +392,14 @@ a cycle. Deleting a task removes its relations; a relation type in use can't be 
 ### History
 
 Toolbelt (0.14.0 and later) keeps what each change did to your tasks, field by field: which task,
-what it was and what it became ("Workflow: Inbox → Snoozed until Dec 2 at 9:00 AM", "Priority:
+what it was and what it became ("Workflow: Inbox → Scheduled until Dec 2 at 9:00 AM", "Priority:
 High → Urgent"), who made it (you, a paired device or an agent) and when. Each task's drawer ends
 with its **History**, newest first; Toolbelt's History screen lists every change. Changes to a
-task's workflow (moves, snoozes, watching, settling, archiving), its fields (name, due date,
+task's workflow (moves, schedules, watching, settling, archiving), its fields (name, due date,
 description, labels, related tasks set in the drawer, an update's text) and a label's settings can be **reverted**
 there, one at a time, long after Undo is gone. A label edit that renames or removes a value shows
 on every task it changed, and reverting it puts the label and those values back. A revert is
-refused, saying why, when the task changed again since or is gone; a snooze or check-in that has
+refused, saying why, when the task changed again since or is gone; a start date or check-in that has
 passed since can't come back. Reverting is a change too, so it can be reverted.
 
 Data lives in `ontrack.json` in the plugin's managed data folder. Removing the plugin retains data
@@ -351,7 +408,7 @@ screen.
 
 ## Develop and maintain
 
-Read [the architecture](docs/architecture.md) and [agent instructions](AGENTS.md).
+Read [the architecture](docs/architecture.md) and [agent instructions](AGENTS.md). Planned work on scheduling and repeating tasks is in [docs/planning-and-repeats.md](docs/planning-and-repeats.md).
 
 ```sh
 bun install --frozen-lockfile

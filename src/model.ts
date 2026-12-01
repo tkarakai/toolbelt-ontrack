@@ -3,7 +3,7 @@
 import { HUES, leastUsedHue, type Hue } from "@toolbelt/sdk";
 import { defaultFilters, normalizeFilters, type FilterSetting } from "./display";
 
-export const SCHEMA = 8;
+export const SCHEMA = 9;
 
 export type LabelType = "string" | "bool";
 
@@ -49,12 +49,12 @@ export type RelationType = { id: string; name: string; inverse: string };
 export type Relation = { task: number; type: string };
 
 /**
- * Where a task is in its life, as in T3 Code's thread list: waiting in the Inbox, being worked on,
- * stalled (still yours and chosen, but untouched for a while), snoozed until a time, watched (out
- * of your hands for now, checked on from time to time) or settled (done). Archiving is a separate
- * flag on top.
+ * Where a task is in its life, as in T3 Code's thread list: waiting in the Inbox (not reviewed
+ * yet), accepted in To do, being worked on, stalled (still yours and chosen, but untouched for a
+ * while), scheduled (`snoozed`: out of sight until a date), watched (out of your hands for now,
+ * checked on from time to time) or settled (done). Archiving is a separate flag on top.
  */
-export type TaskState = "inbox" | "working" | "stalled" | "snoozed" | "watching" | "settled";
+export type TaskState = "inbox" | "todo" | "working" | "stalled" | "snoozed" | "watching" | "settled";
 
 /**
  * When a task you're working on stalls, in minutes of time that counts: all of it, or without
@@ -78,6 +78,19 @@ const DAY = 1440;
 export const MAX_STALL_MINUTES = 30 * DAY;
 export const DEFAULT_STALL: StallSettings = { on: true, after: 3 * DAY, warnAfter: 2 * DAY, remindEvery: DAY, weekends: true };
 
+/**
+ * Reminders as a due date nears, for tasks in the Inbox or To do (not started), in minutes: from
+ * `before` ahead of the due moment, and again every `remindEvery` until it's due (null: once).
+ */
+export type DueSoonSettings = {
+	on: boolean;
+	/** How long before the due moment reminders start (1 hour to 30 days). */
+	before: number;
+	/** Minutes between reminders (1 minute to 30 days); null: only the first. */
+	remindEvery: number | null;
+};
+export const DEFAULT_DUE_SOON: DueSoonSettings = { on: true, before: 3 * DAY, remindEvery: DAY };
+
 export type CadenceUnit = "day" | "week" | "month";
 export const CADENCE_UNITS: readonly CadenceUnit[] = ["day", "week", "month"];
 /** How often a watched task asks to be checked on: every `n` days, weeks or months. */
@@ -85,7 +98,7 @@ export type Cadence = { n: number; unit: CadenceUnit };
 
 /**
  * A task you keep an eye on: someone else has the ball, or it just needs checking now and then.
- * It stays with the task while it's watched and after a check-in brings it back to the Inbox,
+ * It stays with the task while it's watched and after a check-in brings it back to To do,
  * so watching it again (W) is that check; starting work, settling or P in Watching ends it.
  */
 export type Watch = {
@@ -136,7 +149,13 @@ export type Task = {
 	/** Something happened since the person last opened it; `unreadReason` says what. */
 	unread: boolean;
 	unreadReason?: string;
-	/** Epoch ms the snooze ends (state `snoozed`). */
+	/**
+	 * Accepted: reviewed and taken on. Set by moving into To do, Working on, Stalled or Watching,
+	 * cleared by moving into the Inbox, kept through Scheduled and Settled. Its home (where a
+	 * schedule ending or reopening brings it) is To do when accepted, else the Inbox.
+	 */
+	accepted?: true;
+	/** Epoch ms the schedule ends (state `snoozed`, shown as Scheduled). */
 	snoozedUntil?: number;
 	/** Watching it: who it's waiting on and when to check in. */
 	watch?: Watch;
@@ -156,13 +175,15 @@ export type Task = {
 	stalls?: number;
 	/** The `due` value whose arrival was already announced, so it's announced once. */
 	dueAnnounced?: string;
+	/** Epoch ms of the last reminder that its due date nears; deleted when the due date changes. */
+	dueRemindedAt?: number;
 	sessions: Session[];
 	/** Progress notes, in the order they were written (shown newest first). */
 	updates: Update[];
 };
 
 /** The person's order of the sections they arrange; ids not listed go last. */
-export type Order = { inbox: number[]; working: number[] };
+export type Order = { inbox: number[]; todo: number[]; working: number[] };
 
 export type Data = {
 	schema: typeof SCHEMA;
@@ -179,6 +200,8 @@ export type Data = {
 	subtasks: SubtaskMode;
 	/** When tasks you're working on stall. */
 	stall: StallSettings;
+	/** Reminders as due dates near. */
+	dueSoon: DueSoonSettings;
 };
 
 /**
@@ -236,6 +259,7 @@ export function seed(): Data {
 		filters: defaultFilters({ labels }),
 		subtasks: "off",
 		stall: { ...DEFAULT_STALL },
+		dueSoon: { ...DEFAULT_DUE_SOON },
 		labels,
 		relationTypes: [
 			{ id: "parent", name: "Parent", inverse: "Child" },
@@ -243,7 +267,7 @@ export function seed(): Data {
 			{ id: "supersedes", name: "Supersedes", inverse: "Superseded by" },
 			{ id: "blocks", name: "Blocks", inverse: "Blocked by" },
 		],
-		order: { inbox: [], working: [] },
+		order: { inbox: [], todo: [], working: [] },
 	};
 }
 
@@ -472,12 +496,14 @@ export function updateTask(data: Data, id: number, input: TaskInput, now: number
 	const task = findTask(data, id);
 	const next = checkTask(data, input);
 	rememberValues(data, next.labels, random);
+	const was = task.due;
 	// Real work on it, unlike a label change: it keeps the task from stalling.
 	if (next.name !== task.name || next.desc !== task.desc || next.due !== task.due) task.touched = now;
 	Object.assign(task, next, { updated: now });
 	if (next.due === undefined) delete task.due;
-	// A new due date is announced again when it arrives.
+	// A new due date is announced again when it arrives, and reminded of again as it nears.
 	if (task.dueAnnounced !== task.due) delete task.dueAnnounced;
+	if (next.due !== was) delete task.dueRemindedAt;
 	return task;
 }
 
@@ -485,7 +511,7 @@ export function updateTask(data: Data, id: number, input: TaskInput, now: number
 export function deleteTask(data: Data, id: number, now: number) {
 	findTask(data, id);
 	data.tasks = data.tasks.filter((t) => t.id !== id);
-	for (const key of ["inbox", "working"] as const) data.order[key] = data.order[key].filter((x) => x !== id);
+	for (const key of ["inbox", "todo", "working"] as const) data.order[key] = data.order[key].filter((x) => x !== id);
 	for (const task of data.tasks) {
 		const kept = task.relations.filter((r) => r.task !== id);
 		if (kept.length !== task.relations.length) {
@@ -712,6 +738,34 @@ export function setStall(data: Data, input: Partial<Record<keyof StallSettings, 
 }
 
 /**
+ * Changes due-date reminder settings, one or several at a time: reminders start 1 hour to 30 days
+ * before a task is due and repeat every minute to 30 days, or never (`remindEvery` null).
+ */
+export function setDueSoon(data: Data, input: Partial<Record<keyof DueSoonSettings, unknown>>): DueSoonSettings {
+	const next = { ...data.dueSoon };
+	for (const [key, raw] of Object.entries(input) as [keyof DueSoonSettings, unknown][]) {
+		if (key === "on") next.on = raw === true;
+		else if (key === "before") next.before = whole(raw);
+		else if (key === "remindEvery") next.remindEvery = raw === null || raw === "" ? null : whole(raw);
+	}
+	if (!minutesOk(next.before, 60, MAX_STALL_MINUTES)) fail("Reminders start 1 hour to 30 days before a task is due.");
+	if (next.remindEvery !== null && !minutesOk(next.remindEvery, 1, MAX_STALL_MINUTES)) fail("Remind every minute to 30 days, or never.");
+	data.dueSoon = next;
+	return next;
+}
+
+/** Due-date reminder settings as stored: each one missing or out of range falls back to its default. */
+function repairDueSoon(value: unknown): DueSoonSettings {
+	const v = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+	const d = DEFAULT_DUE_SOON;
+	return {
+		on: typeof v.on === "boolean" ? v.on : d.on,
+		before: typeof v.before === "number" && minutesOk(v.before, 60, MAX_STALL_MINUTES) ? v.before : d.before,
+		remindEvery: v.remindEvery === null ? null : typeof v.remindEvery === "number" && minutesOk(v.remindEvery, 1, MAX_STALL_MINUTES) ? v.remindEvery : d.remindEvery,
+	};
+}
+
+/**
  * Stalling settings as stored: each one that's missing or out of range falls back to its
  * default, and amber that wouldn't come before the stall moves to two thirds of it.
  */
@@ -740,12 +794,13 @@ export function parseData(value: unknown): Data {
 	if (!Number.isInteger(d.nextTaskId) || !Number.isInteger(d.nextLabelId) || !Number.isInteger(d.nextUpdateId)) fail("The data file is damaged.");
 	if (d.tasks.some((t) => !Array.isArray(t?.updates))) fail("The data file is damaged.");
 	if (d.tasks.some((t) => t.watch !== undefined && (typeof t.watch?.since !== "number" || !Number.isInteger(t.watch.checks)))) fail("The data file is damaged.");
-	if (!d.order || !Array.isArray(d.order.inbox) || !Array.isArray(d.order.working)) fail("The data file is damaged.");
+	if (!d.order || !Array.isArray(d.order.inbox) || !Array.isArray(d.order.todo) || !Array.isArray(d.order.working)) fail("The data file is damaged.");
 	if (d.labels.some((l) => !Array.isArray(l?.values) || l.values.some((v) => typeof v?.text !== "string" || !isHue(v.color)))) fail("The data file is damaged.");
 	if (!Array.isArray(d.filters) || !SUBTASK_MODES.includes(d.subtasks)) fail("The data file is damaged.");
 	// The filter row follows the labels (it's repaired, not refused), as do stalling settings.
 	d.filters = normalizeFilters(d);
 	d.stall = repairStall(d.stall);
+	d.dueSoon = repairDueSoon(d.dueSoon);
 	// Built-in relation types deleted before they were locked come back, under their own names.
 	for (const t of BUILT_IN_RELATIONS) if (!d.relationTypes.some((x) => x.id === t.id)) d.relationTypes.push({ id: t.id, name: t.name, inverse: t.inverse });
 	return d;
@@ -848,7 +903,7 @@ export function upgrade6to7(old: any): Omit<Data, "schema" | "stall"> & { schema
  * task in Working on was last touched at its latest work session or update, so one untouched for
  * long stalls at the next reminder time. A Workflow filter showing Working on shows Stalled too.
  */
-export function upgrade7to8(old: any): Data {
+export function upgrade7to8(old: any): Omit<Data, "schema" | "dueSoon"> & { schema: 8 } {
 	if (!old || old.schema !== 7 || !Array.isArray(old.tasks)) fail("Expected schema 7 data.");
 	const tasks = old.tasks.map((t: Task) => {
 		if (t.state !== "working" || t.touched !== undefined) return t;
@@ -863,5 +918,28 @@ export function upgrade7to8(old: any): Data {
 				return { ...f, selected };
 			})
 		: old.filters;
-	return { ...old, schema: SCHEMA, tasks, filters, stall: repairStall(old.stall) };
+	return { ...old, schema: 8, tasks, filters, stall: repairStall(old.stall) };
+}
+
+/**
+ * Schema 8 → 9: To do joins the states, between the Inbox and Working on. Nothing moves: To do's
+ * order starts empty. Every task outside the Inbox counts as accepted (you took it on), so a
+ * schedule ending or reopening brings it to To do; Inbox tasks wait for you to review them. A
+ * stored Workflow selection showing the Inbox or Working on shows To do too. Due-date reminders
+ * start with their defaults.
+ */
+export function upgrade8to9(old: any): Data {
+	if (!old || old.schema !== 8 || !Array.isArray(old.tasks)) fail("Expected schema 8 data.");
+	const tasks = old.tasks.map((t: Task) => (t.state === "inbox" || (t.state as string) === "todo" ? t : { ...t, accepted: true as const }));
+	const filters = Array.isArray(old.filters)
+		? old.filters.map((f: FilterSetting) => {
+				const workflow = f?.id === "workflow-state" || f?.id === "status";
+				if (!workflow || !Array.isArray(f.selected) || f.selected.includes("todo") || !(f.selected.includes("inbox") || f.selected.includes("working"))) return f;
+				const selected = [...f.selected];
+				const at = selected.indexOf("inbox");
+				selected.splice(at < 0 ? selected.indexOf("working") : at + 1, 0, "todo");
+				return { ...f, selected };
+			})
+		: old.filters;
+	return { ...old, schema: SCHEMA, tasks, filters, order: { inbox: old.order?.inbox ?? [], todo: old.order?.todo ?? [], working: old.order?.working ?? [] }, dueSoon: repairDueSoon(old.dueSoon) };
 }

@@ -66,7 +66,7 @@ const paneNode = (rowId: string, id: string): any => {
 };
 /** A row's innermost group: its section, or the group inside Progressing (snoozed, watching). */
 const groupOf = (r: any) => (Array.isArray(r.group) ? r.group.at(-1).id : r.group);
-const bySection = () => Object.fromEntries(["inbox", "working", "stalled", "snoozed", "watching", "settled"].map((id) => [id, rows().filter((r) => groupOf(r) === id).map((r) => r.cells.name.text)]));
+const bySection = () => Object.fromEntries(["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled"].map((id) => [id, rows().filter((r) => groupOf(r) === id).map((r) => r.cells.name.text)]));
 const lastBadge = () => host!.messages.filter((m) => m.type === "badge").at(-1);
 const toasts = () => host!.messages.filter((m: any) => m.type === "toast") as any[];
 /** What the latest Undo toast's button sends. */
@@ -81,11 +81,12 @@ function fixture() {
 test("creates a task with the rich fields and saves it on top of the Inbox", async () => {
 	const { saved, event } = await start();
 	expect(table().sections.map((s: any) => s.id)).toEqual(["inbox", "progressing", "settled"]);
-	// Progressing holds one declared sub-section per state; Snoozed and Watching keep their own order.
+	// Progressing holds one declared sub-section per state; Scheduled and Watching keep their own order.
 	expect(table().sections[1].sections.map((s: any) => [s.id, s.label, s.order])).toEqual([
+		["todo", "To do", undefined],
 		["working", "Working on", undefined],
 		["stalled", "Stalled", "fixed"],
-		["snoozed", "Snoozed", "fixed"],
+		["snoozed", "Scheduled", "fixed"],
 		["watching", "Watching", "fixed"],
 	]);
 	expect(table()).toMatchObject({ reorder: true, selectEvents: true, appearance: "document" });
@@ -133,7 +134,8 @@ test("start working, done for now, unread until opened", async () => {
 	expect(quick.find((i: any) => i.id === "2").dot).toBeUndefined();
 	clock += 25 * 60_000;
 	await event("done", { rowId: "2" });
-	expect(bySection().inbox[0]).toBe("Reply to Anna");
+	expect(bySection().todo[0]).toBe("Reply to Anna");
+	expect(quickList().items.find((i: any) => i.id === "2")).toMatchObject({ icon: STATE_ICONS.todo });
 	const row = rows().find((r) => r.id === "2");
 	expect(row).toMatchObject({ unread: true });
 	expect(row.cells.name.sub).toBe("Back from Working on");
@@ -156,13 +158,19 @@ test("drag between sections performs the matching transition", async () => {
 	const { saved, event } = await start(fixture());
 	await event("reorder", { table: "tasks", rowId: "1", section: "working", before: null });
 	await event("reorder", { table: "tasks", rowId: "2", section: "settled", before: null });
-	expect(bySection()).toEqual({ inbox: ["Fix login bug"], working: ["Write spec"], stalled: [], watching: [], snoozed: [], settled: ["Reply to Anna"] });
-	// Progressing has no tasks of its own: rows join the Working on, Snoozed or Watching sub-section.
+	expect(bySection()).toEqual({ inbox: ["Fix login bug"], todo: [], working: ["Write spec"], stalled: [], watching: [], snoozed: [], settled: ["Reply to Anna"] });
+	// Progressing has no tasks of its own: rows join the To do, Working on, Scheduled or Watching sub-section.
 	expect(rows().find((r) => r.id === "1").group).toBe("working");
-	expect(Object.keys(saved.at(-1)!.order)).toEqual(["inbox", "working"]);
-	// Dropping into Snoozed asks how long, as Z does; Settled can't be snoozed without P first.
+	expect(Object.keys(saved.at(-1)!.order)).toEqual(["inbox", "todo", "working"]);
+	// Into To do and back to the Inbox by dragging.
+	await event("reorder", { table: "tasks", rowId: "3", section: "todo", before: null });
+	expect(saved.at(-1)!.tasks.find((t) => t.id === 3)).toMatchObject({ state: "todo", accepted: true, unread: false });
+	expect(saved.at(-1)!.order.todo).toEqual([3]);
+	await event("reorder", { table: "tasks", rowId: "3", section: "inbox", before: null });
+	expect(saved.at(-1)!.tasks.find((t) => t.id === 3)).toMatchObject({ state: "inbox", unread: true, unreadReason: "Back from To do" });
+	// Dropping into Scheduled asks when, as Z does; Settled can't be scheduled without P first.
 	await event("reorder", { table: "tasks", rowId: "2", section: "snoozed", before: null });
-	expect(toasts().at(-1)).toMatchObject({ text: "Reopen it first (P), then snooze it.", tone: "error" });
+	expect(toasts().at(-1)).toMatchObject({ text: "Reopen it first (P), then schedule it.", tone: "error" });
 	await event("reorder", { table: "tasks", rowId: "3", section: "snoozed", before: null });
 	expect(tree("screen:tasks").dialog).toMatchObject({ id: "snooze" });
 });
@@ -185,6 +193,73 @@ test("snooze from the menu, wake on time unread, and the custom snooze dialog", 
 	const row = rows().find((r) => r.id === "2");
 	expect(groupOf(row)).toBe("snoozed");
 	expect(row.cells.when.at).toBe(new Date(2026, 10, 16, 9, 0).getTime());
+});
+
+test("Schedule plans a start ahead of a due date: before-due picks, and Then says where it comes back", async () => {
+	// START is Sat Nov 14 2026, 12:00. Property taxes are due Thu Dec 10.
+	const { saved, event } = await start(fixture());
+	await event("field", { form: "task", field: "due", value: "2026-12-10", rowId: "1" });
+	await event("snooze", { rowId: "1" });
+	let dialog = tree("screen:tasks").dialog;
+	expect(dialog).toMatchObject({ id: "snooze", title: "Schedule #1 Write spec", actions: [expect.objectContaining({ label: "Schedule" })] });
+	const [until, then] = dialog.children[0].fields;
+	expect(until).toMatchObject({ id: "until", label: "Start on" });
+	expect(until.presets.slice(-3)).toEqual([
+		{ label: "Day before due", value: "2026-12-09T09:00" },
+		{ label: "3 days before due", value: "2026-12-07T09:00" },
+		{ label: "1 week before due", value: "2026-12-03T09:00" },
+	]);
+	// An Inbox task comes back to the Inbox unless you say you've taken it on.
+	expect(then).toMatchObject({ id: "then", type: "select", value: "inbox" });
+	await event("field", { form: "snooze", field: "until", value: "2026-12-03T09:00" });
+	await event("field", { form: "snooze", field: "then", value: "todo" });
+	expect(tree("screen:tasks").dialog.description).toContain("top of To do");
+	await event("save", { dialog: "snooze" });
+	expect(saved.at(-1)!.tasks[0]).toMatchObject({ state: "snoozed", accepted: true, snoozedUntil: new Date(2026, 11, 3, 9, 0).getTime() });
+	expect(toasts().at(-1).text).toStartWith("Scheduled #1 until");
+	// Its start date arrives: on top of To do, unread, saying when it's due.
+	clock = new Date(2026, 11, 3, 9, 0).getTime();
+	await event("search", { query: "" });
+	expect(rows().find((r) => r.id === "1")).toMatchObject({ group: "todo", unread: true, cells: { name: { sub: "Start date arrived · due in 7 days" } } });
+	// Z again starts from where it would come back to now: To do.
+	await event("snooze", { rowId: "1" });
+	expect(tree("screen:tasks").dialog.children[0].fields[1].value).toBe("todo");
+	await event("dialog-close", { dialog: "snooze" });
+	// New task straight into Schedule…: planning it, so it comes back to To do.
+	await event("new-task");
+	await event("field", { form: "task-draft", field: "name", value: "Renew passport" });
+	await event("field", { form: "task-draft", field: "state", value: "snoozed" });
+	await event("save", { dialog: "task" });
+	dialog = tree("screen:tasks").dialog;
+	expect(dialog.id).toBe("snooze");
+	expect(dialog.children[0].fields[1].value).toBe("todo");
+});
+
+test("due dates near: the Due cell turns amber and the task is reminded, as Settings' Due dates section says", async () => {
+	const { saved, event } = await start(fixture());
+	const form = () => tree("screen:labels").children.find((c: any) => c.id === "dueSoon");
+	expect(form()).toMatchObject({ type: "form", title: "Due dates" });
+	expect(form().fields.map((f: any) => [f.id, f.value])).toEqual([["on", true], ["before", 3 * 1440], ["remindEvery", 1440]]);
+	// Due Tue Nov 17 at 17:00: reminders start Sat Nov 14 at 17:00.
+	await event("field", { form: "task", field: "due", value: "2026-11-17T17:00", rowId: "1" });
+	expect(rows().find((r) => r.id === "1").cells.due.tone).toBeUndefined();
+	clock = new Date(2026, 10, 14, 17, 0).getTime();
+	await event("search", { query: "" });
+	expect(rows().find((r) => r.id === "1")).toMatchObject({ unread: true, cells: { due: { tone: "warning" }, name: { sub: "Due in 3 days · not started" } } });
+	// Started: no amber, no reminders.
+	await event("work", { rowId: "1" });
+	expect(rows().find((r) => r.id === "1").cells.due.tone).toBeUndefined();
+	await event("done", { rowId: "1" });
+	// Settings change it at once; off, the rest of the section hides.
+	await event("field", { form: "dueSoon", field: "before", value: 7 * 1440 }, "screen:labels");
+	expect(saved.at(-1)!.dueSoon.before).toBe(7 * 1440);
+	await event("field", { form: "dueSoon", field: "before", value: 10 }, "screen:labels");
+	expect(toasts().at(-1)).toMatchObject({ text: "Reminders start 1 hour to 30 days before a task is due.", tone: "error" });
+	await event("field", { form: "dueSoon", field: "remindEvery", value: null }, "screen:labels");
+	expect(saved.at(-1)!.dueSoon.remindEvery).toBeNull();
+	await event("field", { form: "dueSoon", field: "on", value: false }, "screen:labels");
+	expect(form().fields.map((f: any) => f.id)).toEqual(["on"]);
+	expect(rows().find((r) => r.id === "1").cells.due.tone).toBeUndefined();
 });
 
 test("Undo restores what settle, archive and delete changed, but only briefly", async () => {
@@ -254,6 +329,7 @@ test("Settings has a New button above each table, and labels can shade their val
 		["card", "Labels", ["new-label"], "labels"],
 		["card", "Relation types", ["new-relation-type"], "relation-types"],
 		["form", "Stalling", undefined, "stall"],
+		["form", "Due dates", undefined, "dueSoon"],
 	]);
 	await event("new-label", undefined, "screen:labels");
 	const shades = () => labelField("shades");
@@ -474,13 +550,15 @@ test("the drawer edits a task in place: name, status, due, labels, description, 
 	// Status moves it through its lifecycle; Snooze asks until when; Settled offers Undo.
 	await event("field", { form: "task", field: "state", value: "working", rowId: "1" });
 	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)!.state).toBe("working");
-	expect(form().fields.find((f: any) => f.id === "state").options[1].label).toStartWith("Working on · since");
+	expect(form().fields.find((f: any) => f.id === "state").options.find((o: any) => o.value === "working").label).toStartWith("Working on · since");
 	await event("field", { form: "task", field: "state", value: "snoozed", rowId: "1" });
 	expect(tree("screen:tasks").dialog.id).toBe("snooze");
 	await event("dialog-close", { dialog: "snooze" });
 	await event("field", { form: "task", field: "state", value: "settled", rowId: "1" });
 	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)!.state).toBe("settled");
 	expect(toasts().at(-1)).toMatchObject({ text: "Settled #1", action: { id: "undo" } });
+	// It was taken on: P reopens it into To do; the drawer can send it to the Inbox instead.
+	expect(form().fields.find((f: any) => f.id === "state").options.map((o: any) => o.value)).toEqual(["inbox", "todo", "watching", "settled"]);
 	await event("field", { form: "task", field: "state", value: "inbox", rowId: "1" });
 	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)!.state).toBe("inbox");
 
@@ -506,8 +584,8 @@ test("the quick view adds tasks and updates without the window, and Z asks how l
 	expect(toasts().at(-1)).toMatchObject({ text: `Added #${added.id} to the Inbox` });
 
 	const item = quickList().items.find((i: any) => i.id === "1");
-	expect(item.actions.map((a: any) => a.id)).toEqual(["work", "add-update", "snooze", "settle"]);
-	expect(item.actions[1].input).toBeDefined();
+	expect(item.actions.map((a: any) => a.id)).toEqual(["work", "accept", "add-update", "snooze", "settle"]);
+	expect(item.actions[2].input).toBeDefined();
 	await event("add-update", { rowId: "1", text: "Asked for a quote" }, "quick");
 	expect(quickList().items.find((i: any) => i.id === "1").subtitle).toContain("Asked for a quote");
 	// Z asks how long, in the main window, on the task.
@@ -550,7 +628,7 @@ test("watch a task, see it come back for its check-in with why, and watch it aga
 	expect(groupOf(row)).toBe("watching");
 	expect(row.cells.name.sub).toBe("Waiting on Cobra team · less than a day · every 2 weeks");
 	expect(row.cells.when).toMatchObject({ at: nov(20), icon: STATE_ICONS.watching });
-	// In Watching: P back to the Inbox, W change the watch, S settle. No snooze.
+	// In Watching: P back to To do, W change the watch, S settle. No snooze, no straight back to the Inbox.
 	expect(row.actions.slice(0, 3)).toEqual(["unwatch", "watch", "settle"]);
 	expect(row.actions).not.toContain("snooze");
 	// Changing the watch in Watching isn't a check: the same dialog, without a note.
@@ -562,18 +640,18 @@ test("watch a task, see it come back for its check-in with why, and watch it aga
 	expect(tree("screen:tasks").summary).toBeUndefined();
 	expect(paneNode("1", "task").fields[1].options.find((o: any) => o.value === "watching").label).toMatch(/^Watching · next check-in Nov 20/);
 
-	// The check-in comes due: back on top of the Inbox, unread, saying why.
+	// The check-in comes due: back on top of To do (it was taken on), unread, saying why.
 	clock = nov(20);
 	await event("search", { query: "" });
 	row = rows().find((r) => r.id === "1");
-	expect(row).toMatchObject({ group: "inbox", unread: true });
+	expect(row).toMatchObject({ group: "todo", unread: true });
 	expect(row.cells.name.sub).toBe("Time to check in · waiting on Cobra team for 5 days · not checked yet · every 2 weeks");
 	expect(row.cells.name.marks).toEqual([{ icon: STATE_ICONS.watching, tooltip: "Watching: waiting on Cobra team" }]);
 	expect(lastBadge()).toMatchObject({ value: 1 });
 	const item = quickList().items.find((i: any) => i.id === "1");
 	expect(item.actions.map((a: any) => a.id)).toEqual(["work", "watch", "add-update", "snooze", "settle"]);
-	// Back in the Inbox: no stop-watching; W watches it again.
-	expect(row.actions.slice(0, 4)).toEqual(["work", "snooze", "watch", "settle"]);
+	// Back in To do: no stop-watching; W watches it again.
+	expect(row.actions.slice(0, 5)).toEqual(["work", "inbox", "snooze", "watch", "settle"]);
 
 	// W from the quick view opens the main window on the task: a check-in, proposing the next
 	// date on schedule (Dec 4, two weeks on), with a note.
@@ -588,11 +666,11 @@ test("watch a task, see it come back for its check-in with why, and watch it aga
 	expect(saved.at(-1)!.tasks[0]!.updates.at(-1)!.text).toBe("Checked in: still waiting on Cobra team.\n\nPortal says pending.");
 	expect(toasts().at(-1)).toMatchObject({ text: expect.stringMatching(/^Still watching #1 · next check-in /), action: { id: "undo" } });
 
-	// P in Watching: back to the Inbox, an ordinary task again.
+	// P in Watching: back to To do, an ordinary task again.
 	await event("unwatch", { rowId: "1" });
-	expect(saved.at(-1)!.tasks[0]).toMatchObject({ state: "inbox" });
+	expect(saved.at(-1)!.tasks[0]).toMatchObject({ state: "todo" });
 	expect(saved.at(-1)!.tasks[0]!.watch).toBeUndefined();
-	expect(rows().find((r) => r.id === "1").group).toBe("inbox");
+	expect(rows().find((r) => r.id === "1").group).toBe("todo");
 	expect(saved.at(-1)!.tasks[0]).toMatchObject({ unread: true, unreadReason: "Back from Watching" });
 	// The drawer's status and a drop into Watching open the Watch dialog too.
 	await event("field", { form: "task", field: "state", value: "watching", rowId: "1" });
@@ -611,13 +689,14 @@ test("every entry point goes through the state machine: keys, drags, Status and 
 	const { saved, event } = await start(fixture());
 	const actions = (id: string) => rows().find((r) => r.id === id).actions as string[];
 	const states = (id: string) => paneNode(id, "task").fields.find((f: any) => f.id === "state").options.map((o: any) => o.value);
-	// Inbox: P work, Z, W, S; the Status picker offers the same states.
-	expect(actions("1").slice(0, 4)).toEqual(["work", "snooze", "watch", "settle"]);
-	expect(states("1")).toEqual(["inbox", "working", "snoozed", "watching", "settled"]);
-	// Snoozed: P wake, Z again, W, S; no Working on.
+	// Inbox: P work, T accept, Z, W, S; the Status picker offers the same states.
+	expect(actions("1").slice(0, 5)).toEqual(["work", "accept", "snooze", "watch", "settle"]);
+	expect(table().actions.find((a: any) => a.id === "accept")).toMatchObject({ key: "t" });
+	expect(states("1")).toEqual(["inbox", "todo", "working", "snoozed", "watching", "settled"]);
+	// Scheduled from the Inbox: P wakes it (to the Inbox), T accepts it, Z again, W, S; no Working on.
 	await event("snooze:tomorrow", { rowId: "1" });
-	expect(actions("1").slice(0, 4)).toEqual(["wake", "snooze", "watch", "settle"]);
-	expect(states("1")).toEqual(["inbox", "snoozed", "watching", "settled"]);
+	expect(actions("1").slice(0, 5)).toEqual(["wake", "accept", "snooze", "watch", "settle"]);
+	expect(states("1")).toEqual(["inbox", "todo", "snoozed", "watching", "settled"]);
 	// A key, a drag or the Status picker can't jump from Snoozed to Working on.
 	for (const send of [
 		() => event("work", { rowId: "1" }),
@@ -630,18 +709,28 @@ test("every entry point goes through the state machine: keys, drags, Status and 
 	}
 	// P wakes it, unread; P again starts work.
 	await event("wake", { rowId: "1" });
-	expect(saved.at(-1)!.tasks[0]).toMatchObject({ state: "inbox", unread: true, unreadReason: "Back from Snoozed" });
+	expect(saved.at(-1)!.tasks[0]).toMatchObject({ state: "inbox", unread: true, unreadReason: "Back from Scheduled" });
 	await event("work", { rowId: "1" });
-	expect(saved.at(-1)!.tasks[0]).toMatchObject({ state: "working", unread: false });
-	// Settled: P reopen, W watch; nothing else.
+	expect(saved.at(-1)!.tasks[0]).toMatchObject({ state: "working", unread: false, accepted: true });
+	// Working on: P done for now (to To do), Back to Inbox, ⇧P, Z, W, S.
+	expect(actions("1").slice(0, 6)).toEqual(["done", "inbox", "stall", "snooze", "watch", "settle"]);
+	// Settled after it was taken on: P reopens it into To do; Back to Inbox; W watch; nothing else.
 	await event("settle", { rowId: "1" });
-	expect(actions("1").slice(0, 2)).toEqual(["reopen", "watch"]);
+	expect(actions("1").slice(0, 3)).toEqual(["reopen", "inbox", "watch"]);
 	expect(actions("1")).not.toContain("snooze");
-	expect(states("1")).toEqual(["inbox", "watching", "settled"]);
+	expect(states("1")).toEqual(["inbox", "todo", "watching", "settled"]);
 	await event("snooze", { rowId: "1" });
-	expect(toasts().at(-1)).toMatchObject({ text: "Reopen it first (P), then snooze it.", tone: "error" });
+	expect(toasts().at(-1)).toMatchObject({ text: "Reopen it first (P), then schedule it.", tone: "error" });
 	await event("reopen", { rowId: "1" });
-	expect(saved.at(-1)!.tasks[0]).toMatchObject({ state: "inbox", unread: true, unreadReason: "Reopened from Settled" });
+	expect(saved.at(-1)!.tasks[0]).toMatchObject({ state: "todo", unread: true, unreadReason: "Reopened from Settled" });
+	// To do: P starts work, Back to Inbox un-accepts.
+	expect(actions("1").slice(0, 2)).toEqual(["work", "inbox"]);
+	await event("inbox", { rowId: "1" });
+	expect(saved.at(-1)!.tasks[0]).toMatchObject({ state: "inbox", unread: true, unreadReason: "Back from To do" });
+	expect(saved.at(-1)!.tasks[0]!.accepted).toBeUndefined();
+	await event("accept", { rowId: "1" });
+	expect(saved.at(-1)!.tasks[0]).toMatchObject({ state: "todo", unread: false, accepted: true });
+	expect(toasts().at(-1)).toMatchObject({ text: "#1 in To do", action: { id: "undo" } });
 });
 
 test("state icons are the plugin's own monochrome SVGs, declared in the manifest", async () => {
@@ -669,7 +758,7 @@ test("every move offers Undo, whether by key or drag", async () => {
 	await event("reorder", { table: "tasks", rowId: "2", section: "progressing", before: null });
 	expect(toasts().at(-1)).toMatchObject({ text: "Working on #2", action: { id: "undo" } });
 	await event("done", { rowId: "2" });
-	expect(toasts().at(-1)).toMatchObject({ text: "#2 back in the Inbox", action: { id: "undo" } });
+	expect(toasts().at(-1)).toMatchObject({ text: "#2 in To do", action: { id: "undo" } });
 	await event("undo", undoPayload(), "toast");
 	expect(bySection().working).toEqual(["Reply to Anna"]);
 	await event("reorder", { table: "tasks", rowId: "2", section: "inbox", before: null });
@@ -891,8 +980,8 @@ test("a task the person searches or filters away before it reads stays unread", 
 test("Workflow offers Archived and resets to Ongoing; Due and labels offer their buckets and No value", async () => {
 	await start(fixture());
 	const [status, due, project, personal] = tree("screen:tasks").filters;
-	expect(status).toMatchObject({ id: "workflow-state", label: "Workflow", group: true, selected: ["inbox", "working", "stalled", "snoozed", "watching", "settled"], default: { label: "Ongoing" } });
-	expect(status.options.map((o: any) => [o.label, o.count])).toEqual([["Inbox", 3], ["Working on", 0], ["Stalled", 0], ["Snoozed", 0], ["Watching", 0], ["Settled", 0], ["Archived", 0]]);
+	expect(status).toMatchObject({ id: "workflow-state", label: "Workflow", group: true, selected: ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled"], default: { label: "Ongoing" } });
+	expect(status.options.map((o: any) => [o.label, o.count])).toEqual([["Inbox", 3], ["To do", 0], ["Working on", 0], ["Stalled", 0], ["Scheduled", 0], ["Watching", 0], ["Settled", 0], ["Archived", 0]]);
 	expect(due.options.map((o: any) => o.label)).toEqual(["Overdue", "Today", "Next 6 days", "Later", "Past", "No date"]);
 	expect(project.options.at(-1)).toMatchObject({ value: "__none", label: "No Project", count: 3 });
 	expect(personal.options.map((o: any) => o.label)).toEqual(["Yes", "No"]);
@@ -975,7 +1064,7 @@ test("a new task can start in any state and with relations", async () => {
 	const { saved, event } = await start(fixture());
 	await event("new-task");
 	const field = (id: string) => tree("screen:tasks").dialog.children[0].fields.find((f: any) => f.id === id);
-	expect(field("state").options.map((o: any) => o.value)).toEqual(["inbox", "working", "snoozed", "watching", "settled"]);
+	expect(field("state").options.map((o: any) => o.value)).toEqual(["inbox", "todo", "working", "snoozed", "watching", "settled"]);
 	// Each relation type and its inverse; one parent, several of the rest.
 	expect(field("related").keys.slice(0, 2).map((k: any) => [k.key, k.label, !!k.multiple])).toEqual([["parent", "Parent", false], ["~parent", "Child", true]]);
 	expect(field("related").keys[0].values).toContain("#2 Reply to Anna");
@@ -1120,7 +1209,7 @@ test("a drop before a parent's context row lands where that row shows, not at th
 	d.subtasks = "own";
 	addTask(d, { name: "Plan the week", due: "", desc: "", labels: {} }, START);
 	d.tasks.find((t) => t.id === 4)!.state = "working";
-	d.order = { inbox: [2, 1], working: [3, 4] };
+	d.order = { inbox: [2, 1], todo: [], working: [3, 4] };
 	const { saved, event } = await start(d);
 	expect(shape(rows()).map((r) => r[0])).toEqual(["1", "c1@working", "4"]);
 	// Working on shows #1 (in the Inbox) as context above its subtask #3: dropping #4 before that row.
@@ -1181,7 +1270,7 @@ test("a task left untouched turns amber, stalls, and writing its next step bring
 	await until(() => row().unread === true);
 	expect(bySection().stalled).toEqual(["Reply to Anna"]);
 	expect(row()).toMatchObject({ unread: true, cells: { name: { sub: "Stalled · untouched 3 days" } } });
-	expect(row().actions.slice(0, 5)).toEqual(["resume", "unstall", "snooze", "watch", "settle"]);
+	expect(row().actions.slice(0, 6)).toEqual(["resume", "unstall", "inbox", "snooze", "watch", "settle"]);
 	expect(card()).toMatchObject({ title: "Stalled", children: [{ type: "details" }, { type: "text", text: "Write the next step (↵) to get back to it." }] });
 	expect(card().children[0].items.map((i: any) => [i.label, i.value])).toEqual([["Untouched", "3 days"], ["Since", expect.any(String)], ["Times stalled", "First time"], ["Next reminder", expect.any(String)]]);
 	// The card says it; no "New" line repeats it.
@@ -1230,13 +1319,13 @@ test("Settings' Stalling section changes when tasks stall, in minutes; amber alw
 	expect(form().fields.map((f: any) => f.id)).toEqual(["on"]);
 	await event("work", { rowId: "2" });
 	expect(rows().find((r) => r.id === "2").actions).not.toContain("stall");
-	expect(table().sections[1].sections.map((s: any) => s.id)).toEqual(["working", "snoozed", "watching"]);
+	expect(table().sections[1].sections.map((s: any) => s.id)).toEqual(["todo", "working", "snoozed", "watching"]);
 });
 
 test("the Workflow menu follows the list: Progressing's states under their heading", async () => {
 	await start(fixture());
 	const status = tree("screen:tasks").filters[0];
-	expect(status.options.map((o: any) => [o.value, o.section])).toEqual([["inbox", undefined], ["working", "Progressing"], ["stalled", "Progressing"], ["snoozed", "Progressing"], ["watching", "Progressing"], ["settled", undefined], ["archived", undefined]]);
+	expect(status.options.map((o: any) => [o.value, o.section])).toEqual([["inbox", undefined], ["todo", "Progressing"], ["working", "Progressing"], ["stalled", "Progressing"], ["snoozed", "Progressing"], ["watching", "Progressing"], ["settled", undefined], ["archived", undefined]]);
 });
 
 // ── agents (protocol 3) ─────────────────────────────────────────────────

@@ -25,7 +25,7 @@ function fixture(): Data {
 
 test("a fresh row groups by Status showing Ongoing; Due and each label follow", () => {
 	expect(seed().filters).toEqual([
-		{ id: "workflow-state", group: true, selected: ["inbox", "working", "stalled", "snoozed", "watching", "settled"] },
+		{ id: "workflow-state", group: true, selected: ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled"] },
 		{ id: "due", group: false, selected: [] },
 		{ id: "label:1", group: false, selected: [] },
 		{ id: "label:2", group: false, selected: [] },
@@ -61,7 +61,7 @@ test("views start from the stored row: its selections and arrangement", () => {
 		options: {
 			filters: {
 				"label:3": ["High", "Medium", "Low", "__none"],
-				"workflow-state": ["inbox", "working", "stalled", "snoozed", "watching", "settled", "archived"],
+				"workflow-state": ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled", "archived"],
 				due: ["overdue", "today", "next6", "later", "past", "none"],
 				"label:1": d.filterValues(data, "label:1"),
 				"label:2": ["yes", "__none"],
@@ -94,6 +94,10 @@ test("a viewer's row: their arrangement and selections, repaired like the stored
 	data.filters = d.normalizeFilters(data);
 	const ids = data.filters.map((f) => f.id);
 	expect(d.groupedLevels(d.filterRow(data, { filters: {}, arrange: { order: ids, grouped: ids } }))).toBe(10);
+	// Ongoing saved before To do existed is still Ongoing; other selections stay as chosen.
+	const old = ["inbox", "working", "stalled", "snoozed", "watching", "settled"];
+	expect(d.filterRow(data, { filters: { "workflow-state": old }, arrange: null })[0]!.selected).toEqual([...d.ONGOING]);
+	expect(d.filterRow(data, { filters: { "workflow-state": ["inbox", "working"] }, arrange: null })[0]!.selected).toEqual(["inbox", "working"]);
 });
 
 test("due buckets: overdue only while open, today, the next six days, later, past and none", () => {
@@ -124,11 +128,11 @@ test("Status at the top shows each selected state even when empty, Archived last
 	data.filters[0]!.selected = [];
 	const { sections } = d.groupTasks(data, tableOrder(data), NOW, LOOKS);
 	expect(sections.map((s) => s.id)).toEqual(["inbox", "progressing", "settled", "archived"]);
-	expect(sections[1]!.sections!.map((s) => s.id)).toEqual(["working", "stalled", "snoozed", "watching"]);
+	expect(sections[1]!.sections!.map((s) => s.id)).toEqual(["todo", "working", "stalled", "snoozed", "watching"]);
 	expect(sections.at(-1)).toMatchObject({ label: "Archived", collapsed: true, muted: true });
 	// Without stalling, an empty Stalled stays out of the way.
 	data.stall.on = false;
-	expect(d.groupTasks(data, tableOrder(data), NOW, LOOKS).sections[1]!.sections!.map((s) => s.id)).toEqual(["working", "snoozed", "watching"]);
+	expect(d.groupTasks(data, tableOrder(data), NOW, LOOKS).sections[1]!.sections!.map((s) => s.id)).toEqual(["todo", "working", "snoozed", "watching"]);
 	data.stall.on = true;
 	// Only Inbox and Watching: Progressing holds just Watching.
 	data.filters[0]!.selected = ["inbox", "watching"];

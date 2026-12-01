@@ -43,21 +43,65 @@ describe("sections", () => {
 		expect(life.tick(d, NOW + H - 1)).toBe(false);
 		expect(life.tick(d, NOW + H)).toBe(true);
 		const t = m.findTask(d, a);
-		expect([t.state, t.unread, t.unreadReason, t.snoozedUntil]).toEqual(["inbox", true, "Snooze ended", undefined]);
+		// Never accepted: it comes back to the Inbox, still to review.
+		expect([t.state, t.unread, t.unreadReason, t.snoozedUntil]).toEqual(["inbox", true, "Start date arrived", undefined]);
 		expect(names(d, "inbox")[0]).toBe("a");
 		expect(() => life.transition(d, a, "snoozed", { until: NOW - 1 }, NOW)).toThrow(m.InvalidInput);
 	});
 
-	test("everything P brings back to the Inbox is unread, saying why", () => {
+	test("an accepted task comes back to To do, saying when it's due; the Schedule dialog can say otherwise", () => {
 		const { d, ids } = setup();
 		const [a, b, c] = ids as [number, number, number];
+		m.updateTask(d, a, { name: "a", due: "2026-11-21", desc: "", labels: {} }, NOW);
+		life.transition(d, a, "todo", {}, NOW);
+		life.transition(d, a, "snoozed", { until: NOW + H }, NOW);
+		expect(m.findTask(d, a).accepted).toBe(true);
+		// Scheduled from the Inbox, but planned: it comes back to To do.
+		life.transition(d, b, "snoozed", { until: NOW + H, accept: true }, NOW);
+		// Accepted, but to review again then.
+		life.transition(d, c, "todo", {}, NOW);
+		life.transition(d, c, "snoozed", { until: NOW + H, accept: false }, NOW);
+		life.tick(d, NOW + H);
+		expect(m.findTask(d, a)).toMatchObject({ state: "todo", unread: true, unreadReason: "Start date arrived · due in 7 days" });
+		expect(m.findTask(d, b)).toMatchObject({ state: "todo", accepted: true });
+		expect(m.findTask(d, c)).toMatchObject({ state: "inbox" });
+		expect(m.findTask(d, c).accepted).toBeUndefined();
+		expect(names(d, "todo")).toEqual(["b", "a"]);
+	});
+
+	test("To do: accepting reads a task, P steps back to it, and Back to Inbox un-accepts", () => {
+		const { d, ids } = setup();
+		const [a, b] = ids as [number, number];
+		life.transition(d, a, "todo", {}, NOW);
+		expect(m.findTask(d, a)).toMatchObject({ state: "todo", accepted: true, unread: false });
+		life.transition(d, b, "todo", {}, NOW);
+		expect(names(d, "todo")).toEqual(["b", "a"]);
+		expect(life.move(d, a, -1, NOW)).toBe(true);
+		expect(names(d, "todo")).toEqual(["a", "b"]);
+		life.transition(d, a, "working", {}, NOW);
+		life.transition(d, a, "todo", {}, NOW + H);
+		expect(m.findTask(d, a)).toMatchObject({ state: "todo", unread: true, unreadReason: "Back from Working on" });
+		life.drop(d, b, "todo", a, NOW);
+		expect(names(d, "todo")).toEqual(["b", "a"]);
+		life.transition(d, a, "inbox", {}, NOW);
+		expect(m.findTask(d, a)).toMatchObject({ state: "inbox", unread: true, unreadReason: "Back from To do" });
+		expect(m.findTask(d, a).accepted).toBeUndefined();
+	});
+
+	test("everything P brings back is unread, saying why, at the task's home", () => {
+		const { d, ids } = setup(["a", "b", "c", "e"]);
+		const [a, b, c, e] = ids as [number, number, number, number];
 		life.transition(d, a, "snoozed", { until: NOW + H }, NOW);
 		life.transition(d, a, "inbox", {}, NOW);
 		life.transition(d, b, "settled", {}, NOW);
 		life.transition(d, b, "inbox", {}, NOW);
 		life.transition(d, c, "watching", { watch: {} }, NOW);
-		life.transition(d, c, "inbox", {}, NOW);
-		expect([a, b, c].map((id) => m.findTask(d, id).unreadReason)).toEqual(["Back from Snoozed", "Reopened from Settled", "Back from Watching"]);
+		life.transition(d, c, "todo", {}, NOW);
+		life.transition(d, e, "working", {}, NOW);
+		life.transition(d, e, "settled", {}, NOW);
+		life.transition(d, e, "todo", {}, NOW);
+		expect([a, b, c, e].map((id) => m.findTask(d, id).unreadReason)).toEqual(["Back from Scheduled", "Reopened from Settled", "Back from Watching", "Reopened from Settled"]);
+		expect([a, b, c, e].map((id) => life.homeOf(m.findTask(d, id)))).toEqual(["inbox", "inbox", "todo", "todo"]);
 		// Starting work reads it: you just chose it.
 		life.transition(d, a, "working", {}, NOW);
 		expect(m.findTask(d, a).unread).toBe(false);
@@ -120,11 +164,12 @@ describe("sections", () => {
 		life.transition(d, ids[0]!, "working", {}, NOW);
 		life.archive(d, ids[0]!, NOW + H);
 		const t = m.findTask(d, ids[0]!);
-		expect([t.archived, t.state, t.sessions[0]!.end]).toEqual([true, "inbox", NOW + H]);
+		// Work stops: it waits in To do underneath.
+		expect([t.archived, t.state, t.sessions[0]!.end]).toEqual([true, "todo", NOW + H]);
 		expect(names(d, "working")).toEqual([]);
-		expect(names(d, "inbox")).toEqual(["c", "b"]);
+		expect(names(d, "todo")).toEqual([]);
 		life.unarchive(d, ids[0]!, NOW);
-		expect(names(d, "inbox")[0]).toBe("a");
+		expect(names(d, "todo")[0]).toBe("a");
 	});
 });
 
@@ -157,8 +202,10 @@ describe("ordering", () => {
 		expect(names(d, "inbox")[0]).toBe("a");
 		expect(() => life.drop(d, a, "snoozed", null, NOW)).toThrow(m.InvalidInput);
 		life.transition(d, a, "snoozed", { until: NOW + H }, NOW);
-		// Strict: Snoozed can't jump to Working on; P back to the Inbox first.
+		// Strict: Scheduled can't jump to Working on; P back to its home first.
 		expect(() => life.drop(d, a, "working", null, NOW)).toThrow("Bring it back to the Inbox first (P), then start working on it.");
+		m.findTask(d, a).accepted = true;
+		expect(() => life.drop(d, a, "working", null, NOW)).toThrow("Bring it back to To do first (P), then start working on it.");
 		life.drop(d, a, "inbox", null, NOW);
 		life.drop(d, a, "working", null, NOW);
 		expect(m.findTask(d, a)).toMatchObject({ state: "working", unread: false });
@@ -180,7 +227,7 @@ describe("watching", () => {
 	const D = 24 * H;
 	const at = (day: number, hour = 9) => new Date(2026, 10, day, hour, 0).getTime();
 
-	test("watching hides a task until its check-in, then it's on top of the Inbox, unread with why", () => {
+	test("watching hides a task until its check-in, then it's on top of To do, unread with why", () => {
 		const { d, ids } = setup();
 		const [a] = ids as [number];
 		life.transition(d, a, "working", {}, NOW);
@@ -194,8 +241,8 @@ describe("watching", () => {
 		expect(life.nextWake(d, NOW + H)).toBe(at(21));
 		expect(life.tick(d, at(21) - 1)).toBe(false);
 		expect(life.tick(d, at(21))).toBe(true);
-		expect(t).toMatchObject({ state: "inbox", unread: true, unreadReason: "Time to check in · waiting on Cobra team for 6 days · not checked yet · every week" });
-		expect(names(d, "inbox")[0]).toBe("a");
+		expect(t).toMatchObject({ state: "todo", unread: true, unreadReason: "Time to check in · waiting on Cobra team for 6 days · not checked yet · every week" });
+		expect(names(d, "todo")[0]).toBe("a");
 		// Still watched, so Still waiting can send it back.
 		expect(t.watch?.on).toBe("Cobra team");
 		expect(life.nextWake(d, at(21))).toBeUndefined();
@@ -260,9 +307,10 @@ describe("watching", () => {
 		life.transition(d, a, "watching", { watch: {} }, NOW);
 		expect(() => life.move(d, a, 1, NOW)).toThrow(m.InvalidInput);
 		// The state machine: no Z from Watching or Settled; P brings it back first.
-		expect(() => life.transition(d, a, "snoozed", { until: NOW + H }, NOW)).toThrow("Stop watching it first (P), then snooze it.");
+		expect(() => life.transition(d, a, "snoozed", { until: NOW + H }, NOW)).toThrow("Stop watching it first (P), then schedule it.");
+		expect(() => life.transition(d, a, "inbox", {}, NOW)).toThrow("Stop watching it first (P), then send it back to the Inbox.");
 		life.transition(d, a, "settled", {}, NOW);
-		expect(() => life.transition(d, a, "snoozed", { until: NOW + H }, NOW)).toThrow("Reopen it first (P), then snooze it.");
+		expect(() => life.transition(d, a, "snoozed", { until: NOW + H }, NOW)).toThrow("Reopen it first (P), then schedule it.");
 	});
 
 	test("starting work, settling or stopping ends the watch; watching again keeps its history", () => {
@@ -280,10 +328,10 @@ describe("watching", () => {
 		life.transition(d, b, "settled", {}, at(21, 11));
 		expect(m.findTask(d, b).watch).toBeUndefined();
 		life.transition(d, c, "watching", { watch: { on: "them", every: life.WEEKLY, next: at(28) } }, at(21, 11));
-		life.transition(d, c, "inbox", {}, at(21, 12));
-		expect(m.findTask(d, c)).toMatchObject({ state: "inbox", unread: true, unreadReason: "Back from Watching" });
+		life.transition(d, c, "todo", {}, at(21, 12));
+		expect(m.findTask(d, c)).toMatchObject({ state: "todo", unread: true, unreadReason: "Back from Watching" });
 		expect(m.findTask(d, c).watch).toBeUndefined();
-		expect(names(d, "inbox")[0]).toBe("c");
+		expect(names(d, "todo")[0]).toBe("c");
 		// From Settled: keep an eye on it after all.
 		life.transition(d, b, "watching", { watch: {} }, at(21, 13));
 		expect(m.findTask(d, b).state).toBe("watching");
@@ -297,7 +345,7 @@ describe("watching", () => {
 		life.transition(d, a, "watching", { watch: { on: "Cobra team", every: life.WEEKLY, next: at(21) } }, NOW);
 		expect(life.nextWake(d, NOW)).toBe(NOW + 3 * H);
 		life.tick(d, NOW + 3 * H);
-		expect(m.findTask(d, a)).toMatchObject({ state: "inbox", unread: true, unreadReason: "Due now · waiting on Cobra team for less than a day" });
+		expect(m.findTask(d, a)).toMatchObject({ state: "todo", unread: true, unreadReason: "Due now · waiting on Cobra team for less than a day" });
 	});
 
 	test("a drop into a state reorders its own section or makes that move", () => {
@@ -310,17 +358,18 @@ describe("watching", () => {
 		expect(() => life.drop(d, w1, "snoozed", null, NOW)).toThrow(m.InvalidInput);
 	});
 
-	test("drops into Watching or Snoozed need a time (the plugin asks); out of Watching stops watching", () => {
+	test("drops into Watching or Scheduled need a time (the plugin asks); out of Watching stops watching", () => {
 		const { d, ids } = setup();
 		const [a, b] = ids as [number, number];
 		expect(() => life.drop(d, a, "watching", null, NOW)).toThrow(m.InvalidInput);
 		expect(() => life.drop(d, a, "snoozed", null, NOW)).toThrow(m.InvalidInput);
 		life.transition(d, a, "watching", { watch: { every: life.WEEKLY, next: at(21) } }, NOW);
 		expect(() => life.drop(d, a, "watching", null, NOW)).not.toThrow();
-		life.drop(d, a, "inbox", b, NOW);
-		expect(m.findTask(d, a)).toMatchObject({ state: "inbox", unread: true, unreadReason: "Back from Watching" });
+		expect(() => life.drop(d, a, "inbox", b, NOW)).toThrow(m.InvalidInput);
+		life.drop(d, a, "todo", null, NOW);
+		expect(m.findTask(d, a)).toMatchObject({ state: "todo", unread: true, unreadReason: "Back from Watching" });
 		expect(m.findTask(d, a).watch).toBeUndefined();
-		expect(names(d, "inbox")).toEqual(["c", "a", "b"]);
+		expect(names(d, "todo")).toEqual(["a"]);
 	});
 });
 
@@ -351,25 +400,28 @@ describe("the state machine", () => {
 			}
 	});
 
-	test("the table: P is the way back, Z/W/S go in, only Working on stalls, and only Snoozed and Watching move to themselves", () => {
+	test("the table: To do and the Inbox are reachable, Z/W/S go in, only Working on stalls, and only Scheduled and Watching move to themselves", () => {
 		for (const from of life.STATES) {
 			const moves = life.TRANSITIONS[from];
-			expect(moves.includes("inbox")).toBe(from !== "inbox");
-			// Starting work, or going back to it from Stalled (through the next step).
-			expect(moves.includes("working")).toBe(from === "inbox" || from === "stalled");
+			// Back to the Inbox from anywhere but Watching (stop watching first).
+			expect(moves.includes("inbox")).toBe(from !== "inbox" && from !== "watching");
+			expect(moves.includes("todo")).toBe(from !== "todo");
+			// Starting work from the Inbox or To do, or going back to it from Stalled (through the next step).
+			expect(moves.includes("working")).toBe(from === "inbox" || from === "todo" || from === "stalled");
 			expect(moves.includes("stalled")).toBe(from === "working");
 			expect(moves.includes(from)).toBe(from === "snoozed" || from === "watching");
 			expect(moves.includes("watching")).toBe(true);
 		}
-		expect(life.TRANSITIONS.settled).toEqual(["inbox", "watching"]);
-		expect(life.TRANSITIONS.watching).toEqual(["inbox", "watching", "settled"]);
+		expect(life.TRANSITIONS.settled).toEqual(["todo", "inbox", "watching"]);
+		expect(life.TRANSITIONS.watching).toEqual(["todo", "watching", "settled"]);
 	});
 
 	test("refusals say which key helps; archived tasks don't move", () => {
 		const t = (state: m.TaskState) => m.findTask(inState(state).d, 1);
 		expect(life.refusal(t("snoozed"), "working")).toBe("Bring it back to the Inbox first (P), then start working on it.");
-		expect(life.refusal(t("settled"), "snoozed")).toBe("Reopen it first (P), then snooze it.");
-		expect(life.refusal(t("watching"), "snoozed")).toBe("Stop watching it first (P), then snooze it.");
+		expect(life.refusal(t("settled"), "snoozed")).toBe("Reopen it first (P), then schedule it.");
+		expect(life.refusal(t("watching"), "snoozed")).toBe("Stop watching it first (P), then schedule it.");
+		expect(life.refusal(t("todo"), "todo")).toBe("Already in To do.");
 		expect(life.refusal(t("settled"), "settled")).toBe("Already settled.");
 		expect(life.refusal(t("inbox"), "stalled")).toBe("Only a task you're working on can stall.");
 		expect(life.refusal(t("stalled"), "stalled")).toBe("Already stalled.");
@@ -470,18 +522,18 @@ describe("stalling", () => {
 		expect(life.elapsed(day(-1), day(3), { weekends: false })).toBe(48 * H);
 	});
 
-	test("⇧P stalls it by hand, read; P brings it to the Inbox; it can't go back to work by a drop; archiving clears it", () => {
+	test("⇧P stalls it by hand, read; P brings it to To do; it can't go back to work by a drop; archiving clears it", () => {
 		const { d, id, t } = working();
 		life.transition(d, id, "stalled", {}, NOW + H);
 		expect(t).toMatchObject({ state: "stalled", unread: false, stalls: 1 });
 		expect(() => life.drop(d, id, "working", null, NOW + H)).toThrow(life.NEXT_STEP);
 		expect(() => life.move(d, id, 1, NOW)).toThrow("Stalled tasks are ordered by when they stalled.");
-		life.transition(d, id, "inbox", {}, NOW + 2 * H);
-		expect(t).toMatchObject({ state: "inbox", unread: true, unreadReason: "Back from Stalled" });
+		life.transition(d, id, "todo", {}, NOW + 2 * H);
+		expect(t).toMatchObject({ state: "todo", unread: true, unreadReason: "Back from Stalled" });
 		life.transition(d, id, "working", {}, NOW + 3 * H);
 		life.transition(d, id, "stalled", {}, NOW + 4 * H);
 		life.archive(d, id, NOW + 5 * H);
-		expect(t).toMatchObject({ state: "inbox", archived: true, stalls: 2 });
+		expect(t).toMatchObject({ state: "todo", archived: true, stalls: 2 });
 		expect(t.stalledAt).toBeUndefined();
 	});
 
@@ -492,5 +544,58 @@ describe("stalling", () => {
 		expect(life.stallWarning(d, t, day(10))).toBe(false);
 		expect(life.tick(d, day(10))).toBe(false);
 		expect(t.state).toBe("working");
+	});
+});
+
+describe("due-date reminders", () => {
+	// NOW is Saturday, Nov 14 2026, at noon; due Wednesday the 18th at 17:00.
+	const at = (day: number, hour = 12) => new Date(2026, 10, day, hour, 0).getTime();
+	function due(state: m.TaskState = "todo") {
+		const { d, ids } = setup(["taxes"]);
+		const id = ids[0]!;
+		m.updateTask(d, id, { name: "taxes", due: "2026-11-18 17:00", desc: "", labels: {} }, NOW);
+		if (state !== "inbox") life.transition(d, id, state, { until: at(30) }, NOW);
+		return { d, id, t: m.findTask(d, id) };
+	}
+
+	test("a task not started is reminded from 3 days before, every day, until it's due; then Due now takes over", () => {
+		const { d, t } = due();
+		expect(life.dueRemindsAt(d, t)).toBe(at(15, 17));
+		expect(life.dueWarning(d, t, at(15, 17) - 1)).toBe(false);
+		expect(life.nextWake(d, NOW)).toBe(at(15, 17));
+		expect(life.tick(d, at(15, 17) - 1)).toBe(false);
+		expect(life.tick(d, at(15, 17))).toBe(true);
+		expect(t).toMatchObject({ unread: true, unreadReason: "Due in 3 days · not started", dueRemindedAt: at(15, 17) });
+		expect(life.dueWarning(d, t, at(15, 17))).toBe(true);
+		life.markRead(t);
+		life.tick(d, at(17, 17));
+		expect(t.unreadReason).toBe("Due tomorrow at 5:00 PM · not started");
+		// The next would be at the due moment itself: its arrival is announced instead.
+		expect(life.dueRemindsAt(d, t)).toBeUndefined();
+		life.tick(d, at(18, 17));
+		expect(t.unreadReason).toBe("Due now");
+		expect(life.dueWarning(d, t, at(18, 17))).toBe(false);
+	});
+
+	test("only the Inbox and To do remind; a new due date starts over; settings change or stop it", () => {
+		expect(life.dueRemindsAt(due("inbox").d, due("inbox").t)).toBe(at(15, 17));
+		for (const state of ["working", "snoozed", "settled"] as const) {
+			const { d, t } = due(state);
+			expect(life.dueRemindsAt(d, t)).toBeUndefined();
+			expect(life.dueWarning(d, t, at(17))).toBe(false);
+		}
+		const { d, id, t } = due();
+		life.tick(d, at(16));
+		expect(t.dueRemindedAt).toBe(at(16));
+		m.updateTask(d, id, { name: "taxes", due: "2026-11-25", desc: "", labels: {} }, at(16));
+		expect(t.dueRemindedAt).toBeUndefined();
+		expect(life.dueRemindsAt(d, t)).toBe(new Date(2026, 10, 23).getTime() - 1);
+		m.setDueSoon(d, { before: 7 * 24 * 60, remindEvery: null });
+		life.tick(d, at(19));
+		expect(t.unreadReason).toBe("Due in 6 days · not started");
+		expect(life.dueRemindsAt(d, t)).toBeUndefined();
+		m.setDueSoon(d, { on: false });
+		expect(life.dueWarning(d, t, at(24))).toBe(false);
+		expect(() => m.setDueSoon(d, { before: 30 })).toThrow("Reminders start 1 hour to 30 days before a task is due.");
 	});
 });
