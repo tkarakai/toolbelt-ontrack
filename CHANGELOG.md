@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.19.0 — 2026-12-01
 - **Repeating tasks.** Give a task a rule in its new **Repeats** field (the drawer, New task and Edit): type it the way you say it ("every 2nd Tuesday", "last business day of the month", "Dec 10 yearly", "weekly until Dec 31") or build it with controls, and see the next dates before you close it. **Counts from** picks the schedule or when you settle it ("3 months after I replace the filter"); **Appears** shows a copy up to 30 days before it's due.
 - Settling a repeating task keeps it as the record of that time; the next time is a fresh copy with the same name, description, labels and parent, its subtasks copied fresh, waiting in Scheduled until it appears, then on top of To do, unread. Nothing is skipped: after time away, every copy that came is waiting in To do.
 - Copies are chained by a new built-in relation, **Previous / Next**. An older copy's drawer says what its rule was and which copy continued it; the rule is changed on the newest copy. **Settle and stop repeating** (⋯ menu) ends a series. Undo of a settle takes back the copy it made, and History lists each copy as added.
