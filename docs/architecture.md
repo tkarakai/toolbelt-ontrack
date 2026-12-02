@@ -322,11 +322,12 @@ The drawer's `task` form has `repeat` (a `recurrence` field: value the series' r
 the newest occurrence's date, else the due date or start, `none` "Doesn't repeat", a `description`
 on an occurrence saying it's the series' rule), then `repeatFrom` and, with `due`, `repeatLead`
 (`repeatFields`); the Due field on an occurrence says whether it moves the schedule (`dueNote`). The
-`series` card (`seriesCard`) has `seriesPlace` (`Occurrence 3 of 10 · made for …`), `seriesNext` and a
-`list` of occurrences (`rel:<id>` items, `No. 3 · Dec 15, 2026` as meta; this one bold with icon
-`circle-dot`, the others `circle`; `open` goes there, and does nothing for this one). Over
-`SERIES_LISTED` (10), `seriesWindow` lists the two before this one and on to the newest, and the card
-offers `series-all` / `series-fewer`; the plugin keeps which series each screen instance shows whole
+`series` card (`seriesCard`) has a `list` of occurrences (`rel:<id>` items, `occurrenceMeta` as meta:
+`No. 3 · Dec 15, 2026`, and the due date when it moved; this one `current` (ToolBelt 0.16 fills its
+dot on the section's line) and bold; `open` goes there, and does nothing for this one), then
+`seriesNext`. Over `SERIES_LISTED` (10), `seriesWindow` lists the two before this one and on to the
+newest (the card's description says which numbers), and the card offers `series-all` /
+`series-fewer`; the plugin keeps which series each screen instance shows whole
 (`wholeSeries`, `View.allSeries`, applied by `withAllSeries`). `repeatFrom` and `repeatLead` are
 `indent`ed under `repeat` (ToolBelt 0.16; older hosts ignore it). The New task and Edit dialogs keep a `RepeatDraft` (`repeat` on the dialog state)
 with the same fields; Save calls `setTaskRepeat` when it changed. Occurrences' rows carry a `repeat`

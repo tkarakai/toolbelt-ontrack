@@ -290,7 +290,9 @@ test("a repeating task: set in the drawer, its series shown on every occurrence,
 	const card = () => paneNode("1", "series");
 	const lines = () => card().children.filter((n: any) => n.type === "text").map((n: any) => n.text);
 	expect(card().title).toBe("Series · 1 occurrence");
-	expect(lines()).toEqual([`Occurrence 1 · made for ${occurrenceDate("2026-12-10")}`, `Next: due ${occurrenceDate("2027-12-10")}, appearing ${stamp(new Date(2027, 11, 3, 9, 0).getTime(), START)}`]);
+	// Its occurrences, then what comes next, as the list's continuation.
+	expect(card().children.map((n: any) => n.type)).toEqual(["list", "text"]);
+	expect(lines()).toEqual([`Next: due ${occurrenceDate("2027-12-10")}, appearing ${stamp(new Date(2027, 11, 3, 9, 0).getTime(), START)}`]);
 	// Settling makes nothing: next year's comes when its date does.
 	const settled = await event("settle", { rowId: "1" });
 	expect((settled.records ?? []).some((r: any) => r.kind === "add")).toBe(false);
@@ -303,10 +305,10 @@ test("a repeating task: set in the drawer, its series shown on every occurrence,
 	// Both occurrences show the same rule and the same series, listed by number.
 	expect(field("repeat", "4").value).toEqual(rule);
 	expect(field("repeat", "4").description).toBe("The rule of all 2 occurrences in this series. Changes apply to occurrences still to come.");
-	// The one shown is marked: a filled dot where the others have a ring, and bold.
-	expect(paneNode("4", "series").children.at(-1).items.map((i: any) => [i.id, i.icon, i.meta, i.titleStyle?.bold])).toEqual([
-		["rel:1", "circle", `No. 1 · ${occurrenceDate("2026-12-10", true)}`, undefined],
-		["rel:4", "circle-dot", `No. 2 · ${occurrenceDate("2027-12-10", true)}`, true],
+	// The one shown is current (its dot filled) and bold.
+	expect(paneNode("4", "series").children[0].items.map((i: any) => [i.id, i.current, i.meta, i.titleStyle?.bold])).toEqual([
+		["rel:1", undefined, `No. 1 · ${occurrenceDate("2026-12-10", true)}`, undefined],
+		["rel:4", true, `No. 2 · ${occurrenceDate("2027-12-10", true)}`, true],
 	]);
 	// Its sub-fields are indented under Repeats.
 	expect([field("repeatFrom", "4").indent, field("repeatLead", "4").indent]).toEqual([true, true]);
@@ -341,11 +343,11 @@ test("a long series lists a window around the occurrence shown; Show all lists e
 	clock = new Date(2026, 10, 28, 12, 0).getTime();
 	await event("mark-read", { rowId: "2" });
 	expect(saved.at(-1)!.series[0]!.last).toBe(15);
-	const listed = (row: string) => paneNode(row, "series").children.at(-1).items.map((i: any) => i.meta.split(" · ")[0]);
+	const listed = (row: string) => paneNode(row, "series").children[0].items.map((i: any) => i.meta.split(" · ")[0]);
 	const card = (row: string) => paneNode(row, "series");
 	// Occurrence 1: it and the nine after it.
 	expect(listed("1")).toEqual(["No. 1", "No. 2", "No. 3", "No. 4", "No. 5", "No. 6", "No. 7", "No. 8", "No. 9", "No. 10"]);
-	expect(card("1").children.map((n: any) => n.text).filter(Boolean).at(-1)).toBe("Showing No. 1 to 10, 10 of 15");
+	expect(card("1").description).toBe("No. 1 to 10");
 	expect(card("1").actions).toEqual([{ id: "series-all", label: "Show all 15", icon: "chevrons-up-down" }]);
 	// Occurrence 8: the two before it, it, and those after, to the newest.
 	const eighth = String(saved.at(-1)!.tasks.find((t) => t.series?.n === 8)!.id);

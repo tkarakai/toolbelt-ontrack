@@ -3,7 +3,7 @@
 import { asset, describeRecurrence, HUES, search, type Recurrence, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
 import { appearsAt, arranged, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, sectionOf, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, YES, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
-import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, colorOf, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Task, type TaskInput, type Update, type Watch } from "./model";
+import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, colorOf, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
 
 export type Dialog =
 	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; repeat?: RepeatDraft; error?: string }
@@ -111,18 +111,6 @@ export function seriesNext(data: Data, task: Task, now: number): string | undefi
 	if ("next" in u) return `Next: ${s.due ? "due " : ""}${occurrenceDate(u.next)}${s.due && s.lead ? `, appearing ${stamp(appearsAt(s, u.next), now)}` : ""}`;
 	if ("waiting" in u) return `Next: dated from when you settle ${u.waiting.id === task.id ? "this one" : `#${u.waiting.id}`}`;
 	return s.rule.until ? `Ended on ${occurrenceDate(s.rule.until)}: no occurrences after that` : "Ended: the rule has no dates left";
-}
-
-/**
- * A task's place in its series, in a line: "Occurrence 3 of 10 · made for Mon, Dec 15, 2026".
- * Its number and date never change, wherever its due date moves.
- */
-export function seriesPlace(data: Data, task: Task): string | undefined {
-	const s = seriesOf(data, task);
-	if (!s || !task.series) return undefined;
-	const { n, date } = task.series;
-	const moved = s.due && task.due !== date;
-	return `Occurrence ${n}${s.rule.count ? ` of ${s.rule.count}` : ""} · made for ${occurrenceDate(date)}${moved ? (task.due ? ", due date moved" : ", due date cleared") : ""}`;
 }
 
 /** What the Due field says on an occurrence: a series of one starts there; otherwise it moves only this one. */
@@ -863,11 +851,21 @@ export function seriesWindow(all: Task[], task: Task, whole = false): Task[] {
 const SHOW_ALL_SERIES = (count: number): Action => ({ id: "series-all", label: `Show all ${count}`, icon: "chevrons-up-down" });
 const SHOW_FEWER_SERIES: Action = { id: "series-fewer", label: "Show fewer", icon: "chevrons-down-up" };
 
+/** The list item standing for what's shown (`ListItem.current`, ToolBelt 0.16): its dot on the section's line is filled. */
+const CURRENT_ITEM = { current: true } as {};
+
+/** An occurrence as its Series list says it: "No. 3 · Dec 15, 2026", with its due date when that moved apart. */
+function occurrenceMeta(s: Series, t: Task): string {
+	const { n, date } = t.series!;
+	const moved = s.due && t.due !== date ? (t.due ? ` · due ${occurrenceDate(t.due, true)}` : " · no due date") : "";
+	return `No. ${n} · ${occurrenceDate(date, true)}${moved}`;
+}
+
 /**
- * A repeating task's series in the drawer: where this occurrence stands, what comes next, and its
- * occurrences by number (each as rich as its row; a click goes there). The one shown here is
- * marked (a filled dot where the others have a ring) and bold. A long series lists a window
- * around this one until the person asks for all of it (`whole`).
+ * A repeating task's series in the drawer: its occurrences by number (each as rich as its row; a
+ * click goes there), then what comes next, as the line's continuation. The one shown here is
+ * `current` (its dot filled) and bold. A long series lists a window around this one until the
+ * person asks for all of it (`whole`).
  */
 export function seriesCard(data: Data, task: Task, now: number, whole = false): Node | undefined {
 	const s = seriesOf(data, task);
@@ -878,19 +876,17 @@ export function seriesCard(data: Data, task: Task, now: number, whole = false): 
 		const item = relatedItem(data, t, now);
 		const here = t.id === task.id;
 		const style: TextStyle | undefined = "titleStyle" in item ? item.titleStyle : undefined;
-		return { ...item, icon: here ? "circle-dot" : "circle", meta: `No. ${t.series!.n} · ${occurrenceDate(t.series!.date, true)}`, ...(here && { titleStyle: { ...style, bold: true } }) };
+		return { ...item, meta: occurrenceMeta(s, t), ...(here && { ...CURRENT_ITEM, titleStyle: { ...style, bold: true } }) };
 	});
 	const long = all.length > SERIES_LISTED;
+	const next = seriesNext(data, task, now);
 	return {
 		type: "card",
 		id: "series",
-		title: `Series · ${all.length} occurrence${all.length === 1 ? "" : "s"}`,
+		title: `Series · ${all.length}${s.rule.count ? ` of ${s.rule.count}` : ""} occurrence${(s.rule.count ?? all.length) === 1 ? "" : "s"}`,
+		...(shown.length < all.length && { description: `No. ${shown[0]!.series!.n} to ${shown.at(-1)!.series!.n}` }),
 		...(long && { actions: [whole ? SHOW_FEWER_SERIES : SHOW_ALL_SERIES(all.length)] }),
-		children: [
-			...[seriesPlace(data, task), seriesNext(data, task, now)].filter((line): line is string => !!line).map((text) => ({ type: "text" as const, text, tone: "muted" as const })),
-			...(shown.length < all.length ? [{ type: "text" as const, text: `Showing No. ${shown[0]!.series!.n} to ${shown.at(-1)!.series!.n}, ${shown.length} of ${all.length}`, tone: "muted" as const }] : []),
-			{ type: "list", id: "series", open: GO_TO_TASK, items },
-		],
+		children: [{ type: "list", id: "series", open: GO_TO_TASK, items }, ...(next ? [{ type: "text" as const, text: next, tone: "muted" as const }] : [])],
 	};
 }
 

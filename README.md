@@ -320,12 +320,12 @@ of time. Counting from settling, settling the newest occurrence dates the next o
   a repeating task (or above one) can't repeat itself.
 
 A repeating task's row has a repeat mark. In its drawer, **Counts from** and **Appears** sit
-indented under Repeats, and a **Series** section says which occurrence it is (`Occurrence 3 · made
-for Mon, Dec 15, 2026`), what comes next (`Next: due Fri, Dec 10, 2027, appearing Dec 3, 2027 at
-9:00 AM`, or how it ended), and lists its occurrences by number, each as in the list: the one
-you're looking at has a filled dot and bold name, the others a ring; click one to go to it. A long
-series lists ten around this one (the two before it, then on to the newest) until **Show all**,
-in the section's header, lists every one (**Show fewer** goes back).
+indented under Repeats, and a **Series** section lists its occurrences by number and the date each
+was made for (`No. 3 · Dec 15, 2026`, with its due date when that moved), each as in the list: the
+one you're looking at has a filled dot and a bold name; click another to go to it. Under them,
+what comes next (`Next: due Fri, Dec 10, 2027, appearing Dec 3, 2027 at 9:00 AM`, or how it
+ended). A long series lists ten around this one (the two before it, then on to the newest) until
+**Show all**, in the section's header, lists every one (**Show fewer** goes back).
 
 ### Stalling
 
