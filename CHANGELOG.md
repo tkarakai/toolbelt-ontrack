@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The Series section numbers its occurrences (`3. #15 Pay rent`) and ends with the next one, drawn dashed because it isn't made yet, with **Make now** to make it ahead of its date (it stays due on its date; Undo takes it back). While the next waits on settling the newest, it says so instead.
 - **Counts from** is now **Next one**: *On schedule* or *After I settle the last one*. With the latter, the week or month you settle in counts as done, and the next occurrence falls a full period on: "every other Friday", settled on a Wednesday, is the Friday two weeks later (it was that same week's Friday); "every Mon and Thu" is next week's Monday.
 - When occurrences of a repeating task are made while OnTrack is open, a toast says which (with **Show** to go there); a change that offers Undo keeps its Undo and says it there.
 - **Repeating tasks, redone as a series.** A repeating task is now a series: one rule, shared by all its occurrences, each a task of its own. Every occurrence shows the same **Repeats**, **Next one** and **Appears**, and you can change them from any of them; a change applies to occurrences still to come.

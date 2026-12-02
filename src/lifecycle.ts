@@ -865,6 +865,21 @@ export function extendSeries(data: Data, now: number): number[] {
 	return made;
 }
 
+/**
+ * Makes the series' next occurrence now, ahead of its date (Make now): the same occurrence its
+ * date would make, still due on that date, read (the person made it); the next date moves on as
+ * usual. Refused while there's no next date (counting from settling, until the newest is settled).
+ */
+export function makeNextNow(data: Data, id: number, now: number): Task {
+	const s = seriesOf(data, findTask(data, id)) ?? fail("It isn't repeating.");
+	const u = upcoming(data, s, now);
+	if ("waiting" in u) fail(`The next one is dated when you settle #${u.waiting.id}.`);
+	if ("ended" in u) fail("Its series has nothing more to come.");
+	const made = makeOccurrence(data, s, now);
+	markRead(made);
+	return made;
+}
+
 /** What the repeat fields change: the rule (null stops it), what it counts from, how early occurrences appear. */
 export type RepeatInput = { rule?: Recurrence | null; from?: Series["from"]; lead?: number };
 

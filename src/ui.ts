@@ -854,19 +854,40 @@ const SHOW_FEWER_SERIES: Action = { id: "series-fewer", label: "Show fewer", ico
 
 /** The list item standing for what's shown (`ListItem.current`, ToolBelt 0.16): its dot on the section's line is filled. */
 const CURRENT_ITEM = { current: true } as {};
+/** An item's place in a sequence, before everything else on its title line (`ListItem.number`, ToolBelt 0.16). */
+const numbered = (n: number) => ({ number: `${n}.` }) as {};
+/** An item that isn't there yet (`ListItem.planned`, ToolBelt 0.16): dashed, its actions as buttons. */
+const PLANNED_ITEM = { planned: true } as {};
+/** The planned next occurrence's button: makes it now, ahead of its date. */
+const MAKE_NEXT: Action = { id: "series-make-next", label: "Make now", icon: "plus" };
 
-/** An occurrence as its Series list says it: "No. 3 · Dec 15, 2026", with its due date when that moved apart. */
+/** The date an occurrence was made for, with its due date when that moved apart: "Dec 15, 2026 · due Dec 17, 2026". */
 function occurrenceMeta(s: Series, t: Task): string {
-	const { n, date } = t.series!;
+	const { date } = t.series!;
 	const moved = s.due && t.due !== date ? (t.due ? ` · due ${occurrenceDate(t.due, true)}` : " · no due date") : "";
-	return `No. ${n} · ${occurrenceDate(date, true)}${moved}`;
+	return `${occurrenceDate(date, true)}${moved}`;
+}
+
+/**
+ * The next occurrence as a planned (dashed) item at the end of the list: its number, the newest
+ * one's name, its date (and when it appears), and Make now; or, counting from settling while the
+ * newest is open, that settling it dates the next (no button). None once the series has ended.
+ */
+function nextItem(data: Data, s: Series, task: Task, now: number) {
+	const u = upcoming(data, s, now);
+	if ("ended" in u) return undefined;
+	const newest = newestOf(data, s.id);
+	const base = { id: "next", title: newest.name, ...numbered(s.last + 1), ...PLANNED_ITEM };
+	if ("waiting" in u) return { ...base, meta: `dated when you settle ${u.waiting.id === task.id ? "this one" : `#${u.waiting.id}`}` };
+	const appears = s.due && s.lead ? ` · appears ${occurrenceDate(localStamp(appearsAt(s, u.next), false), true)}` : "";
+	return { ...base, meta: `${s.due ? "due " : "on "}${occurrenceDate(u.next, true)}${appears}`, actions: [MAKE_NEXT] };
 }
 
 /**
  * A repeating task's series in the drawer: its occurrences by number (each as rich as its row; a
- * click goes there), then what comes next, as the line's continuation. The one shown here is
- * `current` (its dot filled) and bold. A long series lists a window around this one until the
- * person asks for all of it (`whole`).
+ * click goes there), then the next one, planned (dashed), with Make now; or how the series ended.
+ * The one shown here is `current` (its dot filled) and bold. A long series lists a window around
+ * this one until the person asks for all of it (`whole`); the next shows when the newest does.
  */
 export function seriesCard(data: Data, task: Task, now: number, whole = false): Node | undefined {
 	const s = seriesOf(data, task);
@@ -877,17 +898,18 @@ export function seriesCard(data: Data, task: Task, now: number, whole = false): 
 		const item = relatedItem(data, t, now);
 		const here = t.id === task.id;
 		const style: TextStyle | undefined = "titleStyle" in item ? item.titleStyle : undefined;
-		return { ...item, meta: occurrenceMeta(s, t), ...(here && { ...CURRENT_ITEM, titleStyle: { ...style, bold: true } }) };
+		return { ...item, ...numbered(t.series!.n), meta: occurrenceMeta(s, t), ...(here && { ...CURRENT_ITEM, titleStyle: { ...style, bold: true } }) };
 	});
+	const next = shown.at(-1) === all.at(-1) ? nextItem(data, s, task, now) : undefined;
+	const ended = "ended" in upcoming(data, s, now) ? seriesNext(data, task, now) : undefined;
 	const long = all.length > SERIES_LISTED;
-	const next = seriesNext(data, task, now);
 	return {
 		type: "card",
 		id: "series",
 		title: `Series · ${all.length}${s.rule.count ? ` of ${s.rule.count}` : ""} occurrence${(s.rule.count ?? all.length) === 1 ? "" : "s"}`,
 		...(shown.length < all.length && { description: `No. ${shown[0]!.series!.n} to ${shown.at(-1)!.series!.n}` }),
 		...(long && { actions: [whole ? SHOW_FEWER_SERIES : SHOW_ALL_SERIES(all.length)] }),
-		children: [{ type: "list", id: "series", open: GO_TO_TASK, items }, ...(next ? [{ type: "text" as const, text: next, tone: "muted" as const }] : [])],
+		children: [{ type: "list", id: "series", open: GO_TO_TASK, items: next ? [...items, next] : items }, ...(ended ? [{ type: "text" as const, text: ended, tone: "muted" as const }] : [])],
 	};
 }
 

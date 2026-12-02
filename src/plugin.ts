@@ -73,6 +73,8 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	let answer: Record<string, unknown> | undefined;
 	/** The event being handled names nothing OnTrack does (not handled). */
 	let unknown = false;
+	/** The event being handled already said, in its own toast, which occurrence it made. */
+	let saidMade = false;
 	/** The day the list was last drawn for: due groups move on at midnight. */
 	let drawnDay = new Date(now()).toDateString();
 
@@ -599,6 +601,13 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				setDialog({ kind: "relate", from: model.findTask(data, rowId()).id, type: data.relationTypes[0]?.id ?? "", to: "" });
 				return false;
 			// A relation followed from the drawer: select that task in the table.
+			// The Series section's planned next occurrence: made now, ahead of its date.
+			case "series-make-next": {
+				const made = life.makeNextNow(data, rowId(), t);
+				offerUndo(c, `Made #${made.id} ${made.name} early, occurrence ${made.series!.n}${made.due ? `, due ${friendlyDue(made.due, t)}` : ""}`, before);
+				saidMade = true;
+				return true;
+			}
 			// A long Series section, whole or around the task shown (this instance's view only).
 			case "series-all":
 			case "series-fewer": {
@@ -825,6 +834,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			const offered = undo;
 			answer = undefined;
 			unknown = false;
+			saidMade = false;
 			try {
 				// Catch up with the clock first (a start date may have come since the last timer).
 				const had = occurrenceIds();
@@ -859,7 +869,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 					badge(c);
 					schedule();
 				}
-				if (made.length) announce(c, made, undo && undo !== offered ? undo : undefined);
+				if (made.length && !saidMade) announce(c, made, undo && undo !== offered ? undo : undefined);
 				if (unknown) return false;
 				return answer && { data: answer };
 			} catch (e) {

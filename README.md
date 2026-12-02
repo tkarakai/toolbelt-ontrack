@@ -323,11 +323,13 @@ of time. With *After I settle the last one*, settling the newest occurrence date
   a repeating task (or above one) can't repeat itself.
 
 A repeating task's row has a repeat mark. In its drawer, **Next one** and **Appears** sit
-indented under Repeats, and a **Series** section lists its occurrences by number and the date each
-was made for (`No. 3 · Dec 15, 2026`, with its due date when that moved), each as in the list: the
-one you're looking at has a filled dot and a bold name; click another to go to it. Under them,
-what comes next (`Next: due Fri, Dec 10, 2027, appearing Dec 3, 2027 at 9:00 AM`, or how it
-ended). A long series lists ten around this one (the two before it, then on to the newest) until
+indented under Repeats, and a **Series** section lists its occurrences, numbered (`3. #15 Pay
+rent`), each with the date it was made for (and its due date when that moved) and as in the list:
+the one you're looking at has a filled dot and a bold name; click another to go to it. Last comes
+the next one, drawn dashed because it isn't made yet (`4. Pay rent · due Feb 1, 2027 · appears
+Jan 18, 2027`), with **Make now** to make it ahead of its date (still due on it; Undo takes it
+back). While the next waits on settling the newest, it says so and has no button; once the series
+has ended, the section says how. A long series lists ten around this one (the two before it, then on to the newest) until
 **Show all**, in the section's header, lists every one (**Show fewer** goes back).
 
 ### Stalling

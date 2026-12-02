@@ -4,7 +4,7 @@ import { fakeHost } from "@toolbelt/sdk/testing";
 import { normalizeFilters } from "../src/display";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
-import { occurrenceDate, stamp, STATE_ICONS } from "../src/ui";
+import { occurrenceDate, STATE_ICONS } from "../src/ui";
 
 /** The tests' wait before a selected task reads (the real one is READ_AFTER_MS). */
 const READ_MS = 100;
@@ -290,9 +290,13 @@ test("a repeating task: set in the drawer, its series shown on every occurrence,
 	const card = () => paneNode("1", "series");
 	const lines = () => card().children.filter((n: any) => n.type === "text").map((n: any) => n.text);
 	expect(card().title).toBe("Series · 1 occurrence");
-	// Its occurrences, then what comes next, as the list's continuation.
-	expect(card().children.map((n: any) => n.type)).toEqual(["list", "text"]);
-	expect(lines()).toEqual([`Next: due ${occurrenceDate("2027-12-10")}, appearing ${stamp(new Date(2027, 11, 3, 9, 0).getTime(), START)}`]);
+	// Its occurrences, numbered, then the next one, planned (dashed), with Make now.
+	expect(card().children.map((n: any) => n.type)).toEqual(["list"]);
+	expect(card().children[0].items.map((i: any) => [i.id, i.number, i.planned, i.meta, i.actions?.map((a: any) => a.id)])).toEqual([
+		["rel:1", "1.", undefined, occurrenceDate("2026-12-10", true), undefined],
+		["next", "2.", true, `due ${occurrenceDate("2027-12-10", true)} · appears ${occurrenceDate("2027-12-03", true)}`, ["series-make-next"]],
+	]);
+	expect(lines()).toEqual([]);
 	// Settling makes nothing: next year's comes when its date does.
 	const settled = await event("settle", { rowId: "1" });
 	expect((settled.records ?? []).some((r: any) => r.kind === "add")).toBe(false);
@@ -306,9 +310,9 @@ test("a repeating task: set in the drawer, its series shown on every occurrence,
 	expect(field("repeat", "4").value).toEqual(rule);
 	expect(field("repeat", "4").description).toBe("The rule of all 2 occurrences in this series. Changes apply to occurrences still to come.");
 	// The one shown is current (its dot filled) and bold.
-	expect(paneNode("4", "series").children[0].items.map((i: any) => [i.id, i.current, i.meta, i.titleStyle?.bold])).toEqual([
-		["rel:1", undefined, `No. 1 · ${occurrenceDate("2026-12-10", true)}`, undefined],
-		["rel:4", true, `No. 2 · ${occurrenceDate("2027-12-10", true)}`, true],
+	expect(paneNode("4", "series").children[0].items.slice(0, 2).map((i: any) => [i.id, i.number, i.current, i.meta, i.titleStyle?.bold])).toEqual([
+		["rel:1", "1.", undefined, occurrenceDate("2026-12-10", true), undefined],
+		["rel:4", "2.", true, occurrenceDate("2027-12-10", true), true],
 	]);
 	// Its sub-fields are indented under Repeats.
 	expect([field("repeatFrom", "4").indent, field("repeatLead", "4").indent]).toEqual([true, true]);
@@ -349,7 +353,7 @@ test("a long series lists a window around the occurrence shown; Show all lists e
 	const navigations = host!.messages.filter((m: any) => m.type === "navigate").length;
 	await event("go-to-task", { id: newest.id }, "toast");
 	expect(host!.messages.filter((m: any) => m.type === "navigate").slice(navigations)).toEqual([expect.objectContaining({ screen: "tasks", select: String(newest.id) })]);
-	const listed = (row: string) => paneNode(row, "series").children[0].items.map((i: any) => i.meta.split(" · ")[0]);
+	const listed = (row: string) => paneNode(row, "series").children[0].items.filter((i: any) => !i.planned).map((i: any) => `No. ${i.number.replace(".", "")}`);
 	const card = (row: string) => paneNode(row, "series");
 	// Occurrence 1: it and the nine after it.
 	expect(listed("1")).toEqual(["No. 1", "No. 2", "No. 3", "No. 4", "No. 5", "No. 6", "No. 7", "No. 8", "No. 9", "No. 10"]);
@@ -364,6 +368,18 @@ test("a long series lists a window around the occurrence shown; Show all lists e
 	expect(card("1").actions).toEqual([{ id: "series-fewer", label: "Show fewer", icon: "chevrons-down-up" }]);
 	await event("series-fewer", { rowId: eighth });
 	expect(listed("1")).toHaveLength(10);
+	// Occurrence 15 lists the planned 16th; Make now makes it, ahead of its date, and offers Undo.
+	const newestRow = String(newest.id);
+	const planned = paneNode(newestRow, "series").children[0].items.at(-1);
+	expect(planned).toMatchObject({ id: "next", number: "16.", planned: true, actions: [{ id: "series-make-next", label: "Make now" }] });
+	const made = await event("series-make-next", { row: "next", rowId: newestRow });
+	const sixteenth = saved.at(-1)!.tasks.find((t) => t.series?.n === 16)!;
+	expect(sixteenth).toMatchObject({ state: "todo", unread: false, series: { n: 16, date: "2026-11-29" } });
+	expect(made.records).toEqual(expect.arrayContaining([expect.objectContaining({ row: String(sixteenth.id), kind: "add" })]));
+	expect(toasts().at(-1)).toMatchObject({ text: `Made #${sixteenth.id} Write spec early, occurrence 16`, action: { id: "undo" } });
+	expect(saved.at(-1)!.series[0]!.next).toBe("2026-11-30");
+	await event("undo", undoPayload(), "toast");
+	expect(saved.at(-1)!.tasks.some((t) => t.series?.n === 16)).toBe(false);
 });
 
 test("New task can repeat from the start; the Edit dialog changes or stops its series' rule", async () => {

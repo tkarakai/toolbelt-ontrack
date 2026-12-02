@@ -86,6 +86,7 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	"delete-update": { effect: "destructive" },
 	// Following a relation selects that task.
 	"open-task": view(),
+	"series-make-next": write("Makes the next occurrence of the drawer task's repeating series now, ahead of its date (still due on it); the series' next date moves on. Not while the next waits on settling the newest occurrence."),
 	"series-all": view(),
 	"series-fewer": view(),
 	"open-related": view(),

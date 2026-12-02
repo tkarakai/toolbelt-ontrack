@@ -323,10 +323,13 @@ The drawer's `task` form has `repeat` (a `recurrence` field: value the series' r
 the newest occurrence's date, else the due date or start, `none` "Doesn't repeat", a `description`
 on an occurrence saying it's the series' rule), then `repeatFrom` and, with `due`, `repeatLead`
 (`repeatFields`); the Due field on an occurrence says whether it moves the schedule (`dueNote`). The
-`series` card (`seriesCard`) has a `list` of occurrences (`rel:<id>` items, `occurrenceMeta` as meta:
-`No. 3 · Dec 15, 2026`, and the due date when it moved; this one `current` (ToolBelt 0.16 fills its
-dot on the section's line) and bold; `open` goes there, and does nothing for this one), then
-`seriesNext`. Over `SERIES_LISTED` (10), `seriesWindow` lists the two before this one and on to the
+`series` card (`seriesCard`) has a `list` of occurrences (`rel:<id>` items, `number` `3.`,
+`occurrenceMeta` as meta: the date made for, and the due date when it moved; this one `current`
+(ToolBelt 0.16 fills its dot on the section's line) and bold; `open` goes there, and does nothing
+for this one), then `nextItem`: the next one as a `planned` item (id `next`, dashed in ToolBelt
+0.16) with `series-make-next` (Make now: `makeNextNow` makes that occurrence now, read, and the next
+date moves on; it offers Undo), or, waiting on settling, saying so without a button. An ended
+series gets `seriesNext`'s line instead. Over `SERIES_LISTED` (10), `seriesWindow` lists the two before this one and on to the
 newest (the card's description says which numbers), and the card offers `series-all` /
 `series-fewer`; the plugin keeps which series each screen instance shows whole
 (`wholeSeries`, `View.allSeries`, applied by `withAllSeries`). `repeatFrom` and `repeatLead` are
