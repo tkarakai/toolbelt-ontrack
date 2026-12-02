@@ -45,6 +45,9 @@ const LEADS: { value: number; label: string }[] = [
 /** The Appears field's choices, with `lead` among them even when it isn't one of the usual ones. */
 const leadOptions = (lead: number) => [...(LEADS.some((l) => l.value === lead) ? [] : [{ value: lead, label: `${span(lead * 60_000)} before` }]), ...LEADS].map((l) => ({ value: String(l.value), label: l.label }));
 
+/** A sub-field of the one before it (`Field.indent`, ToolBelt 0.16): indented under it. */
+const SUB_FIELD = { indent: true } as {};
+
 /**
  * The fields that edit a repeat (form `task` in the drawer, `task-draft` in the dialogs): the rule
  * (the `recurrence` field, its preview counted from `anchor`), and once there is one, what it counts
@@ -60,13 +63,14 @@ export function repeatFields(r: RepeatDraft, anchor: string | undefined, due: bo
 						type: "select" as const,
 						id: "repeatFrom",
 						label: "Counts from",
+						...SUB_FIELD,
 						value: r.from,
 						options: [
 							{ value: "schedule", label: "The schedule" },
 							{ value: "settled", label: "When I settle it" },
 						],
 					},
-					...(due ? [{ type: "select" as const, id: "repeatLead", label: "Appears", value: String(r.lead), options: leadOptions(r.lead) }] : []),
+					...(due ? [{ type: "select" as const, id: "repeatLead", label: "Appears", value: String(r.lead), options: leadOptions(r.lead), ...SUB_FIELD }] : []),
 				]
 			: []),
 	];
@@ -250,7 +254,7 @@ export const updateDraft = (u: Update, closeAfter?: boolean): UpdateDraft => ({ 
  * `createRelated`: the host offers a `tags` field's `create` (`ui.tag-create`), so the drawer's
  * Related picker can start a new related task.
  */
-export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean };
+export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[] };
 
 /**
  * The Watch dialog's fields as shown: who it waits on, a `repeat` choice (see `REPEATS`) and the
@@ -821,8 +825,8 @@ function familyCards(data: Data, task: Task, now: number): Node[] {
 			type: "card" as const,
 			id: `rel-${id}`,
 			title: id === "children" ? title : `${title} · ${tasks.length}`,
-			// No icons (the state pill says it); `inset` keeps their space, indenting the rows.
-			children: [{ type: "list" as const, id: `rel-${id}`, open: GO_TO_TASK, inset: true, items: tasks.map((t) => relatedItem(data, t, now)) }],
+			// No icons (the state pill says it); the section's line sets the rows in.
+			children: [{ type: "list" as const, id: `rel-${id}`, open: GO_TO_TASK, items: tasks.map((t) => relatedItem(data, t, now)) }],
 		}));
 }
 
@@ -841,31 +845,51 @@ function relatedItem(data: Data, t: Task, now: number) {
 	};
 }
 
-/** Occurrences a series card lists: the newest ones, the rest counted. */
-const SERIES_LISTED = 12;
+/** How many occurrences a Series section lists before it offers Show all. */
+export const SERIES_LISTED = 10;
+
+/**
+ * Which of a series' occurrences its section lists around `task`: all of them when they're few
+ * (or `all`); otherwise the two before it, it, and those after it, `SERIES_LISTED` in all.
+ */
+export function seriesWindow(all: Task[], task: Task, whole = false): Task[] {
+	if (whole || all.length <= SERIES_LISTED) return all;
+	const at = Math.max(0, all.findIndex((t) => t.id === task.id));
+	const start = Math.max(0, Math.min(at - 2, all.length - SERIES_LISTED));
+	return all.slice(start, start + SERIES_LISTED);
+}
+
+/** Show all and Show fewer, in a long Series section's header. */
+const SHOW_ALL_SERIES = (count: number): Action => ({ id: "series-all", label: `Show all ${count}`, icon: "chevrons-up-down" });
+const SHOW_FEWER_SERIES: Action = { id: "series-fewer", label: "Show fewer", icon: "chevrons-down-up" };
 
 /**
  * A repeating task's series in the drawer: where this occurrence stands, what comes next, and its
- * occurrences by number (each as rich as its row; a click goes there), this one in bold.
+ * occurrences by number (each as rich as its row; a click goes there). The one shown here is
+ * marked (a filled dot where the others have a ring) and bold. A long series lists a window
+ * around this one until the person asks for all of it (`whole`).
  */
-function seriesCard(data: Data, task: Task, now: number): Node | undefined {
+export function seriesCard(data: Data, task: Task, now: number, whole = false): Node | undefined {
 	const s = seriesOf(data, task);
 	if (!s) return undefined;
 	const all = occurrencesOf(data, s.id);
-	const shown = all.slice(-SERIES_LISTED);
+	const shown = seriesWindow(all, task, whole);
 	const items = shown.map((t) => {
 		const item = relatedItem(data, t, now);
+		const here = t.id === task.id;
 		const style: TextStyle | undefined = "titleStyle" in item ? item.titleStyle : undefined;
-		return { ...item, meta: `No. ${t.series!.n} · ${occurrenceDate(t.series!.date, true)}`, ...(t.id === task.id && { titleStyle: { ...style, bold: true } }) };
+		return { ...item, icon: here ? "circle-dot" : "circle", meta: `No. ${t.series!.n} · ${occurrenceDate(t.series!.date, true)}`, ...(here && { titleStyle: { ...style, bold: true } }) };
 	});
+	const long = all.length > SERIES_LISTED;
 	return {
 		type: "card",
 		id: "series",
 		title: `Series · ${all.length} occurrence${all.length === 1 ? "" : "s"}`,
+		...(long && { actions: [whole ? SHOW_FEWER_SERIES : SHOW_ALL_SERIES(all.length)] }),
 		children: [
 			...[seriesPlace(data, task), seriesNext(data, task, now)].filter((line): line is string => !!line).map((text) => ({ type: "text" as const, text, tone: "muted" as const })),
-			...(all.length > shown.length ? [{ type: "text" as const, text: `${all.length - shown.length} earlier not listed`, tone: "muted" as const }] : []),
-			{ type: "list", id: "series", open: GO_TO_TASK, inset: true, items },
+			...(shown.length < all.length ? [{ type: "text" as const, text: `Showing No. ${shown[0]!.series!.n} to ${shown.at(-1)!.series!.n}, ${shown.length} of ${all.length}`, tone: "muted" as const }] : []),
+			{ type: "list", id: "series", open: GO_TO_TASK, items },
 		],
 	};
 }
@@ -966,6 +990,18 @@ const withNewRelated = (rows: Row[]): Row[] =>
 		...(r.children && { children: withNewRelated(r.children) }),
 	}));
 
+/** Rows whose task's series the person chose to see whole (Show all): its Series section lists every occurrence. */
+const withAllSeries = (data: Data, rows: Row[], ids: Set<number>, now: number): Row[] =>
+	rows.map((r) => {
+		const task = data.tasks.find((t) => t.id === Number(r.context ?? r.id));
+		const whole = task?.series && ids.has(task.series.id);
+		return {
+			...r,
+			...(r.pane && whole && { pane: r.pane.map((n) => (n.type === "card" && n.id === "series" ? seriesCard(data, task!, now, true)! : n)) }),
+			...(r.children && { children: withAllSeries(data, r.children, ids, now) }),
+		};
+	});
+
 /** Rows with their task's History section in the drawer (a context row's is its task's). */
 const withHistory = (rows: Row[]): Row[] =>
 	rows.map((r) => ({
@@ -1030,6 +1066,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 	}
 	if (view.createRelated) rows = withNewRelated(rows);
 	if (view.history) rows = withHistory(rows);
+	if (view.allSeries?.length) rows = withAllSeries(data, rows, new Set(view.allSeries), now);
 	const filters = data.filters.map((f) => filterNode(data, f, pool, now));
 	return {
 		type: "page",

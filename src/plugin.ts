@@ -53,6 +53,8 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	 * screen fills dialogs in an instance of its own, which closes with it.
 	 */
 	const dialogs = new Map<string, Dialog>();
+	/** Per screen instance: the series whose Series section lists every occurrence (Show all). */
+	const wholeSeries = new Map<string, Set<number>>();
 	/** The view declarations last sent, to send them again only when they change. */
 	let declared = "";
 	/**
@@ -307,7 +309,8 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 	const screenView = (v: SdkView): View => {
 		const subtasks = v.controls.subtasks as model.SubtaskMode | undefined;
 		const dialog = dialogs.get(v.instance);
-		return { search: v.search, filters: v.filters, arrange: v.arrange, ...(subtasks && model.SUBTASK_MODES.includes(subtasks) && { subtasks }), ...(dialog && { dialog }) };
+		const whole = wholeSeries.get(v.instance);
+		return { search: v.search, filters: v.filters, arrange: v.arrange, ...(subtasks && model.SUBTASK_MODES.includes(subtasks) && { subtasks }), ...(dialog && { dialog }), ...(whole?.size && { allSeries: [...whole] }) };
 	};
 
 	/** Saves and updates after a change the clock made since the last look. */
@@ -568,9 +571,22 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				setDialog({ kind: "relate", from: model.findTask(data, rowId()).id, type: data.relationTypes[0]?.id ?? "", to: "" });
 				return false;
 			// A relation followed from the drawer: select that task in the table.
+			// A long Series section, whole or around the task shown (this instance's view only).
+			case "series-all":
+			case "series-fewer": {
+				const task = model.findTask(data, rowId());
+				if (!task.series) return false;
+				const whole = wholeSeries.get(instance) ?? new Set<number>();
+				if (name === "series-all") whole.add(task.series.id);
+				else whole.delete(task.series.id);
+				wholeSeries.set(instance, whole);
+				return false;
+			}
 			case "open-task":
 			case "open-related": {
 				const id = name === "open-task" ? Number(String(p?.item ?? "").replace(/^rel:/, "")) : relatedId(String(p?.value ?? ""));
+				// The occurrence the drawer already shows: nothing to go to.
+				if (name === "open-task" && p?.list === "series" && id === rowId()) return false;
 				const task = model.findTask(data, id ?? Number.NaN);
 				// Where the sender sees it, maybe only as a parent standing in another group (`c<id>@<group>`).
 				const row = shownRow(ev.view, task.id, t);

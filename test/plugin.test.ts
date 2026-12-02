@@ -303,10 +303,18 @@ test("a repeating task: set in the drawer, its series shown on every occurrence,
 	// Both occurrences show the same rule and the same series, listed by number.
 	expect(field("repeat", "4").value).toEqual(rule);
 	expect(field("repeat", "4").description).toBe("The rule of all 2 occurrences in this series. Changes apply to occurrences still to come.");
-	expect(paneNode("4", "series").children.at(-1).items.map((i: any) => [i.id, i.meta, i.titleStyle?.bold])).toEqual([
-		["rel:1", `No. 1 · ${occurrenceDate("2026-12-10", true)}`, undefined],
-		["rel:4", `No. 2 · ${occurrenceDate("2027-12-10", true)}`, true],
+	// The one shown is marked: a filled dot where the others have a ring, and bold.
+	expect(paneNode("4", "series").children.at(-1).items.map((i: any) => [i.id, i.icon, i.meta, i.titleStyle?.bold])).toEqual([
+		["rel:1", "circle", `No. 1 · ${occurrenceDate("2026-12-10", true)}`, undefined],
+		["rel:4", "circle-dot", `No. 2 · ${occurrenceDate("2027-12-10", true)}`, true],
 	]);
+	// Its sub-fields are indented under Repeats.
+	expect([field("repeatFrom", "4").indent, field("repeatLead", "4").indent]).toEqual([true, true]);
+	// Clicking the one the drawer shows goes nowhere (no navigation, no complaint).
+	const navigations = host!.messages.filter((m) => m.type === "navigate").length;
+	const complaints = toasts().length;
+	await event("open-task", { list: "series", item: "rel:4", rowId: "4" });
+	expect([host!.messages.filter((m) => m.type === "navigate").length, toasts().length]).toEqual([navigations, complaints]);
 	// Changed from the first occurrence, the rule changes on the second too: recorded there by us.
 	const rule15 = { ...rule, byMonthDay: [15] };
 	const changed = await event("field", { form: "task", field: "repeat", value: rule15, rowId: "1" });
@@ -324,6 +332,30 @@ test("a repeating task: set in the drawer, its series shown on every occurrence,
 	await event("delete", { rowId: "1" });
 	expect(saved.at(-1)!.series).toEqual([]);
 	expect(toasts().at(-1).text).toBe("Deleted #1 and its repeat");
+});
+
+test("a long series lists a window around the occurrence shown; Show all lists every one, in this view only", async () => {
+	const { saved, event } = await start(fixture());
+	await event("field", { form: "task", field: "repeat", value: { freq: "daily", interval: 1 }, rowId: "1" });
+	// Two weeks on: occurrences 1 to 15.
+	clock = new Date(2026, 10, 28, 12, 0).getTime();
+	await event("mark-read", { rowId: "2" });
+	expect(saved.at(-1)!.series[0]!.last).toBe(15);
+	const listed = (row: string) => paneNode(row, "series").children.at(-1).items.map((i: any) => i.meta.split(" · ")[0]);
+	const card = (row: string) => paneNode(row, "series");
+	// Occurrence 1: it and the nine after it.
+	expect(listed("1")).toEqual(["No. 1", "No. 2", "No. 3", "No. 4", "No. 5", "No. 6", "No. 7", "No. 8", "No. 9", "No. 10"]);
+	expect(card("1").children.map((n: any) => n.text).filter(Boolean).at(-1)).toBe("Showing No. 1 to 10, 10 of 15");
+	expect(card("1").actions).toEqual([{ id: "series-all", label: "Show all 15", icon: "chevrons-up-down" }]);
+	// Occurrence 8: the two before it, it, and those after, to the newest.
+	const eighth = String(saved.at(-1)!.tasks.find((t) => t.series?.n === 8)!.id);
+	expect(listed(eighth)).toEqual(["No. 6", "No. 7", "No. 8", "No. 9", "No. 10", "No. 11", "No. 12", "No. 13", "No. 14", "No. 15"]);
+	await event("series-all", { rowId: "1" });
+	expect(listed("1")).toHaveLength(15);
+	expect(listed(eighth)).toHaveLength(15);
+	expect(card("1").actions).toEqual([{ id: "series-fewer", label: "Show fewer", icon: "chevrons-down-up" }]);
+	await event("series-fewer", { rowId: eighth });
+	expect(listed("1")).toHaveLength(10);
 });
 
 test("New task can repeat from the start; the Edit dialog changes or stops its series' rule", async () => {
@@ -1123,7 +1155,8 @@ test("the drawer lists Parent, Children, Blocked by and Blocks, and following on
 	const cards = (rowId: string) => rows().find((r) => r.id === rowId).pane.filter((n: any) => String(n.id).startsWith("rel-"));
 	expect(cards("1").map((c: any) => c.title)).toEqual(["Children · 0/2 settled"]);
 	const kids = cards("1")[0].children[0];
-	expect(kids).toMatchObject({ type: "list", open: { id: "open-task" }, inset: true });
+	expect(kids).toMatchObject({ type: "list", open: { id: "open-task" } });
+	expect(kids.inset).toBeUndefined();
 	expect(kids.items.map((i: any) => i.id)).toEqual(["rel:2", "rel:3"]);
 	expect(kids.items[1]).toMatchObject({ title: "Fix login bug", prefix: { text: "#3" }, tags: [{ text: "Working on" }, { text: "High" }] });
 	expect(kids.items[1].icon).toBeUndefined();

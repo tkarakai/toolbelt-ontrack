@@ -323,8 +323,12 @@ the newest occurrence's date, else the due date or start, `none` "Doesn't repeat
 on an occurrence saying it's the series' rule), then `repeatFrom` and, with `due`, `repeatLead`
 (`repeatFields`); the Due field on an occurrence says whether it moves the schedule (`dueNote`). The
 `series` card (`seriesCard`) has `seriesPlace` (`Occurrence 3 of 10 · made for …`), `seriesNext` and a
-`list` of the newest 12 occurrences (`rel:<id>` items, `No. 3 · Dec 15, 2026` as meta, this one bold, `open`
-going there). The New task and Edit dialogs keep a `RepeatDraft` (`repeat` on the dialog state)
+`list` of occurrences (`rel:<id>` items, `No. 3 · Dec 15, 2026` as meta; this one bold with icon
+`circle-dot`, the others `circle`; `open` goes there, and does nothing for this one). Over
+`SERIES_LISTED` (10), `seriesWindow` lists the two before this one and on to the newest, and the card
+offers `series-all` / `series-fewer`; the plugin keeps which series each screen instance shows whole
+(`wholeSeries`, `View.allSeries`, applied by `withAllSeries`). `repeatFrom` and `repeatLead` are
+`indent`ed under `repeat` (ToolBelt 0.16; older hosts ignore it). The New task and Edit dialogs keep a `RepeatDraft` (`repeat` on the dialog state)
 with the same fields; Save calls `setTaskRepeat` when it changed. Occurrences' rows carry a `repeat`
 mark. `settle-stop` (Settle and stop repeating, on an open occurrence of a series with more to come:
 `canSettleStop`) stops the rule, then settles through `moveTo`, so it offers Undo. Records show a

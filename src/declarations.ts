@@ -86,6 +86,8 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	"delete-update": { effect: "destructive" },
 	// Following a relation selects that task.
 	"open-task": view(),
+	"series-all": view(),
+	"series-fewer": view(),
 	"open-related": view(),
 	// ── dialogs and toasts ──
 	save: revertible(previewed("The dialog's main button: saves it.")),
