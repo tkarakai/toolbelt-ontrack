@@ -15,7 +15,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, fieldValue, fromTagValues, labelDraft, labelInput, newTaskStart, quickView, relatedEntries, relatedId, relatedValue, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, canSettleStop, fieldValue, fromTagValues, labelDraft, labelInput, newTaskStart, quickView, relatedEntries, relatedId, relatedValue, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
@@ -243,7 +243,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 			if (asks) unknown = true;
 			return moved;
 		}
-		// The repeat's fields: its rule (null stops it), what it counts from, how early copies appear.
+		// The repeat's fields, its series': the rule (null stops it), what it counts from, how early occurrences appear.
 		if (field === "repeat") return life.setTaskRepeat(data, task.id, { rule: (value || null) as Recurrence | null }, t), true;
 		if (field === "repeatFrom") return life.setTaskRepeat(data, task.id, { from: value as "schedule" | "settled" }, t), true;
 		if (field === "repeatLead") return life.setTaskRepeat(data, task.id, { lead: Number(value) }, t), true;
@@ -255,6 +255,8 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		else if (field === "description" || field === "desc") input.desc = String(value);
 		else return false;
 		model.updateTask(data, task.id, input, t);
+		// A series of one starts where its task's due date is.
+		if (field === "due") life.followDue(data, task.id, t);
 		return true;
 	}
 
@@ -282,9 +284,10 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 	/** The Edit dialog's repeat, saved when it changed: a new rule, or what it counts from or how early it appears. */
 	function saveRepeat(id: number, r: RepeatDraft, t: number) {
 		const task = model.findTask(data, id);
-		if (r.rule === null) return void (task.repeat && life.setTaskRepeat(data, id, { rule: null }, t));
-		if (JSON.stringify(r) === JSON.stringify(repeatDraft(task))) return;
-		life.setTaskRepeat(data, id, { rule: r.rule, from: r.from, ...(task.due && { lead: r.lead }) }, t);
+		const was = repeatDraft(data, task);
+		if (JSON.stringify(r) === JSON.stringify(was)) return;
+		if (r.rule === null) return void (was.rule && life.setTaskRepeat(data, id, { rule: null }, t));
+		life.setTaskRepeat(data, id, { rule: r.rule, from: r.from, lead: r.lead }, t);
 	}
 
 	/** Every row id of the Tasks table, nested rows included. */
@@ -474,10 +477,10 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				const task = model.findTask(data, rowId());
 				return moveTo(task, targetOf(name, task), c, surface, instance, before);
 			}
-			// The newest copy of a repeating task, settled with no next copy.
+			// An occurrence of a repeating task, settled, and its series stopped: it ends with its newest occurrence.
 			case "settle-stop": {
 				const task = model.findTask(data, rowId());
-				if (!life.isLive(task)) throw new InvalidInput("It isn't repeating.");
+				if (!canSettleStop(data, task, t)) throw new InvalidInput(task.series ? "Its series has nothing more to come." : "It isn't repeating.");
 				life.setTaskRepeat(data, task.id, { rule: null }, t);
 				return moveTo(task, "settled", c, surface, instance, before);
 			}
@@ -513,8 +516,8 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			}
 			case "edit": {
 				const task = model.findTask(data, rowId());
-				// The newest copy's repeat (or none yet) can change here too; an older copy's is a record.
-				setDialog({ kind: "task", id: task.id, draft: { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } }, ...(!task.repeat || life.editableRepeat(task) ? { repeat: repeatDraft(task) } : {}) });
+				// Its series' repeat (or none yet) can change here too, as in the drawer.
+				setDialog({ kind: "task", id: task.id, draft: { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } }, repeat: repeatDraft(data, task) });
 				return false;
 			}
 			// ── updates ──
@@ -575,10 +578,13 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				if (!c.navigate("tasks", { select: row })) throw new InvalidInput(`Find #${task.id} in the list.`);
 				return false;
 			}
-			case "delete":
-				model.deleteTask(data, rowId(), t);
-				offerUndo(c, `Deleted ${name2(rowId())}`, before);
+			case "delete": {
+				const task = model.findTask(data, rowId());
+				const series = task.series && life.occurrencesOf(data, task.series.id).length === 1;
+				model.deleteTask(data, task.id, t);
+				offerUndo(c, `Deleted ${name2(task.id)}${series ? " and its repeat" : ""}`, before);
 				return true;
+			}
 			case "new-label":
 				setDialog({ kind: "label", draft: labelDraft() });
 				return false;
@@ -612,6 +618,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				if (dialog.kind === "task") {
 					if (dialog.id) {
 						model.updateTask(data, dialog.id, dialog.draft, t);
+						life.followDue(data, dialog.id, t);
 						if (dialog.repeat) saveRepeat(dialog.id, dialog.repeat, t);
 					}
 					else {
@@ -779,15 +786,17 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 					c.toast(`#${id} is back in Working on`, "success");
 					changed = true;
 				}
-				// A repeating task settled, or given a rule whose date came: its next copy, now, so it's recorded.
+				// A repeating task whose next date came (settled, counting from settling): that occurrence, now, so it's recorded.
 				if (life.extendSeries(data, now()).length) changed = true;
 				// Labels come and go; the stored filter row follows them.
 				data.filters = display.normalizeFilters(data);
 				// What it changed, row by row. ToolBelt records form fields itself.
-				// A form field's own change is ToolBelt's to record; the tasks it added (a repeat's copies) are ours.
+				// A form field's own change is ToolBelt's to record; what it did elsewhere is ours (a
+				// series' rule changed from one occurrence shows on the others, an occurrence it made).
 				if (changed) {
 					const list = records.changes(base, data, now(), payload?.rowId !== undefined ? rowTask(payload) : undefined);
-					record(c, name === "field" ? list.filter((r) => r.kind === "add") : list, ACTIONS[name]?.revert === true);
+					const own = name === "field" && payload?.form === "task" && payload?.rowId !== undefined ? String(rowTask(payload)) : undefined;
+					record(c, name === "field" ? list.filter((r) => r.kind === "add" || r.kind === "remove" || (own !== undefined && r.row !== own)) : list, ACTIONS[name]?.revert === true);
 				}
 				// A later change withdraws the standing Undo, which would discard it.
 				if (undo && undo === offered && (changed || timed)) undo = undefined;

@@ -10,7 +10,7 @@ import { STATUS_LABELS } from "./display";
 import * as life from "./lifecycle";
 import * as model from "./model";
 import { InvalidInput, type Data, type Task, type TaskState } from "./model";
-import { friendlyDue, labelInput, newTaskStart, REPEATS, relatedId, stateLabel, type Dialog, type WatchDialog } from "./ui";
+import { canSettleStop, friendlyDue, labelInput, newTaskStart, REPEATS, relatedId, stateLabel, type Dialog, type WatchDialog } from "./ui";
 
 /** When a Schedule dialog's draft brings the task back (its date at 9:00 when it has no time). */
 export function snoozeUntil(dialog: Extract<Dialog, { kind: "snooze" }>): number {
@@ -80,7 +80,7 @@ const movement = (from: TaskState, to: TaskState) => (from === to ? `it stays in
 
 /**
  * Other tasks the change brings to the person's attention (a settle unblocking them), and the
- * copies it makes of a repeating task (its next copy, and that copy's subtasks).
+ * occurrences it makes of a repeating task (one whose date came, and its subtasks).
  */
 function sideEffects(before: Data, after: Data, id: number, now: number): string {
 	const made = life.extendSeries(after, now);
@@ -90,7 +90,7 @@ function sideEffects(before: Data, after: Data, id: number, now: number): string
 	for (const copyId of made) {
 		const copy = model.findTask(after, copyId);
 		const facts = [copy.due ? `due *${esc(friendlyDue(copy.due, now))}*` : undefined, copy.state === "snoozed" && copy.snoozedUntil ? `out of sight until *${moment(copy.snoozedUntil)}*` : `in *${stateName(copy.state)}*`].filter(Boolean).join(", ");
-		lines.push(`Makes the next copy, ${ref(copy)}: ${facts}`);
+		lines.push(`Makes occurrence ${copy.series?.n ?? ""} of its series, ${ref(copy)}: ${facts}`);
 		const kids = after.tasks.filter((t) => !before.tasks.some((b) => b.id === t.id) && !made.includes(t.id) && model.parentOf(after, t.id) === copyId);
 		if (kids.length) lines.push(`With ${plural(kids.length, "subtask")} copied under it: ${kids.map(ref).join(", ")}`);
 	}
@@ -123,14 +123,17 @@ function describeMove(data: Data, name: string, id: number, now: number): Previe
 	return answer(`${MOVE_VERBS[name]!(ref(task))}: ${movement(task.state, to)}.${extra}${sideEffects(data, after, id, now)}`, [stateMark(data, after, id, now)]);
 }
 
-/** Settling a repeating task's newest copy with no next copy. */
+/** Settling an occurrence of a repeating task and stopping its series. */
 function describeSettleStop(data: Data, id: number, now: number): PreviewResult {
 	const task = model.findTask(data, id);
-	if (!life.isLive(task)) return { unavailable: "It isn't repeating." };
+	const s = life.seriesOf(data, task);
+	if (!s || !canSettleStop(data, task, now)) return { unavailable: s ? "Its series has nothing more to come." : "It isn't repeating." };
+	const newest = life.newestOf(data, s.id);
 	const after = structuredClone(data);
 	life.setTaskRepeat(after, id, { rule: null }, now);
 	life.transition(after, id, "settled", {}, now);
-	return answer(`Settles ${ref(task)} and stops it repeating (*${esc(describeRecurrence(task.repeat!.rule))}*): ${movement(task.state, "settled")}. No next copy is made.${sideEffects(data, after, id, now)}`, [stateMark(data, after, id, now)]);
+	const ends = life.occurrencesOf(data, s.id).length === 1 ? "It's the series' only occurrence, so it's a plain task again." : `The series (*${esc(describeRecurrence(s.rule))}*) ends with ${newest.id === id ? "this occurrence" : `its newest occurrence, ${ref(newest)}`}; its rule can be changed to go on later.`;
+	return answer(`Settles ${ref(task)} and stops it repeating: ${movement(task.state, "settled")}. ${ends}${sideEffects(data, after, id, now)}`, [stateMark(data, after, id, now)]);
 }
 
 /** Scheduling until `until`, from the menu or the Schedule dialog (which may say where it comes back to). */
@@ -168,6 +171,11 @@ function describeDelete(data: Data, id: number): PreviewResult {
 		lines.push(`Its relations go too:\n\n${bullets(named)}`);
 	}
 	if (children.length) lines.push(`Its subtasks stay, without a parent:\n\n${bullets(children.map(ref))}`);
+	const s = life.seriesOf(data, task);
+	if (s) {
+		const left = life.occurrencesOf(data, s.id).filter((t) => t.id !== id);
+		lines.push(left.length ? `It's occurrence ${task.series!.n} of a repeating series (*${esc(describeRecurrence(s.rule))}*), which goes on: its other ${plural(left.length, "occurrence")} and its schedule stay.` : `It's the only occurrence of its repeating series (*${esc(describeRecurrence(s.rule))}*): the series and its rule go with it.`);
+	}
 	return answer(lines.join("\n\n"), [{ kind: "remove", row: String(id) }]);
 }
 

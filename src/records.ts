@@ -49,13 +49,14 @@ export function dueText(due: string | undefined): string {
 	return `${name} · ${new Date(2000, 0, 1, h, mi).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
 }
 
-/** A task's repeat as the person reads it: "Yearly on December 10 · appears 7 days early", "Doesn't repeat". */
-function repeatText(task: Task): string {
-	const r = task.repeat;
-	if (!r) return "Doesn't repeat";
-	return [describeRecurrence(r.rule), r.from === "settled" ? "counted from settling" : undefined, r.due && r.lead ? `appears ${life.span(r.lead * 60_000)} early` : undefined, r.next !== undefined ? `continued by #${r.next}` : r.ended ? "ended" : undefined]
-		.filter(Boolean)
-		.join(" · ");
+/**
+ * A task's repeat as the person reads it, its series' rule: "Yearly on December 10 · appears 7 days
+ * early", "Doesn't repeat". A rule changed from one occurrence shows on every one of them.
+ */
+function repeatText(data: Data, task: Task): string {
+	const s = life.seriesOf(data, task);
+	if (!s) return "Doesn't repeat";
+	return [describeRecurrence(s.rule), s.from === "settled" ? "counted from settling" : undefined, s.due && s.lead ? `appears ${life.span(s.lead * 60_000)} early` : undefined].filter(Boolean).join(" · ");
 }
 
 /** A task's value of a label as the person reads it: the text, "Yes", or "—". */
@@ -110,7 +111,7 @@ function taskChanges(before: Data, after: Data, was: Task, task: Task, now: numb
 	change("Name", was.name, task.name, { t: "field", field: "name", was: was.name, is: task.name });
 	change("Due", dueText(was.due), dueText(task.due), { t: "field", field: "due", was: was.due ?? "", is: task.due ?? "" });
 	if (was.desc !== task.desc) change("Description", line(was.desc), line(task.desc), { t: "field", field: "desc", was: was.desc, is: task.desc });
-	change("Repeats", repeatText(was), repeatText(task));
+	change("Repeats", repeatText(before, was), repeatText(after, task));
 	// Each label on its own, under its name: a label edit can change many tasks one value at a time.
 	for (const id of new Set([...Object.keys(was.labels), ...Object.keys(task.labels)])) {
 		const from = was.labels[id];

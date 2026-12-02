@@ -312,18 +312,23 @@ test("describing changes nothing: no message, no save, the same screens and dial
 	expect(tree("screen:tasks", AGENT).dialog).toMatchObject({ id: "snooze" });
 });
 
-test("settling a repeating task says it makes the next copy; Settle and stop repeating says it doesn't", async () => {
+test("previews of a repeating task: settling makes nothing ahead of time; stopping and deleting say what happens to the series", async () => {
 	const d = fixture();
-	Object.assign(d.tasks.find((t) => t.id === 1)!, {
-		due: "2026-12-10",
-		repeat: { rule: { freq: "yearly", interval: 1, byMonth: [12], byMonthDay: [10] }, from: "schedule", due: true, lead: 7 * 1440, anchor: "2026-12-10", date: "2026-12-10", series: 1, n: 1 },
-	});
+	const yearly = { freq: "yearly", interval: 1, byMonth: [12], byMonthDay: [10] } as const;
+	d.series = [
+		{ id: 1, rule: { ...yearly, byMonth: [12], byMonthDay: [10] }, from: "schedule", due: true, lead: 7 * 1440, anchor: "2026-12-10", last: 1, next: "2027-12-10" },
+		// Daily from settling, appearing a day early: settling it today makes tomorrow's at once.
+		{ id: 2, rule: { freq: "daily", interval: 1 }, from: "settled", due: true, lead: 1440, anchor: "2026-11-14", last: 1 },
+	];
+	d.nextSeriesId = 3;
+	Object.assign(d.tasks.find((t) => t.id === 1)!, { due: "2026-12-10", series: { id: 1, n: 1, date: "2026-12-10" } });
+	Object.assign(d.tasks.find((t) => t.id === 2)!, { due: "2026-11-14", series: { id: 2, n: 1, date: "2026-11-14" } });
 	const saved = await start(d);
 	const writes = saved.length;
-	const settle = await preview("settle", { rowId: "1" });
-	expect(settle.text).toContain(`- Makes the next copy, **#7 Write spec**: due *${friendlyDue("2027-12-10", START)}*, out of sight until *${moment(new Date(2027, 11, 3, 9, 0).getTime())}*`);
-	const stop = await preview("settle-stop", { rowId: "1" });
-	expect(stop.text).toBe("Settles **#1 Write spec** and stops it repeating (*Yearly on December 10*): it moves from *Inbox* to *Settled*. No next copy is made.");
+	expect((await preview("settle", { rowId: "1" })).text).toBe("Settles **#1 Write spec**: it moves from *Inbox* to *Settled*.");
+	expect((await preview("settle", { rowId: "2" })).text).toContain(`- Makes occurrence 2 of its series, **#7 Reply to Anna**: due *${friendlyDue("2026-11-15", START)}*, in *To do*`);
+	expect((await preview("settle-stop", { rowId: "1" })).text).toBe("Settles **#1 Write spec** and stops it repeating: it moves from *Inbox* to *Settled*. It's the series' only occurrence, so it's a plain task again.");
+	expect((await preview("delete", { rowId: "1" })).text).toContain("It's the only occurrence of its repeating series (*Yearly on December 10*): the series and its rule go with it.");
 	expect(saved.length).toBe(writes);
-	expect(await preview("settle-stop", { rowId: "2" })).toEqual({ unavailable: "It isn't repeating." });
+	expect(await preview("settle-stop", { rowId: "3" })).toEqual({ unavailable: "It isn't repeating." });
 });

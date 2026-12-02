@@ -145,8 +145,8 @@ The details drawer edits the selected task in place; there's no dialog to open. 
 
 - The task's **ID**, then its **name**, large: click it (or press E on the task) to rename it; ↵
   saves, Esc puts it back.
-- **Repeats**, after Due, with **Counts from** and **Appears** once it repeats: see
-  [Repeating tasks](#repeating-tasks).
+- **Repeats**, after Due, with **Counts from** and **Appears** once it repeats, and a **Series**
+  section further down: see [Repeating tasks](#repeating-tasks).
 - **Workflow**, **Due**, **Labels** and **Related**, which read as text until you point at them:
   pick a workflow state (Schedule asks until when), a due date, or add, change and remove label
   pills. Related works like Labels: **+ Add**, pick the relation (Parent, Child, Blocks…), then
@@ -276,8 +276,8 @@ due date starts them over.
 ### Repeating tasks
 
 A task can repeat: property taxes every Dec 10, a report every Friday, rent on the 1st, a filter
-3 months after you last replaced it. Settling a repeating task leaves it as the record of that
-time, with its own updates and time worked; the next time is a fresh copy of it.
+3 months after you last replaced it. A repeating task is a **series**: one rule, and its
+**occurrences**, each a task of its own with its own state, updates and time worked.
 
 **Repeats** (in the drawer after Due, and in the New task and Edit dialogs) takes a rule: type
 it the way you say it ("every 2nd tue", "every other fri", "last business day of the month",
@@ -291,31 +291,38 @@ the next few dates before you close it. Once it repeats, two more fields:
   30 days before. A task you scheduled ahead of its due date before giving it a rule starts with
   that lead.
 
-A task with a due date repeats its due date; one without repeats on the date it appears (9:00,
-unless the rule's date has a time).
+**Giving a task a rule** makes it occurrence 1, right where it is: nothing moves and nothing else
+is made. Its date is its due date (or today, without one); the rule decides only the next date.
+A task with a due date gives its occurrences due dates; one without gives them none.
 
-**How copies come.** The newest copy holds the rule. When it appears (its start comes, counting
-from the schedule) or you settle it, the next copy is made: the same name, description, labels
-and parent, its subtasks copied fresh and unsettled, due on the next date, and out of sight in
-Scheduled until it appears, when it comes to the top of To do, unread: `Start date arrived · due
-in 7 days`. So for property taxes due Dec 10, appearing a week early: on Dec 3 this year's is in
-To do and next year's waits in Scheduled. Counting from settling, the next copy is made when you
-settle and is dated from that day.
+**The next occurrence is made when its date comes**, or when it appears, with Appears: a fresh copy
+of the newest occurrence (name, description, labels, parent, and its subtasks, fresh and unsettled),
+on top of To do, unread: `Repeats · occurrence 2 · due in 7 days`. Nothing waits in Scheduled ahead
+of time. Counting from settling, settling the newest occurrence dates the next one from that day.
 
-- **Nothing is skipped.** If you're away, every copy that came is waiting in To do, unread, and the
-  next one in Scheduled; settle each the way that fits (done, or dropped).
-- Copies are chained by **Previous / Next**, in the Related field. An older copy's rule is a record:
-  its drawer says `Yearly on December 10 · Copy 1 · continued by #58`, and you change the rule on
-  the newest copy. Changing it there moves that copy to the rule's first date after the copy before.
-  Moving one copy's due date doesn't move the series.
-- **Settle and stop repeating** (⋯ menu) settles the newest copy with no next one; clearing Repeats
-  stops it without settling. Deleting the newest copy ends the series too (Undo brings it back). A
-  rule that ends (until a date, or so many times) ends the series after its last copy. Archiving
-  the newest copy pauses its series until you unarchive it.
-- A repeating task's row has a repeat mark. Its drawer says which copy it is and when the next
-  one comes: `Copy 3 · next copy due Fri, Dec 10, 2027, appearing Dec 3, 2027 at 9:00 AM`.
-- Undo of a settle takes back the copy it made. Reverting a settle later from History leaves the
-  copy, which has its own history.
+- **Nothing is skipped.** If you're away, every occurrence whose date came is waiting in To do;
+  settle each the way that fits (done, or dropped).
+- **The rule is the series'.** Every occurrence shows the same Repeats, Counts from and Appears,
+  and you can change them from any of them; a change applies to occurrences still to come, never to
+  the ones already there. A new pattern counts from the newest occurrence.
+- **Numbers and dates stay.** Each occurrence has a number (1, 2, 3…) and the date it was made
+  for, and neither ever changes. Moving an occurrence's due date moves only that one, even past its
+  neighbors; the schedule stays. While a series has only occurrence 1, its due date is where the
+  schedule starts.
+- **Stopping is ending.** Settle and stop repeating (⋯ menu), or Repeats set to Doesn't repeat,
+  ends the rule with the newest occurrence (`until` its date). The occurrences stay a series; set
+  an end date later, or remove it, and it goes on from today, with nothing made for the time it
+  was stopped. A series of one that stops is a plain task again. A rule's end can't come before an
+  occurrence that already exists.
+- **Deleting** an occurrence takes only that one; the series goes on, and its number isn't given
+  out again. Deleting the last one takes the series with it (Undo brings both back).
+- **Repeats don't nest.** Subtasks are copied with each occurrence of their parent, so a task under
+  a repeating task (or above one) can't repeat itself.
+
+A repeating task's row has a repeat mark. Its drawer has a **Series** section: which occurrence it
+is (`Occurrence 3 · made for Mon, Dec 15, 2026`), what comes next (`Next: due Fri, Dec 10, 2027,
+appearing Dec 3, 2027 at 9:00 AM`, or how it ended), and its occurrences by number, each as in the
+list; click one to go to it.
 
 ### Stalling
 
@@ -431,11 +438,11 @@ task.
 ### Relations
 
 A relation type has a name and how it reads from the other task: Parent/Child,
-Related to, Supersedes/Superseded by, Blocks/Blocked by and Previous/Next to start with.
-**Parent**, **Blocks** and **Previous** are built in, marked with a lock in Settings: Parent
-makes subtasks, Blocks brings a blocked task back, unread, once nothing blocks it, and Previous
-chains the copies of a [repeating task](#repeating-tasks). Rename them as you like (Epic/Story,
-say); they can't be deleted. A relation is stored
+Related to, Supersedes/Superseded by and Blocks/Blocked by to start with.
+**Parent** and **Blocks** are built in, marked with a lock in Settings: Parent makes subtasks, and
+Blocks brings a blocked task back, unread, once nothing blocks it. Rename them as you like
+(Epic/Story, say); they can't be deleted. (A [repeating task](#repeating-tasks)'s occurrences
+aren't relations: they belong to its series.) A relation is stored
 once and shown on both tasks. A task can't be related to itself, and parent relations can't form
 a cycle. Deleting a task removes its relations; a relation type in use can't be deleted.
 

@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- **Repeating tasks, redone as a series.** A repeating task is now a series: one rule, shared by all its occurrences, each a task of its own. Every occurrence shows the same **Repeats**, **Counts from** and **Appears**, and you can change them from any of them; a change applies to occurrences still to come.
+- **Giving a task a rule no longer makes a second task.** The task becomes occurrence 1 right where it is, and the next occurrence is made only when its date comes (or when it appears, with Appears), in To do. Nothing waits in Scheduled ahead of time; while you're away, every occurrence whose date came still turns up. Counting from settling, settling the newest occurrence dates the next one, which comes when that date does.
+- A task's drawer has a **Series** section: which occurrence it is and the date it was made for, what comes next (or how the series ended), and its occurrences by number; click one to go to it. Occurrence numbers and dates never change, and moving one occurrence's due date moves only that one.
+- **Stopping is ending.** Settle and stop repeating, or Doesn't repeat, ends the rule with the newest occurrence; give it a later end date (or none) and it goes on from today, with nothing made for the time it was stopped. A series of one that stops is a plain task again. A rule can't end before an occurrence that's already there.
+- Deleting an occurrence takes only that one, and the series goes on; deleting the last one takes the series with it. A repeating task can't be put under another repeating task.
+- The **Previous / Next** relation is gone: occurrences belong to their series instead. On upgrade, each chain of copies becomes one series with the newest copy's rule, numbered as before; a series whose newest copy was deleted or had ended keeps its rule, ended, so you can change it again. Data schema 11.
 
 ## 0.19.0 — 2026-12-01
 - **Repeating tasks.** Give a task a rule in its new **Repeats** field (the drawer, New task and Edit): type it the way you say it ("every 2nd Tuesday", "last business day of the month", "Dec 10 yearly", "weekly until Dec 31") or build it with controls, and see the next dates before you close it. **Counts from** picks the schedule or when you settle it ("3 months after I replace the filter"); **Appears** shows a copy up to 30 days before it's due.

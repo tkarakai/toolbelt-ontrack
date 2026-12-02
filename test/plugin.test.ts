@@ -1,10 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { PERSON, type Node, type PluginMessage } from "@toolbelt/sdk";
+import { PERSON, type Node, type PluginMessage, type Recurrence } from "@toolbelt/sdk";
 import { fakeHost } from "@toolbelt/sdk/testing";
 import { normalizeFilters } from "../src/display";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
-import { friendlyDue, stamp, STATE_ICONS } from "../src/ui";
+import { occurrenceDate, stamp, STATE_ICONS } from "../src/ui";
 
 /** The tests' wait before a selected task reads (the real one is READ_AFTER_MS). */
 const READ_MS = 100;
@@ -262,48 +262,71 @@ test("due dates near: the Due cell turns amber and the task is reminded, as Sett
 	expect(rows().find((r) => r.id === "1").cells.due.tone).toBeUndefined();
 });
 
-test("a repeating task: set in the drawer, settled into its next copy (recorded, undoable), stopped with Settle and stop repeating", async () => {
+test("a repeating task: set in the drawer, its series shown on every occurrence, which are made when their date comes", async () => {
 	// START is Sat Nov 14 2026, 12:00.
 	const { saved, event } = await start(fixture());
 	const field = (id: string, row = "1") => paneNode(row, "task").fields.find((f: any) => f.id === id);
 	const task = (id: number) => saved.at(-1)!.tasks.find((t) => t.id === id)!;
+	const series = () => saved.at(-1)!.series[0]!;
 	await event("field", { form: "task", field: "due", value: "2026-12-10", rowId: "1" });
 	expect(field("repeat")).toMatchObject({ type: "recurrence", value: null, anchor: "2026-12-10", none: "Doesn't repeat" });
 	expect(field("repeatFrom")).toBeUndefined();
-	const rule = { freq: "yearly", interval: 1, byMonth: [12], byMonthDay: [10] };
+	const rule: Recurrence = { freq: "yearly", interval: 1, byMonth: [12], byMonthDay: [10] };
 	const set = await event("field", { form: "task", field: "repeat", value: rule, rowId: "1" });
-	// The rule is the field's own change, ToolBelt's to record: nothing made, nothing recorded.
+	// The rule is the field's own change, ToolBelt's to record: nothing else changed, nothing made.
 	expect(set.records ?? []).toEqual([]);
-	expect(task(1).repeat).toMatchObject({ rule, due: true, lead: 0, date: "2026-12-10", n: 1 });
+	expect(saved.at(-1)!.tasks).toHaveLength(3);
+	expect(task(1).series).toEqual({ id: 1, n: 1, date: "2026-12-10" });
+	expect(series()).toMatchObject({ rule, due: true, lead: 0, next: "2027-12-10" });
+	expect(field("repeat").description).toBe("The series' rule. Changes apply to occurrences still to come.");
 	expect(field("repeatFrom")).toMatchObject({ value: "schedule" });
 	expect(field("repeatLead").options.map((o: any) => o.label)).toEqual(["On its due date", "1 day before", "3 days before", "1 week before", "2 weeks before", "30 days before"]);
 	await event("field", { form: "task", field: "repeatLead", value: String(7 * 1440), rowId: "1" });
-	expect(task(1).repeat!.lead).toBe(7 * 1440);
-	const row = () => rows().find((r) => r.id === "1");
-	expect(row().cells.name.marks).toEqual([{ icon: "repeat", tooltip: "Yearly on December 10" }]);
+	expect(series().lead).toBe(7 * 1440);
+	const row = (id = "1") => rows().find((r) => r.id === id);
+	expect(row().cells.name.marks).toEqual([{ icon: "repeat", tooltip: "Yearly on December 10 · occurrence 1" }]);
 	expect(row().actions).toContain("settle-stop");
-	expect(paneNode("1", "task")).toBeDefined();
-	// Worded as the drawer words dates, in this machine's locale.
-	const nextLine = `Copy 1 · next copy due ${friendlyDue("2027-12-10", START)}, appearing ${stamp(new Date(2027, 11, 3, 9, 0).getTime(), START)}`;
-	expect(row().pane.filter((n: any) => n.type === "text").map((n: any) => n.text)).toContain(nextLine);
-	// Settling makes next year's copy: recorded as added, and Undo takes both back.
+	// The Series card, worded as the drawer words dates, in this machine's locale.
+	const card = () => paneNode("1", "series");
+	const lines = () => card().children.filter((n: any) => n.type === "text").map((n: any) => n.text);
+	expect(card().title).toBe("Series · 1 occurrence");
+	expect(lines()).toEqual([`Occurrence 1 · made for ${occurrenceDate("2026-12-10")}`, `Next: due ${occurrenceDate("2027-12-10")}, appearing ${stamp(new Date(2027, 11, 3, 9, 0).getTime(), START)}`]);
+	// Settling makes nothing: next year's comes when its date does.
 	const settled = await event("settle", { rowId: "1" });
-	expect(settled.records).toEqual(expect.arrayContaining([expect.objectContaining({ row: "4", kind: "add", to: "#4 Write spec" })]));
-	expect(task(4)).toMatchObject({ due: "2027-12-10", state: "snoozed", relations: [{ task: 1, type: "previous" }] });
-	expect(field("repeat")).toBeUndefined();
-	expect(row().pane.some((n: any) => n.type === "text" && n.text === "Yearly on December 10 · Copy 1 · continued by #4")).toBe(true);
-	await event("undo", undoPayload(), "toast");
-	expect(saved.at(-1)!.tasks.some((t) => t.id === 4)).toBe(false);
-	expect(task(1)).toMatchObject({ state: "inbox", repeat: { n: 1 } });
-	expect(task(1).repeat!.next).toBeUndefined();
-	// Settle and stop repeating: settled, no next copy, no rule left.
-	await event("settle-stop", { rowId: "1" });
-	expect(task(1).state).toBe("settled");
-	expect(task(1).repeat).toBeUndefined();
+	expect((settled.records ?? []).some((r: any) => r.kind === "add")).toBe(false);
 	expect(saved.at(-1)!.tasks).toHaveLength(3);
+	// Dec 3, 2027: it's made, in To do, recorded as added.
+	clock = new Date(2027, 11, 3, 9, 30).getTime();
+	await event("mark-read", { rowId: "2" });
+	expect(task(4)).toMatchObject({ name: "Write spec", due: "2027-12-10", state: "todo", unread: true, series: { id: 1, n: 2, date: "2027-12-10" } });
+	expect(task(4).relations).toEqual([]);
+	// Both occurrences show the same rule and the same series, listed by number.
+	expect(field("repeat", "4").value).toEqual(rule);
+	expect(field("repeat", "4").description).toBe("The rule of all 2 occurrences in this series. Changes apply to occurrences still to come.");
+	expect(paneNode("4", "series").children.at(-1).items.map((i: any) => [i.id, i.meta, i.titleStyle?.bold])).toEqual([
+		["rel:1", `No. 1 · ${occurrenceDate("2026-12-10", true)}`, undefined],
+		["rel:4", `No. 2 · ${occurrenceDate("2027-12-10", true)}`, true],
+	]);
+	// Changed from the first occurrence, the rule changes on the second too: recorded there by us.
+	const rule15 = { ...rule, byMonthDay: [15] };
+	const changed = await event("field", { form: "task", field: "repeat", value: rule15, rowId: "1" });
+	expect(changed.records).toEqual([expect.objectContaining({ row: "4", field: "Repeats", to: "Yearly on December 15 · appears 7 days early" })]);
+	expect(series()).toMatchObject({ rule: rule15, anchor: "2027-12-10", next: "2027-12-15" });
+	// Settle and stop repeating: settled, and the series ends with its newest occurrence.
+	await event("settle-stop", { rowId: "4" });
+	expect(task(4).state).toBe("settled");
+	expect(series().rule).toEqual({ ...rule15, until: "2027-12-10" });
+	expect(paneNode("1", "series").children.filter((n: any) => n.type === "text").map((n: any) => n.text).at(-1)).toBe(`Ended on ${occurrenceDate("2027-12-10")}: no occurrences after that`);
+	expect(row("1").actions).not.toContain("settle-stop");
+	// Deleting one leaves the other; deleting the last takes the series with it.
+	await event("delete", { rowId: "4" });
+	expect(saved.at(-1)!.series).toHaveLength(1);
+	await event("delete", { rowId: "1" });
+	expect(saved.at(-1)!.series).toEqual([]);
+	expect(toasts().at(-1).text).toBe("Deleted #1 and its repeat");
 });
 
-test("New task can repeat from the start; the Edit dialog changes or stops the newest copy's rule", async () => {
+test("New task can repeat from the start; the Edit dialog changes or stops its series' rule", async () => {
 	const { saved, event } = await start(fixture());
 	await event("new-task");
 	const fields = () => tree("screen:tasks").dialog.children[0].fields;
@@ -313,12 +336,16 @@ test("New task can repeat from the start; the Edit dialog changes or stops the n
 	expect(fields().map((f: any) => f.id)).toEqual(["name", "state", "due", "repeat", "repeatFrom", "labels", "related", "desc"]);
 	await event("save", { dialog: "task" });
 	const added = saved.at(-1)!.tasks.at(-1)!;
-	expect(added.repeat).toMatchObject({ due: false, date: "2026-11-20", n: 1 });
+	// Today (Sat Nov 14) is occurrence 1; Friday is next.
+	expect(added).toMatchObject({ state: "inbox", series: { id: 1, n: 1, date: "2026-11-14" } });
+	expect(saved.at(-1)!.series[0]).toMatchObject({ due: false, next: "2026-11-20" });
 	await event("edit", { rowId: String(added.id) });
 	expect(fields().find((f: any) => f.id === "repeat").value).toEqual({ freq: "weekly", interval: 1, byDay: [{ day: "fr" }] });
 	await event("field", { form: "task-draft", field: "repeat", value: null });
 	await event("save", { dialog: "task" });
-	expect(saved.at(-1)!.tasks.find((t) => t.id === added.id)!.repeat).toBeUndefined();
+	// A series of one, stopped: a plain task again.
+	expect(saved.at(-1)!.tasks.find((t) => t.id === added.id)!.series).toBeUndefined();
+	expect(saved.at(-1)!.series).toEqual([]);
 });
 
 test("Undo restores what settle, archive and delete changed, but only briefly", async () => {

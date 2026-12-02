@@ -159,8 +159,8 @@ the new task.
 
 `BUILT_IN_RELATIONS` in `src/model.ts` names the relation types code relies on: `parent`
 (subtasks: `parentOf`, `setParent`, `forest`, the settled count, "All subtasks are settled"),
-`blocks` (`afterSettle` unblocking) and `previous` (a repeating task's copies, held by the newer
-copy; see [Repeating tasks](#repeating-tasks)). `deleteRelationType` refuses them, Settings offers them
+`blocks` (`afterSettle` unblocking). A repeating task's occurrences aren't related: they name their
+series (see [Repeating tasks](#repeating-tasks)). `deleteRelationType` refuses them, Settings offers them
 only Edit, and `parseData` adds back one that's missing. The drawer's `familyCards` list them
 (Parent, Children, Blocked by, Blocks) as `list`s whose items are `rel:<id>` with the task's
 state, id, labels, due date and dots; their `open` (`open-task`) and `open-related` both select
@@ -269,43 +269,67 @@ and reminder times.
 
 ### Repeating tasks
 
-A task's `repeat` (`Repeat` in `src/model.ts`) holds its rule (the SDK's `Recurrence`), `from`
-(`schedule` or `settled`), `due` (copies are due on their date), `lead` (minutes early they
-appear), `anchor` (what the schedule counts from), `date` (this copy's scheduled date), `series`
-(the first copy's id), `n` (its number), and `next` (the copy that continued it) or `ended`.
-`src/lifecycle.ts` owns the rest, with the SDK's `occurrences` and `nextOccurrence`, so dates match
-the field's preview.
+A repeating task is a series (`Series` in `src/model.ts`, in `data.series`) and its occurrences,
+each a task of its own whose `series` (`Occurrence`: `{id, n, date}`) names it, with its number and
+the date it was made for. The series holds the one rule (the SDK's `Recurrence`; `count` counts
+occurrences by number), `from` (`schedule` or `settled`), `due` (occurrences get due dates), `lead`
+(minutes early they appear), `anchor` (what the schedule counts from: occurrence 1's date, or the
+newest one's when the pattern changed), `next` (the next occurrence's date, when there is one) and
+`last` (the last number given out). Every occurrence shows and edits that rule; nothing is copied
+per occurrence and there are no relations between them.
 
-- `isLive`: no `next` and not `ended`, the newest copy, whose rule acts; `editableRepeat`: no `next`
-  (an ended series can take a new rule). `newestCopy` follows `next`.
-- `appearsAt` is the date's start (its time, else 9:00, `startOf`) less `lead` when `due`.
-  `nextDate` is the schedule's next date after `date`, or, counted from settling, the rule's first
-  date after the settle day (with `count` counted by `n`).
-- `extendSeries(data, now)` makes the next copy of every live, unarchived copy that's settled or,
-  counting from the schedule, whose `appearsAt` has come, and repeats until each newest copy is
-  ahead (at most 1,000 copies a call); a rule with no date left sets `ended`. `copyOf` adds the
-  task through `addTask` (name, description, labels; due on the date when `due`), moves it to
-  Scheduled until it appears (`accept`) or to To do, unread (`startReason`), adds `previous` and the
-  parent, copies `repeat` with the new `date` and `n` (`anchor` becomes the date when counted from
-  settling), sets the old copy's `next`, and copies its unarchived subtasks fresh and recursively
-  (their due dates shifted by the days between the two dates, no `repeat`). `tick` runs it last, and
-  the plugin runs it after every event (before records), so a copy is recorded and Undo takes it
-  back with its event. `nextWake` includes live copies' `appearsAt`.
-- `setTaskRepeat(data, id, { rule?, from?, lead? }, now)` sets, changes or (rule `null`) stops a repeat,
-  refusing a copy with `next`. A first rule makes copy 1: `date` is the due date, else the rule's
-  first date from its start or today; `lead` defaults to how early it's scheduled before its due
-  date. A changed rule re-dates the newest copy to the rule's first date after the previous copy's
-  (or on or after its own, for copy 1) and resets `anchor`, moving the due date with it; a new date
-  or lead moves a scheduled copy's start.
+Integrity, kept by the code and checked by `parseData` (`checkSeries`): every occurrence names a
+series that exists, with a number it gave out (`n <= last`), no two the same; a series without an
+occurrence is dropped (`deleteTask` drops one with its last occurrence). Numbers and dates never
+change; numbers aren't reused. `repeatingIn` finds a repeating task above or below one, so
+`relate`/`setParent` and `setTaskRepeat` refuse nesting one repeat under another (subtasks are
+copied with their parent's occurrences).
 
-The drawer's `task` form has `repeat` (a `recurrence` field: value the rule or null, `anchor` the
-copy's date, due date or start, `none` "Doesn't repeat"), then `repeatFrom` and, with `due`,
-`repeatLead` (`repeatFields`); a copy with `next` shows none of them. `repeatLine` is the drawer's
-line under the fields (the copy number and the next copy's date, or the frozen rule and its
-continuation). The New task and Edit dialogs keep a `RepeatDraft` (`repeat` on the dialog state)
-with the same fields; Save calls `setTaskRepeat` (Edit only when it changed). Live rows carry a
-`repeat` mark. `settle-stop` (Settle and stop repeating, live copies outside Settled) stops the
-rule, then settles through `moveTo`, so it offers Undo.
+`src/lifecycle.ts` owns the behavior, with the SDK's `occurrences` behind `ruleDateAfter` (in the
+model: the rule's first date after a date, on or after a day, within `until` or `count`), so dates
+match the field's preview.
+
+- `appearsAt(series, date)` is the date's start (its time, else 9:00, `startOf`) less `lead` when
+  `due`. `seriesOf`, `occurrencesOf` (by number) and `newestOf` read a series.
+- `planNext` works `next` out afresh, never on a day already past: the schedule's first date after
+  the newest occurrence's, or, counting from settling, the rule's first date after the day the newest
+  occurrence was settled (none while it's open). Setting or changing a rule, `from` or `lead` calls it,
+  so a rule set on an overdue task, or an ended series given a later end, makes nothing for days
+  already past.
+- `extendSeries(data, now)`: for each series (counting from settling, planning `next` once the newest
+  is settled), while `appearsAt(next)` has come, `makeOccurrence` adds a fresh copy of the newest
+  occurrence through `addTask` (name, description, labels; due on the date when `due`) in To do,
+  unread (`Repeats · occurrence 3 · due in 7 days`), with its parent and its unarchived subtasks
+  copied fresh and recursively (due dates shifted by the days between the two dates), takes the
+  next number, and moves `next` on in the same step: the schedule's following date, even one already
+  past (so time away leaves every one), or none counting from settling. At most 1,000 a call. `tick`
+  runs it last, and the plugin after every event (before records), so an occurrence is recorded
+  with its event and Undo takes it back. `nextWake` includes each series' `appearsAt(next)`.
+- `upcoming(data, series, now)`: `{next}`, `{waiting}` (counting from settling, the open newest
+  occurrence) or `{ended}`.
+- `setTaskRepeat(data, id, { rule?, from?, lead? }, now)`: on a plain task, a rule makes a series
+  with the task as occurrence 1, dated its due date (or its start, or today), `due` from whether it
+  has one and `lead` from how early it's scheduled before it; a rule ending before that date is
+  refused. On an occurrence it changes the series: a new pattern (the rule without `until`/`count`)
+  moves `anchor` to the newest occurrence's date; an end before the newest occurrence's date or a
+  `count` below `last` is refused. `null` stops it: a series of one goes (a plain task again),
+  otherwise the rule gets `until` the newest occurrence's date and loses `count`.
+- `followDue(data, id, now)`: while a series has only occurrence 1, its due date is the start (it
+  moves `date`, `anchor` and `due`); afterwards a due date moves only its occurrence. The plugin
+  calls it after the drawer's Due field and the Edit dialog.
+
+The drawer's `task` form has `repeat` (a `recurrence` field: value the series' rule or null, `anchor`
+the newest occurrence's date, else the due date or start, `none` "Doesn't repeat", a `description`
+on an occurrence saying it's the series' rule), then `repeatFrom` and, with `due`, `repeatLead`
+(`repeatFields`); the Due field on an occurrence says whether it moves the schedule (`dueNote`). The
+`series` card (`seriesCard`) has `seriesPlace` (`Occurrence 3 of 10 · made for …`), `seriesNext` and a
+`list` of the newest 12 occurrences (`rel:<id>` items, `No. 3 · Dec 15, 2026` as meta, this one bold, `open`
+going there). The New task and Edit dialogs keep a `RepeatDraft` (`repeat` on the dialog state)
+with the same fields; Save calls `setTaskRepeat` when it changed. Occurrences' rows carry a `repeat`
+mark. `settle-stop` (Settle and stop repeating, on an open occurrence of a series with more to come:
+`canSettleStop`) stops the rule, then settles through `moveTo`, so it offers Undo. Records show a
+changed rule (`Repeats`) on every occurrence; for the drawer's own field event the plugin reports
+all but the edited row's, which ToolBelt records.
 
 ### Due-date reminders
 
@@ -448,12 +472,12 @@ is written whole by write-then-rename, so every snapshot keeps all of it. It kee
 | `src/preview.ts` | Approval previews: what an agent's event would do, computed on copies of the data. Pure. |
 | `src/records.ts` | Per-record history: the records a change makes (`changes`) and putting one back (`revertChange`). Pure. |
 | `src/index.ts` | Production entry: binds the plugin to `dataDir()`. |
-| `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. |
+| `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11. |
 | `scripts/` | Build, package and clean-archive verification. |
 
 ## Data
 
-Schema 10 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `tasks`, `labels`,
+Schema 11 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `nextSeriesId`, `tasks`, `series` (repeating tasks, above), `labels`,
 `relationTypes`, `order` (`inbox`, `todo`, `working`: task ids in the person's order), `filters` (the
 stored filter row where views start, above), `subtasks` (where the Subtasks choice starts), `stall` (stalling settings, above)
 and `dueSoon` (due-date reminder settings, above). IDs
@@ -528,8 +552,12 @@ and schema 7 (`stall` starts with its defaults, in minutes; a task in Working on
 latest work session or update, `lastWork`; a Status filter showing Working on shows Stalled too)
 and schema 8 (`order.todo` starts empty; every task outside the Inbox gets `accepted`; a stored
 Workflow selection showing the Inbox or Working on shows To do too; `dueSoon` starts with its
-defaults) and schema 9 (the built-in relation type `previous`, Previous / Next, joins unless one
-of that id exists; no task repeats yet). `parseData` refuses a damaged `repeat`.
+defaults) and schema 9 (the relation type `previous`, Previous / Next, joins unless one of that id
+exists; no task repeats yet) and schema 10 (`upgrade10to11`: each chain of 0.19 copies becomes a
+series, numbered as they were, with the newest copy's rule; a chain whose newest copy had a next copy
+(deleted since) or had ended gets `until` the newest copy's date, so its rule can change again; a
+running one gets `next` after its newest copy; Previous / Next relations within a chain go, and the
+`previous` type too unless other relations use it). `parseData` refuses damaged series.
 
 ## Tests
 
