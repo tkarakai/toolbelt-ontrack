@@ -56,7 +56,7 @@ export function dueText(due: string | undefined): string {
 function repeatText(data: Data, task: Task): string {
 	const s = life.seriesOf(data, task);
 	if (!s) return "Doesn't repeat";
-	return [describeRecurrence(s.rule), s.from === "settled" ? "counted from settling" : undefined, s.due && s.lead ? `appears ${life.span(s.lead * 60_000)} early` : undefined].filter(Boolean).join(" · ");
+	return [describeRecurrence(s.rule), s.from === "settled" ? "after the last one is settled" : undefined, s.due && s.lead ? `appears ${life.span(s.lead * 60_000)} early` : undefined].filter(Boolean).join(" · ");
 }
 
 /** A task's value of a label as the person reads it: the text, "Yes", or "—". */

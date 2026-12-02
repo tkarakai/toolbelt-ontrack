@@ -57,7 +57,7 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	unstall: revertible(previewed("Back to To do from Stalled.")),
 	resume: view("Opens the Next step box for a stalled task; adding that update moves it back to Working on."),
 	stall: revertible(previewed("Marks a task you're working on stalled.")),
-	settle: revertible(previewed("Marks the task done: it moves to Settled. Reopen (reopen) brings it back. On a repeating task counted from settling, it dates the next occurrence.")),
+	settle: revertible(previewed("Marks the task done: it moves to Settled. Reopen (reopen) brings it back. On a repeating task set to After I settle the last one, it dates the next occurrence.")),
 	"settle-stop": previewed("Settles an occurrence of a repeating task and stops its series: it ends with its newest occurrence (a series of one becomes a plain task). Changing the rule later lets it go on."),
 	snooze: view("Opens the Schedule dialog to choose when the task comes back, and whether to To do or the Inbox."),
 	...Object.fromEntries(SNOOZE_CHOICE_IDS.map((id) => [`snooze:${id}`, revertible(previewed("Schedules the task out of sight until this time."))])),
@@ -89,6 +89,7 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	"series-all": view(),
 	"series-fewer": view(),
 	"open-related": view(),
+	"go-to-task": view("Selects task `id` in the list (a toast's Show)."),
 	// ── dialogs and toasts ──
 	save: revertible(previewed("The dialog's main button: saves it.")),
 	undo: write(),
@@ -103,7 +104,7 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 
 /** Where an agent changes a task's workflow, instead of the drawer's Workflow field. */
 export const WORKFLOW_ACTIONS =
-	"change the workflow with the task's actions: work, accept, inbox, done, stall, unstall, snooze:3h, snooze:evening, snooze:tomorrow, snooze:monday or snooze (a time of your own), watch, wake, unwatch, settle, settle-stop and reopen. A task's repeat is the drawer's Repeats, Counts from and Appears fields: its series' rule, the same on every occurrence; Doesn't repeat stops it. Occurrences are made when their date comes.";
+	"change the workflow with the task's actions: work, accept, inbox, done, stall, unstall, snooze:3h, snooze:evening, snooze:tomorrow, snooze:monday or snooze (a time of your own), watch, wake, unwatch, settle, settle-stop and reopen. A task's repeat is the drawer's Repeats, Next one (repeatFrom) and Appears fields: its series' rule, the same on every occurrence; Doesn't repeat stops it. Occurrences are made when their date comes.";
 
 /** Dialog forms edit a draft until Save (`view`); the drawer and Settings save as they change. */
 export const FORMS: Record<string, FormDeclaration> = {

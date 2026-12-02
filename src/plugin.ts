@@ -15,7 +15,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, canSettleStop, fieldValue, fromTagValues, labelDraft, labelInput, newTaskStart, quickView, relatedEntries, relatedId, relatedValue, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelInput, newTaskStart, quickView, relatedEntries, relatedId, relatedValue, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
@@ -62,7 +62,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	 * Only that toast can use it, and any later change (but opening a task) withdraws it, so Undo
 	 * never reverts the wrong change or discards work done since.
 	 */
-	let undo: { data: Data; until: number; token: number } | undefined;
+	let undo: { data: Data; until: number; token: number; text?: string } | undefined;
 	let undoToken = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	/** Marks the selected task read once it has stayed selected; a new selection cancels it. */
@@ -78,9 +78,35 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 
 	const badge = (c: Context) => c.badge(attention(data, now()) || null);
 
+	/** The occurrences of repeating tasks there are now: what's new since `ids` was taken was just made. */
+	const occurrenceIds = () => new Set(data.tasks.filter((t) => t.series).map((t) => t.id));
+
+	/**
+	 * Says which occurrences of repeating tasks were just made (`made`, oldest first), with a
+	 * button that goes to the newest: they arrive in To do, maybe out of view.
+	 */
+	function announce(c: Context, made: number[], withUndo?: { text?: string; token: number }) {
+		const tasks = made.map((id) => data.tasks.find((t) => t.id === id)).filter((t): t is model.Task => !!t?.series);
+		const newest = tasks.at(-1);
+		if (!newest) return;
+		const due = newest.due ? `, due ${friendlyDue(newest.due, now())}` : "";
+		const names = new Set(tasks.map((t) => t.name));
+		const text =
+			tasks.length === 1
+				? `Repeats: made #${newest.id} ${newest.name}, occurrence ${newest.series!.n}${due}`
+				: names.size === 1
+					? `Repeats: made ${tasks.length} occurrences of ${newest.name}, the newest #${newest.id}${due}`
+					: `Repeats: made ${tasks.length} occurrences of repeating tasks, the newest #${newest.id} ${newest.name}`;
+		// A change that offered Undo keeps it (one toast shows at a time): it says what was made too.
+		if (withUndo) c.toast(`${withUndo.text ?? "Done"} · ${text}`, "default", { id: "undo", label: "Undo", key: "cmd+z", payload: { token: withUndo.token } });
+		else c.toast(text, "default", { id: "go-to-task", label: "Show", payload: { id: newest.id } });
+	}
+
 	/** Saves, updates the badge and re-renders after a change that came from the clock. */
 	function onTime() {
+		const had = occurrenceIds();
 		if (life.tick(data, now()) && context) {
+			announce(context, [...occurrenceIds()].filter((id) => !had.has(id)));
 			undo = undefined;
 			save(data);
 			badge(context);
@@ -123,7 +149,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 
 	/** Offers Undo for a change that's easy to make by accident. */
 	function offerUndo(c: Context, text: string, before: Data) {
-		undo = { data: before, until: now() + UNDO_MS, token: ++undoToken };
+		undo = { data: before, until: now() + UNDO_MS, token: ++undoToken, text };
 		c.toast(text, "default", { id: "undo", label: "Undo", key: "cmd+z", payload: { token: undo.token } });
 	}
 
@@ -315,7 +341,9 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 
 	/** Saves and updates after a change the clock made since the last look. */
 	function catchUp(c: Context) {
+		const had = occurrenceIds();
 		if (!life.tick(data, now())) return;
+		announce(c, [...occurrenceIds()].filter((id) => !had.has(id)));
 		undo = undefined;
 		save(data);
 		badge(c);
@@ -582,6 +610,12 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				wholeSeries.set(instance, whole);
 				return false;
 			}
+			// A toast's Show: the occurrence it announced.
+			case "go-to-task": {
+				const task = model.findTask(data, Number(p?.id));
+				if (!c.navigate("tasks", { select: String(task.id) })) throw new InvalidInput(`Find #${task.id} in the list.`);
+				return false;
+			}
 			case "open-task":
 			case "open-related": {
 				const id = name === "open-task" ? Number(String(p?.item ?? "").replace(/^rel:/, "")) : relatedId(String(p?.value ?? ""));
@@ -793,6 +827,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			unknown = false;
 			try {
 				// Catch up with the clock first (a start date may have come since the last timer).
+				const had = occurrenceIds();
 				const timed = life.tick(data, now());
 				// What this event changes is recorded against the data after the clock's catch-up.
 				const base = timed ? structuredClone(data) : before;
@@ -804,6 +839,8 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				}
 				// A repeating task whose next date came (settled, counting from settling): that occurrence, now, so it's recorded.
 				if (life.extendSeries(data, now()).length) changed = true;
+				// Occurrences the clock or this change made: said in a toast, with a way there.
+				const made = [...occurrenceIds()].filter((id) => !had.has(id));
 				// Labels come and go; the stored filter row follows them.
 				data.filters = display.normalizeFilters(data);
 				// What it changed, row by row. ToolBelt records form fields itself.
@@ -822,6 +859,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 					badge(c);
 					schedule();
 				}
+				if (made.length) announce(c, made, undo && undo !== offered ? undo : undefined);
 				if (unknown) return false;
 				return answer && { data: answer };
 			} catch (e) {

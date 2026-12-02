@@ -343,6 +343,12 @@ test("a long series lists a window around the occurrence shown; Show all lists e
 	clock = new Date(2026, 10, 28, 12, 0).getTime();
 	await event("mark-read", { rowId: "2" });
 	expect(saved.at(-1)!.series[0]!.last).toBe(15);
+	// A toast says what was made, with Show going to the newest.
+	const newest = saved.at(-1)!.tasks.find((t) => t.series?.n === 15)!;
+	expect(toasts().at(-1)).toMatchObject({ text: expect.stringContaining(`Repeats: made 14 occurrences of Write spec, the newest #${newest.id}`), action: { id: "go-to-task", label: "Show", payload: { id: newest.id } } });
+	const navigations = host!.messages.filter((m: any) => m.type === "navigate").length;
+	await event("go-to-task", { id: newest.id }, "toast");
+	expect(host!.messages.filter((m: any) => m.type === "navigate").slice(navigations)).toEqual([expect.objectContaining({ screen: "tasks", select: String(newest.id) })]);
 	const listed = (row: string) => paneNode(row, "series").children[0].items.map((i: any) => i.meta.split(" · ")[0]);
 	const card = (row: string) => paneNode(row, "series");
 	// Occurrence 1: it and the nine after it.

@@ -145,7 +145,7 @@ The details drawer edits the selected task in place; there's no dialog to open. 
 
 - The task's **ID**, then its **name**, large: click it (or press E on the task) to rename it; ↵
   saves, Esc puts it back.
-- **Repeats**, after Due, with **Counts from** and **Appears** once it repeats, and a **Series**
+- **Repeats**, after Due, with **Next one** and **Appears** once it repeats, and a **Series**
   section further down: see [Repeating tasks](#repeating-tasks).
 - **Workflow**, **Due**, **Labels** and **Related**, which read as text until you point at them:
   pick a workflow state (Schedule asks until when), a due date, or add, change and remove label
@@ -285,8 +285,11 @@ it the way you say it ("every 2nd tue", "every other fri", "last business day of
 every how many, which weekdays, which days of the month or the year, and when it ends. It shows
 the next few dates before you close it. Once it repeats, two more fields:
 
-- **Counts from**: *The schedule* (Dec 10 whenever you paid last year's) or *When I settle it*
-  (3 months after you replace the filter).
+- **Next one**: *On schedule* (Dec 10 whenever you paid last year's; every date gets its
+  occurrence, even while earlier ones are open) or *After I settle the last one* (one at a time:
+  settling dates the next a full period on, so 3 months after you replace the filter; "every other
+  Friday", settled on a Wednesday, is the Friday two weeks on; the week or month you settle in
+  counts as done). Point at the label for a reminder.
 - **Appears** (for a task with a due date): on its due date, or a day, 3 days, a week, 2 weeks or
   30 days before. A task you scheduled ahead of its due date before giving it a rule starts with
   that lead.
@@ -298,11 +301,11 @@ A task with a due date gives its occurrences due dates; one without gives them n
 **The next occurrence is made when its date comes**, or when it appears, with Appears: a fresh copy
 of the newest occurrence (name, description, labels, parent, and its subtasks, fresh and unsettled),
 on top of To do, unread: `Repeats · occurrence 2 · due in 7 days`. Nothing waits in Scheduled ahead
-of time. Counting from settling, settling the newest occurrence dates the next one from that day.
+of time. With *After I settle the last one*, settling the newest occurrence dates the next one.
 
 - **Nothing is skipped.** If you're away, every occurrence whose date came is waiting in To do;
   settle each the way that fits (done, or dropped).
-- **The rule is the series'.** Every occurrence shows the same Repeats, Counts from and Appears,
+- **The rule is the series'.** Every occurrence shows the same Repeats, Next one and Appears,
   and you can change them from any of them; a change applies to occurrences still to come, never to
   the ones already there. A new pattern counts from the newest occurrence.
 - **Numbers and dates stay.** Each occurrence has a number (1, 2, 3…) and the date it was made
@@ -319,7 +322,7 @@ of time. Counting from settling, settling the newest occurrence dates the next o
 - **Repeats don't nest.** Subtasks are copied with each occurrence of their parent, so a task under
   a repeating task (or above one) can't repeat itself.
 
-A repeating task's row has a repeat mark. In its drawer, **Counts from** and **Appears** sit
+A repeating task's row has a repeat mark. In its drawer, **Next one** and **Appears** sit
 indented under Repeats, and a **Series** section lists its occurrences by number and the date each
 was made for (`No. 3 · Dec 15, 2026`, with its due date when that moved), each as in the list: the
 one you're looking at has a filled dot and a bold name; click another to go to it. Under them,

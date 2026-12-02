@@ -776,9 +776,25 @@ export function upcoming(data: Data, s: Series, now: number): Upcoming {
 }
 
 /**
+ * The first day of the period `interval` periods after the one `day` is in (days; weeks from
+ * Monday; months; years): counting from settling, the period you settle in counts as done, and
+ * the next occurrence falls in that one. "Every other Friday", settled on a Wednesday, is the
+ * Friday two weeks on; "monthly on the 1st", the 1st of next month.
+ */
+export function periodAfter(rule: Recurrence, day: string): string {
+	const [y, m, d] = day.slice(0, 10).split("-").map(Number) as [number, number, number];
+	const n = rule.interval;
+	const at = (yy: number, mm: number, dd: number) => localStamp(new Date(yy, mm - 1, dd).getTime(), false);
+	if (rule.freq === "daily") return at(y, m, d + n);
+	if (rule.freq === "weekly") return at(y, m, d - ((new Date(y, m - 1, d).getDay() + 6) % 7) + 7 * n);
+	if (rule.freq === "monthly") return at(y, m + n, 1);
+	return at(y + n, 1, 1);
+}
+
+/**
  * Works the series' next date out afresh, never on a day already past: the schedule's first date
- * after its newest occurrence's, or, counting from settling, the rule's first date after the day
- * the newest occurrence was settled (none while it's open).
+ * after its newest occurrence's, or, counting from settling, the rule's first date in the period
+ * `interval` periods after the one the newest occurrence was settled in (none while it's open).
  */
 function planNext(data: Data, s: Series, now: number) {
 	const newest = newestOf(data, s.id);
@@ -787,7 +803,8 @@ function planNext(data: Data, s: Series, now: number) {
 	if (s.from === "schedule") next = ruleDateAfter(s.rule, s.anchor, s.last, newest.series!.date, today);
 	else if (newest.state === "settled") {
 		const day = `${localStamp(newest.settledAt ?? now, false)}${s.anchor.slice(10)}`;
-		next = ruleDateAfter(s.rule, day, s.last, day, today);
+		const from = periodAfter(s.rule, day);
+		next = ruleDateAfter(s.rule, day, s.last, day, from > today ? from : today);
 	}
 	if (next) s.next = next;
 	else delete s.next;

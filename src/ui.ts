@@ -62,12 +62,13 @@ export function repeatFields(r: RepeatDraft, anchor: string | undefined, due: bo
 					{
 						type: "select" as const,
 						id: "repeatFrom",
-						label: "Counts from",
+						label: "Next one",
 						...SUB_FIELD,
 						value: r.from,
+						description: "On schedule: every date gets its occurrence, even while earlier ones are open. After I settle the last one: one at a time; settling dates the next, a full period on (every 3 months: 3 months after; every other Friday: the Friday two weeks on).",
 						options: [
-							{ value: "schedule", label: "The schedule" },
-							{ value: "settled", label: "When I settle it" },
+							{ value: "schedule", label: "On schedule" },
+							{ value: "settled", label: "After I settle the last one" },
 						],
 					},
 					...(due ? [{ type: "select" as const, id: "repeatLead", label: "Appears", value: String(r.lead), options: leadOptions(r.lead), ...SUB_FIELD }] : []),

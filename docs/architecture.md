@@ -292,8 +292,9 @@ match the field's preview.
 - `appearsAt(series, date)` is the date's start (its time, else 9:00, `startOf`) less `lead` when
   `due`. `seriesOf`, `occurrencesOf` (by number) and `newestOf` read a series.
 - `planNext` works `next` out afresh, never on a day already past: the schedule's first date after
-  the newest occurrence's, or, counting from settling, the rule's first date after the day the newest
-  occurrence was settled (none while it's open). Setting or changing a rule, `from` or `lead` calls it,
+  the newest occurrence's, or, counting from settling, the rule's first date in the period `interval`
+  periods after the one the newest occurrence was settled in (`periodAfter`: days, weeks from
+  Monday, months, years; so the settle period counts as done), none while it's open. Setting or changing a rule, `from` or `lead` calls it,
   so a rule set on an overdue task, or an ended series given a later end, makes nothing for days
   already past.
 - `extendSeries(data, now)`: for each series (counting from settling, planning `next` once the newest
