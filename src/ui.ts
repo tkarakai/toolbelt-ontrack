@@ -95,6 +95,12 @@ function sharedNote(data: Data, task: Task): string | undefined {
 	return count === 1 ? "The series' rule. Changes apply to occurrences still to come." : `The rule of all ${count} occurrences in this series. Changes apply to occurrences still to come.`;
 }
 
+/** A local date as a month and day: "Dec 18". */
+const shortDay = (date: string) => {
+	const [y, m, d] = date.slice(0, 10).split("-").map(Number);
+	return new Date(y!, m! - 1, d!).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+};
+
 /** A local date (maybe with a time) as a day, for series lines: "Mon, Dec 15, 2026" (`short`: "Dec 15, 2026"). */
 export function occurrenceDate(date: string, short = false): string {
 	const [y, m, d] = date.slice(0, 10).split("-").map(Number);
@@ -879,7 +885,9 @@ function nextItem(data: Data, s: Series, task: Task, now: number) {
 	const newest = newestOf(data, s.id);
 	const base = { id: "next", title: newest.name, ...numbered(s.last + 1), ...PLANNED_ITEM };
 	if ("waiting" in u) return { ...base, meta: `dated when you settle ${u.waiting.id === task.id ? "this one" : `#${u.waiting.id}`}` };
-	const appears = s.due && s.lead ? ` · appears ${occurrenceDate(localStamp(appearsAt(s, u.next), false), true)}` : "";
+	// When it appears, without the year when that's the due date's.
+	const shows = localStamp(appearsAt(s, u.next), false);
+	const appears = s.due && s.lead ? ` · appears ${shows.slice(0, 4) === u.next.slice(0, 4) ? shortDay(shows) : occurrenceDate(shows, true)}` : "";
 	return { ...base, meta: `${s.due ? "due " : "on "}${occurrenceDate(u.next, true)}${appears}`, actions: [MAKE_NEXT] };
 }
 

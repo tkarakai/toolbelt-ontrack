@@ -294,7 +294,7 @@ test("a repeating task: set in the drawer, its series shown on every occurrence,
 	expect(card().children.map((n: any) => n.type)).toEqual(["list"]);
 	expect(card().children[0].items.map((i: any) => [i.id, i.number, i.planned, i.meta, i.actions?.map((a: any) => a.id)])).toEqual([
 		["rel:1", "1.", undefined, occurrenceDate("2026-12-10", true), undefined],
-		["next", "2.", true, `due ${occurrenceDate("2027-12-10", true)} · appears ${occurrenceDate("2027-12-03", true)}`, ["series-make-next"]],
+		["next", "2.", true, `due ${occurrenceDate("2027-12-10", true)} · appears ${new Date(2027, 11, 3).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`, ["series-make-next"]],
 	]);
 	expect(lines()).toEqual([]);
 	// Settling makes nothing: next year's comes when its date does.
