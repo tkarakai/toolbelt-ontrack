@@ -60,7 +60,7 @@
     ]
   },
   "data": {
-    "schema": 10
+    "schema": 11
   },
   "migration": {
     "entry": "migrate.js"

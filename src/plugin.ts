@@ -15,7 +15,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, fieldValue, fromTagValues, labelDraft, labelInput, newTaskStart, quickView, relatedEntries, relatedId, relatedValue, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelInput, newTaskStart, quickView, relatedEntries, relatedId, relatedValue, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
@@ -53,6 +53,8 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	 * screen fills dialogs in an instance of its own, which closes with it.
 	 */
 	const dialogs = new Map<string, Dialog>();
+	/** Per screen instance: the series whose Series section lists every occurrence (Show all). */
+	const wholeSeries = new Map<string, Set<number>>();
 	/** The view declarations last sent, to send them again only when they change. */
 	let declared = "";
 	/**
@@ -60,7 +62,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	 * Only that toast can use it, and any later change (but opening a task) withdraws it, so Undo
 	 * never reverts the wrong change or discards work done since.
 	 */
-	let undo: { data: Data; until: number; token: number } | undefined;
+	let undo: { data: Data; until: number; token: number; text?: string } | undefined;
 	let undoToken = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	/** Marks the selected task read once it has stayed selected; a new selection cancels it. */
@@ -71,14 +73,42 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	let answer: Record<string, unknown> | undefined;
 	/** The event being handled names nothing OnTrack does (not handled). */
 	let unknown = false;
+	/** The event being handled already said, in its own toast, which occurrence it made. */
+	let saidMade = false;
 	/** The day the list was last drawn for: due groups move on at midnight. */
 	let drawnDay = new Date(now()).toDateString();
 
 	const badge = (c: Context) => c.badge(attention(data, now()) || null);
 
+	/** The occurrences of repeating tasks there are now: what's new since `ids` was taken was just made. */
+	const occurrenceIds = () => new Set(data.tasks.filter((t) => t.series).map((t) => t.id));
+
+	/**
+	 * Says which occurrences of repeating tasks were just made (`made`, oldest first), with a
+	 * button that goes to the newest: they arrive in To do, maybe out of view.
+	 */
+	function announce(c: Context, made: number[], withUndo?: { text?: string; token: number }) {
+		const tasks = made.map((id) => data.tasks.find((t) => t.id === id)).filter((t): t is model.Task => !!t?.series);
+		const newest = tasks.at(-1);
+		if (!newest) return;
+		const due = newest.due ? `, due ${friendlyDue(newest.due, now())}` : "";
+		const names = new Set(tasks.map((t) => t.name));
+		const text =
+			tasks.length === 1
+				? `Repeats: made #${newest.id} ${newest.name}, occurrence ${newest.series!.n}${due}`
+				: names.size === 1
+					? `Repeats: made ${tasks.length} occurrences of ${newest.name}, the newest #${newest.id}${due}`
+					: `Repeats: made ${tasks.length} occurrences of repeating tasks, the newest #${newest.id} ${newest.name}`;
+		// A change that offered Undo keeps it (one toast shows at a time): it says what was made too.
+		if (withUndo) c.toast(`${withUndo.text ?? "Done"} · ${text}`, "default", { id: "undo", label: "Undo", key: "cmd+z", payload: { token: withUndo.token } });
+		else c.toast(text, "default", { id: "go-to-task", label: "Show", payload: { id: newest.id } });
+	}
+
 	/** Saves, updates the badge and re-renders after a change that came from the clock. */
 	function onTime() {
+		const had = occurrenceIds();
 		if (life.tick(data, now()) && context) {
+			announce(context, [...occurrenceIds()].filter((id) => !had.has(id)));
 			undo = undefined;
 			save(data);
 			badge(context);
@@ -121,7 +151,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 
 	/** Offers Undo for a change that's easy to make by accident. */
 	function offerUndo(c: Context, text: string, before: Data) {
-		undo = { data: before, until: now() + UNDO_MS, token: ++undoToken };
+		undo = { data: before, until: now() + UNDO_MS, token: ++undoToken, text };
 		c.toast(text, "default", { id: "undo", label: "Undo", key: "cmd+z", payload: { token: undo.token } });
 	}
 
@@ -243,7 +273,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 			if (asks) unknown = true;
 			return moved;
 		}
-		// The repeat's fields: its rule (null stops it), what it counts from, how early copies appear.
+		// The repeat's fields, its series': the rule (null stops it), what it counts from, how early occurrences appear.
 		if (field === "repeat") return life.setTaskRepeat(data, task.id, { rule: (value || null) as Recurrence | null }, t), true;
 		if (field === "repeatFrom") return life.setTaskRepeat(data, task.id, { from: value as "schedule" | "settled" }, t), true;
 		if (field === "repeatLead") return life.setTaskRepeat(data, task.id, { lead: Number(value) }, t), true;
@@ -255,6 +285,8 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		else if (field === "description" || field === "desc") input.desc = String(value);
 		else return false;
 		model.updateTask(data, task.id, input, t);
+		// A series of one starts where its task's due date is.
+		if (field === "due") life.followDue(data, task.id, t);
 		return true;
 	}
 
@@ -282,9 +314,10 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 	/** The Edit dialog's repeat, saved when it changed: a new rule, or what it counts from or how early it appears. */
 	function saveRepeat(id: number, r: RepeatDraft, t: number) {
 		const task = model.findTask(data, id);
-		if (r.rule === null) return void (task.repeat && life.setTaskRepeat(data, id, { rule: null }, t));
-		if (JSON.stringify(r) === JSON.stringify(repeatDraft(task))) return;
-		life.setTaskRepeat(data, id, { rule: r.rule, from: r.from, ...(task.due && { lead: r.lead }) }, t);
+		const was = repeatDraft(data, task);
+		if (JSON.stringify(r) === JSON.stringify(was)) return;
+		if (r.rule === null) return void (was.rule && life.setTaskRepeat(data, id, { rule: null }, t));
+		life.setTaskRepeat(data, id, { rule: r.rule, from: r.from, lead: r.lead }, t);
 	}
 
 	/** Every row id of the Tasks table, nested rows included. */
@@ -304,12 +337,15 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 	const screenView = (v: SdkView): View => {
 		const subtasks = v.controls.subtasks as model.SubtaskMode | undefined;
 		const dialog = dialogs.get(v.instance);
-		return { search: v.search, filters: v.filters, arrange: v.arrange, ...(subtasks && model.SUBTASK_MODES.includes(subtasks) && { subtasks }), ...(dialog && { dialog }) };
+		const whole = wholeSeries.get(v.instance);
+		return { search: v.search, filters: v.filters, arrange: v.arrange, ...(subtasks && model.SUBTASK_MODES.includes(subtasks) && { subtasks }), ...(dialog && { dialog }), ...(whole?.size && { allSeries: [...whole] }) };
 	};
 
 	/** Saves and updates after a change the clock made since the last look. */
 	function catchUp(c: Context) {
+		const had = occurrenceIds();
 		if (!life.tick(data, now())) return;
+		announce(c, [...occurrenceIds()].filter((id) => !had.has(id)));
 		undo = undefined;
 		save(data);
 		badge(c);
@@ -474,10 +510,10 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				const task = model.findTask(data, rowId());
 				return moveTo(task, targetOf(name, task), c, surface, instance, before);
 			}
-			// The newest copy of a repeating task, settled with no next copy.
+			// An occurrence of a repeating task, settled, and its series stopped: it ends with its newest occurrence.
 			case "settle-stop": {
 				const task = model.findTask(data, rowId());
-				if (!life.isLive(task)) throw new InvalidInput("It isn't repeating.");
+				if (!canSettleStop(data, task, t)) throw new InvalidInput(task.series ? "Its series has nothing more to come." : "It isn't repeating.");
 				life.setTaskRepeat(data, task.id, { rule: null }, t);
 				return moveTo(task, "settled", c, surface, instance, before);
 			}
@@ -513,8 +549,8 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			}
 			case "edit": {
 				const task = model.findTask(data, rowId());
-				// The newest copy's repeat (or none yet) can change here too; an older copy's is a record.
-				setDialog({ kind: "task", id: task.id, draft: { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } }, ...(!task.repeat || life.editableRepeat(task) ? { repeat: repeatDraft(task) } : {}) });
+				// Its series' repeat (or none yet) can change here too, as in the drawer.
+				setDialog({ kind: "task", id: task.id, draft: { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } }, repeat: repeatDraft(data, task) });
 				return false;
 			}
 			// ── updates ──
@@ -565,9 +601,35 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				setDialog({ kind: "relate", from: model.findTask(data, rowId()).id, type: data.relationTypes[0]?.id ?? "", to: "" });
 				return false;
 			// A relation followed from the drawer: select that task in the table.
+			// The Series section's planned next occurrence: made now, ahead of its date.
+			case "series-make-next": {
+				const made = life.makeNextNow(data, rowId(), t);
+				offerUndo(c, `Made #${made.id} ${made.name} early, occurrence ${made.series!.n}${made.due ? `, due ${friendlyDue(made.due, t)}` : ""}`, before);
+				saidMade = true;
+				return true;
+			}
+			// A long Series section, whole or around the task shown (this instance's view only).
+			case "series-all":
+			case "series-fewer": {
+				const task = model.findTask(data, rowId());
+				if (!task.series) return false;
+				const whole = wholeSeries.get(instance) ?? new Set<number>();
+				if (name === "series-all") whole.add(task.series.id);
+				else whole.delete(task.series.id);
+				wholeSeries.set(instance, whole);
+				return false;
+			}
+			// A toast's Show: the occurrence it announced.
+			case "go-to-task": {
+				const task = model.findTask(data, Number(p?.id));
+				if (!c.navigate("tasks", { select: String(task.id) })) throw new InvalidInput(`Find #${task.id} in the list.`);
+				return false;
+			}
 			case "open-task":
 			case "open-related": {
 				const id = name === "open-task" ? Number(String(p?.item ?? "").replace(/^rel:/, "")) : relatedId(String(p?.value ?? ""));
+				// The occurrence the drawer already shows: nothing to go to.
+				if (name === "open-task" && p?.list === "series" && id === rowId()) return false;
 				const task = model.findTask(data, id ?? Number.NaN);
 				// Where the sender sees it, maybe only as a parent standing in another group (`c<id>@<group>`).
 				const row = shownRow(ev.view, task.id, t);
@@ -575,10 +637,13 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				if (!c.navigate("tasks", { select: row })) throw new InvalidInput(`Find #${task.id} in the list.`);
 				return false;
 			}
-			case "delete":
-				model.deleteTask(data, rowId(), t);
-				offerUndo(c, `Deleted ${name2(rowId())}`, before);
+			case "delete": {
+				const task = model.findTask(data, rowId());
+				const series = task.series && life.occurrencesOf(data, task.series.id).length === 1;
+				model.deleteTask(data, task.id, t);
+				offerUndo(c, `Deleted ${name2(task.id)}${series ? " and its repeat" : ""}`, before);
 				return true;
+			}
 			case "new-label":
 				setDialog({ kind: "label", draft: labelDraft() });
 				return false;
@@ -612,6 +677,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				if (dialog.kind === "task") {
 					if (dialog.id) {
 						model.updateTask(data, dialog.id, dialog.draft, t);
+						life.followDue(data, dialog.id, t);
 						if (dialog.repeat) saveRepeat(dialog.id, dialog.repeat, t);
 					}
 					else {
@@ -768,8 +834,10 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			const offered = undo;
 			answer = undefined;
 			unknown = false;
+			saidMade = false;
 			try {
 				// Catch up with the clock first (a start date may have come since the last timer).
+				const had = occurrenceIds();
 				const timed = life.tick(data, now());
 				// What this event changes is recorded against the data after the clock's catch-up.
 				const base = timed ? structuredClone(data) : before;
@@ -779,15 +847,19 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 					c.toast(`#${id} is back in Working on`, "success");
 					changed = true;
 				}
-				// A repeating task settled, or given a rule whose date came: its next copy, now, so it's recorded.
+				// A repeating task whose next date came (settled, counting from settling): that occurrence, now, so it's recorded.
 				if (life.extendSeries(data, now()).length) changed = true;
+				// Occurrences the clock or this change made: said in a toast, with a way there.
+				const made = [...occurrenceIds()].filter((id) => !had.has(id));
 				// Labels come and go; the stored filter row follows them.
 				data.filters = display.normalizeFilters(data);
 				// What it changed, row by row. ToolBelt records form fields itself.
-				// A form field's own change is ToolBelt's to record; the tasks it added (a repeat's copies) are ours.
+				// A form field's own change is ToolBelt's to record; what it did elsewhere is ours (a
+				// series' rule changed from one occurrence shows on the others, an occurrence it made).
 				if (changed) {
 					const list = records.changes(base, data, now(), payload?.rowId !== undefined ? rowTask(payload) : undefined);
-					record(c, name === "field" ? list.filter((r) => r.kind === "add") : list, ACTIONS[name]?.revert === true);
+					const own = name === "field" && payload?.form === "task" && payload?.rowId !== undefined ? String(rowTask(payload)) : undefined;
+					record(c, name === "field" ? list.filter((r) => r.kind === "add" || r.kind === "remove" || (own !== undefined && r.row !== own)) : list, ACTIONS[name]?.revert === true);
 				}
 				// A later change withdraws the standing Undo, which would discard it.
 				if (undo && undo === offered && (changed || timed)) undo = undefined;
@@ -797,6 +869,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 					badge(c);
 					schedule();
 				}
+				if (made.length && !saidMade) announce(c, made, undo && undo !== offered ? undo : undefined);
 				if (unknown) return false;
 				return answer && { data: answer };
 			} catch (e) {

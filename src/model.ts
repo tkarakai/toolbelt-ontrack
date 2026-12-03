@@ -1,9 +1,9 @@
 // OnTrack's data model and the pure operations on it. Nothing here touches the disk or the SDK,
 // so every rule is testable on plain objects.
-import { HUES, isLocalDate, isRecurrence, leastUsedHue, type Hue, type Recurrence } from "@toolbelt/sdk";
+import { HUES, isLocalDate, isRecurrence, leastUsedHue, occurrences, type Hue, type Recurrence } from "@toolbelt/sdk";
 import { defaultFilters, normalizeFilters, type FilterSetting } from "./display";
 
-export const SCHEMA = 10;
+export const SCHEMA = 11;
 
 export type LabelType = "string" | "bool";
 
@@ -119,33 +119,44 @@ export type Watch = {
 };
 
 /**
- * A repeating task's place in its series. Settling a copy leaves it as that occurrence's record;
- * the next copy is a fresh task chained to it (built-in relation Previous / Next). Only the newest
- * copy's rule is live: once `next` is set (or the series `ended`), it's a record of what made the
- * next one.
+ * A repeating task: the one rule its occurrences share, and what comes next. Each occurrence is a
+ * task of its own that names its series (`Task.series`); the series holds the rule, so every
+ * occurrence shows and edits the same one. A series always has at least one occurrence: it goes
+ * with its last.
  */
-export type Repeat = {
-	/** When it repeats (the SDK's `Recurrence`, an iCalendar RRULE subset on local dates). */
+export type Series = {
+	id: number;
+	/**
+	 * When it repeats (the SDK's `Recurrence`, an iCalendar RRULE subset on local dates). `until`
+	 * ends it on a date; `count` after that many occurrences, counted by number.
+	 */
 	rule: Recurrence;
-	/** Count from the schedule, or from when a copy is settled ("3 months after I replace it"). */
+	/** Count from the schedule, or from when its newest occurrence is settled ("3 months after I replace it"). */
 	from: "schedule" | "settled";
-	/** Copies are due on their date; without, the date is only when they appear. */
+	/** Occurrences are due on their date; without, the date is only when they appear. */
 	due: boolean;
-	/** Minutes before its date a copy appears (with `due`; 0: on its date). */
+	/** Minutes before its date an occurrence appears (with `due`; 0: on its date). */
 	lead: number;
-	/** The local date (maybe with a time) the schedule counts from. */
+	/**
+	 * The local date (maybe with a time, which every occurrence keeps) the schedule counts from:
+	 * occurrence 1's, or the newest one's when the rule's pattern last changed.
+	 */
 	anchor: string;
-	/** This copy's scheduled date (local); its due date may be moved apart from it. */
-	date: string;
-	/** The first copy's id. */
-	series: number;
-	/** This copy's number in the series, from 1. */
-	n: number;
-	/** The copy that continued the series. */
-	next?: number;
-	/** The series ended here: its rule had no dates left. */
-	ended?: true;
+	/**
+	 * The next occurrence's date: it's made when that comes (`lead` earlier with due dates), and
+	 * this moves on in the same step. Absent when there's none yet (counting from settling, while
+	 * the newest is open) or the rule has no dates left.
+	 */
+	next?: string;
+	/** The number its newest occurrence got. Numbers are never reused, so a deleted one leaves a gap. */
+	last: number;
 };
+
+/**
+ * A task's place in its series: which one, its number (from 1) and the date it was made for. Its
+ * due date can move apart from that date; the date and number never change.
+ */
+export type Occurrence = { id: number; n: number; date: string };
 
 /** A stretch of work on a task, by whoever worked on it ("me" now; an agent later). */
 export type Session = { start: number; end?: number; by: string };
@@ -206,8 +217,8 @@ export type Task = {
 	dueAnnounced?: string;
 	/** Epoch ms of the last reminder that its due date nears; deleted when the due date changes. */
 	dueRemindedAt?: number;
-	/** It repeats: its rule and place in its series. */
-	repeat?: Repeat;
+	/** It's an occurrence of a repeating series (`Data.series`). */
+	series?: Occurrence;
 	sessions: Session[];
 	/** Progress notes, in the order they were written (shown newest first). */
 	updates: Update[];
@@ -221,7 +232,10 @@ export type Data = {
 	nextTaskId: number;
 	nextLabelId: number;
 	nextUpdateId: number;
+	nextSeriesId: number;
 	tasks: Task[];
+	/** Repeating tasks' series. */
+	series: Series[];
 	labels: Label[];
 	relationTypes: RelationType[];
 	order: Order;
@@ -286,7 +300,9 @@ export function seed(): Data {
 		nextTaskId: 1,
 		nextLabelId: labels.length + 1,
 		nextUpdateId: 1,
+		nextSeriesId: 1,
 		tasks: [],
+		series: [],
 		filters: defaultFilters({ labels }),
 		subtasks: "off",
 		stall: { ...DEFAULT_STALL },
@@ -297,7 +313,6 @@ export function seed(): Data {
 			{ id: "relatedTo", name: "Related to", inverse: "Related to" },
 			{ id: "supersedes", name: "Supersedes", inverse: "Superseded by" },
 			{ id: "blocks", name: "Blocks", inverse: "Blocked by" },
-			{ id: "previous", name: "Previous", inverse: "Next" },
 		],
 		order: { inbox: [], todo: [], working: [] },
 	};
@@ -551,6 +566,8 @@ export function deleteTask(data: Data, id: number, now: number) {
 			task.updated = now;
 		}
 	}
+	// A series goes with its last occurrence.
+	data.series = data.series.filter((s) => data.tasks.some((t) => t.series?.id === s.id));
 }
 
 export const findTask = (data: Data, id: number) => data.tasks.find((t) => t.id === id) ?? fail(`Task #${id} no longer exists.`);
@@ -634,10 +651,43 @@ export function relate(data: Data, from: number, type: string, to: number, inver
 	const [holder, target] = inverse ? [findTask(data, to), findTask(data, from)] : [findTask(data, from), findTask(data, to)];
 	if (relationsOf(data, holder.id).some((r) => r.task === target.id && r.type === type)) fail("These tasks are already related that way.");
 	if (type === "parent" && wouldCycle(data, holder.id, target.id)) fail("That would make a task its own ancestor.");
+	if (type === "parent") noNestedRepeats(data, holder.id, target.id);
 	holder.relations.push({ task: target.id, type });
 	holder.updated = target.updated = now;
 	// A new subtask is work on its parent.
 	if (type === "parent") target.touched = now;
+}
+
+/**
+ * The first repeating task at `id` or above it (its parent, theirs…) or below it (its subtasks,
+ * theirs…). Subtasks are copied with each occurrence of their parent, so repeats never nest.
+ */
+export function repeatingIn(data: Data, id: number, where: "above" | "below"): Task | undefined {
+	const seen = new Set<number>();
+	const walk = (at: number): Task | undefined => {
+		if (seen.has(at)) return undefined;
+		seen.add(at);
+		const task = data.tasks.find((t) => t.id === at);
+		if (!task) return undefined;
+		if (task.series) return task;
+		if (where === "above") {
+			const up = parentOf(data, at);
+			return up === undefined ? undefined : walk(up);
+		}
+		for (const child of data.tasks.filter((t) => parentOf(data, t.id) === at)) {
+			const found = walk(child.id);
+			if (found) return found;
+		}
+		return undefined;
+	};
+	return walk(id);
+}
+
+/** Refuses making `child` a subtask of `parent` when a repeating task would end up under another. */
+function noNestedRepeats(data: Data, child: number, parent: number) {
+	const below = repeatingIn(data, child, "below");
+	const above = below && repeatingIn(data, parent, "above");
+	if (below && above) fail(`#${below.id} and #${above.id} both repeat: subtasks repeat with their parent, so one can't sit under the other.`);
 }
 
 export function unrelate(data: Data, holder: number, type: string, target: number, now: number) {
@@ -668,6 +718,7 @@ export function setParent(data: Data, id: number, parent: number | null, now: nu
 		findTask(data, parent);
 		if (parent === id) fail("A task can't be its own subtask.");
 		if (wouldCycle(data, id, parent)) fail("That would make a task its own ancestor.");
+		noNestedRepeats(data, id, parent);
 	}
 	const had = task.relations.filter((r) => r.type === "parent").map((r) => r.task);
 	task.relations = task.relations.filter((r) => r.type !== "parent");
@@ -733,7 +784,6 @@ export function saveRelationType(data: Data, input: { id?: string; name: string;
 export const BUILT_IN_RELATIONS: readonly (RelationType & { role: string })[] = [
 	{ id: "parent", name: "Parent", inverse: "Child", role: "Makes subtasks" },
 	{ id: "blocks", name: "Blocks", inverse: "Blocked by", role: "A blocked task comes back once nothing blocks it" },
-	{ id: "previous", name: "Previous", inverse: "Next", role: "Chains the copies of a repeating task" },
 ];
 export const isBuiltInRelation = (id: string) => BUILT_IN_RELATIONS.some((t) => t.id === id);
 
@@ -819,24 +869,40 @@ export function lastWork(task: Pick<Task, "sessions" | "updates">): number | und
 
 // ── loading ─────────────────────────────────────────────────────────────
 
-/** A stored repeat as written: a valid rule, dates and numbers. */
-function validRepeat(r: unknown): boolean {
-	const v = r as Repeat;
+/** A stored series as written: a valid rule, dates and numbers. */
+function validSeries(v: Series): boolean {
 	return (
 		!!v &&
 		typeof v === "object" &&
+		Number.isInteger(v.id) &&
 		isRecurrence(v.rule) &&
 		(v.from === "schedule" || v.from === "settled") &&
 		typeof v.due === "boolean" &&
 		Number.isInteger(v.lead) &&
 		v.lead >= 0 &&
 		isLocalDate(v.anchor, true) &&
-		isLocalDate(v.date, true) &&
-		Number.isInteger(v.series) &&
-		Number.isInteger(v.n) &&
-		v.n >= 1 &&
-		(v.next === undefined || Number.isInteger(v.next))
+		(v.next === undefined || isLocalDate(v.next, true)) &&
+		Number.isInteger(v.last) &&
+		v.last >= 1
 	);
+}
+
+/**
+ * The series and their occurrences hold together: every occurrence names a series that exists,
+ * with a number it gave out, no two the same; series left without an occurrence are dropped.
+ */
+function checkSeries(d: Data) {
+	if (!Array.isArray(d.series) || !Number.isInteger(d.nextSeriesId) || d.series.some((s) => !validSeries(s) || s.id >= d.nextSeriesId)) fail("The data file is damaged.");
+	if (new Set(d.series.map((s) => s.id)).size !== d.series.length) fail("The data file is damaged.");
+	const numbers = new Set<string>();
+	for (const t of d.tasks) {
+		const o = t.series;
+		if (o === undefined) continue;
+		const s = d.series.find((x) => x.id === o?.id);
+		if (!s || !Number.isInteger(o.n) || o.n < 1 || o.n > s.last || !isLocalDate(o.date, true) || numbers.has(`${o.id}:${o.n}`)) fail("The data file is damaged.");
+		numbers.add(`${o.id}:${o.n}`);
+	}
+	d.series = d.series.filter((s) => d.tasks.some((t) => t.series?.id === s.id));
 }
 
 /** Checks a parsed data file's shape, so a damaged file fails loudly instead of half-loading. */
@@ -847,7 +913,7 @@ export function parseData(value: unknown): Data {
 	if (!Number.isInteger(d.nextTaskId) || !Number.isInteger(d.nextLabelId) || !Number.isInteger(d.nextUpdateId)) fail("The data file is damaged.");
 	if (d.tasks.some((t) => !Array.isArray(t?.updates))) fail("The data file is damaged.");
 	if (d.tasks.some((t) => t.watch !== undefined && (typeof t.watch?.since !== "number" || !Number.isInteger(t.watch.checks)))) fail("The data file is damaged.");
-	if (d.tasks.some((t) => t.repeat !== undefined && !validRepeat(t.repeat))) fail("The data file is damaged.");
+	checkSeries(d);
 	if (!d.order || !Array.isArray(d.order.inbox) || !Array.isArray(d.order.todo) || !Array.isArray(d.order.working)) fail("The data file is damaged.");
 	if (d.labels.some((l) => !Array.isArray(l?.values) || l.values.some((v) => typeof v?.text !== "string" || !isHue(v.color)))) fail("The data file is damaged.");
 	if (!Array.isArray(d.filters) || !SUBTASK_MODES.includes(d.subtasks)) fail("The data file is damaged.");
@@ -1002,8 +1068,80 @@ export function upgrade8to9(old: any): Omit<Data, "schema"> & { schema: 9 } {
  * Schema 9 → 10: tasks can repeat (`repeat`; none does yet), and the built-in relation Previous /
  * Next chains a series' copies. Made when missing; a type of that id already there is kept.
  */
-export function upgrade9to10(old: any): Data {
+export function upgrade9to10(old: any): any {
 	if (!old || old.schema !== 9 || !Array.isArray(old.tasks) || !Array.isArray(old.relationTypes)) fail("Expected schema 9 data.");
 	const relationTypes = old.relationTypes.some((t: RelationType) => t.id === "previous") ? old.relationTypes : [...old.relationTypes, { id: "previous", name: "Previous", inverse: "Next" }];
-	return { ...old, schema: SCHEMA, relationTypes };
+	return { ...old, schema: 10, relationTypes };
+}
+
+/**
+ * The key a local date compares by: a date alone is its day's start.
+ */
+const dateKey = (date: string) => (date.length > 10 ? date : `${date}T00:00`);
+
+/** A local date (`YYYY-MM-DD`, maybe with a time) moved by whole days, keeping its time. */
+export function shiftDate(date: string, days: number): string {
+	const [y, m, d] = date.slice(0, 10).split("-").map(Number);
+	const t = new Date(Date.UTC(y!, m! - 1, d! + days));
+	const p = (n: number) => String(n).padStart(2, "0");
+	return `${t.getUTCFullYear()}-${p(t.getUTCMonth() + 1)}-${p(t.getUTCDate())}${date.slice(10)}`;
+}
+
+/**
+ * A rule's first date counted from `anchor` (whose time every date keeps) after `after`, and on or
+ * after `notBefore` (a local day) when given, within the rule's end: `until`, or `count`
+ * occurrences by number (`last` already given out). None when the rule has no dates left.
+ */
+export function ruleDateAfter(rule: Recurrence, anchor: string, last: number, after: string, notBefore?: string): string | undefined {
+	const { count, ...open } = rule;
+	if (count !== undefined && last >= count) return undefined;
+	const floor = notBefore ? `${shiftDate(notBefore.slice(0, 10), -1)}T23:59` : undefined;
+	const from = floor && dateKey(floor) > dateKey(after) ? floor : after;
+	return occurrences(open, anchor, { after: from, limit: 1 })[0];
+}
+
+/**
+ * Schema 10 → 11: a repeating task's rule moves to a series of its own (`series`), which every
+ * copy names with its number and date; the Previous / Next relations that chained the copies go
+ * (the type too, unless other relations use it). A series whose newest copy had no next copy
+ * left, or none to come, ends after its newest copy (`until`), so its rule can be changed again.
+ */
+export function upgrade10to11(old: any): Data {
+	if (!old || old.schema !== 10 || !Array.isArray(old.tasks) || !Array.isArray(old.relationTypes)) fail("Expected schema 10 data.");
+	type OldRepeat = { rule: Recurrence; from: Series["from"]; due: boolean; lead: number; anchor: string; date: string; series: number; n: number; next?: number; ended?: true };
+	const tasks: any[] = old.tasks.map((t: any) => ({ ...t, relations: [...(t.relations ?? [])] }));
+	const groups = new Map<number, any[]>();
+	for (const t of tasks) if (t.repeat) groups.set(t.repeat.series, [...(groups.get(t.repeat.series) ?? []), t]);
+	const series: Series[] = [];
+	let nextSeriesId = 1;
+	const members = new Map<number, number>();
+	for (const copies of groups.values()) {
+		copies.sort((a, b) => a.repeat.n - b.repeat.n || a.id - b.id);
+		const newest = copies[copies.length - 1];
+		const r: OldRepeat = newest.repeat;
+		const id = nextSeriesId++;
+		let n = 0;
+		for (const t of copies) {
+			n = Math.max(n + 1, t.repeat.n);
+			members.set(t.id, id);
+			t.series = { id, n, date: t.repeat.date };
+		}
+		const s: Series = { id, rule: r.rule, from: r.from, due: r.due, lead: r.lead, anchor: r.anchor, last: n };
+		const broken = r.next !== undefined || r.ended;
+		if (broken) s.rule = { ...r.rule, until: r.date.slice(0, 10) };
+		if (broken && s.rule.count !== undefined) delete s.rule.count;
+		if (!broken && r.from === "schedule") {
+			const next = ruleDateAfter(s.rule, s.anchor, s.last, r.date);
+			if (next) s.next = next;
+		}
+		series.push(s);
+	}
+	for (const t of tasks) {
+		delete t.repeat;
+		const mine = members.get(t.id);
+		t.relations = t.relations.filter((r: Relation) => !(r.type === "previous" && mine !== undefined && members.get(r.task) === mine));
+	}
+	const stillUsed = tasks.some((t) => t.relations.some((r: Relation) => r.type === "previous"));
+	const relationTypes = stillUsed ? old.relationTypes : old.relationTypes.filter((t: RelationType) => t.id !== "previous");
+	return { ...old, schema: SCHEMA, tasks, relationTypes, series, nextSeriesId };
 }

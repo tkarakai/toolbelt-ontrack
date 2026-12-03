@@ -1,9 +1,9 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
-import { asset, describeRecurrence, HUES, search, type Recurrence, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Tag, type TagKey, type TagValue } from "@toolbelt/sdk";
-import { appearsAt, arranged, editableRepeat, isLive, localStamp, nextDate, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, sectionOf, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
+import { asset, describeRecurrence, HUES, search, type Recurrence, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
+import { appearsAt, arranged, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, sectionOf, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, YES, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
-import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, colorOf, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Task, type TaskInput, type Update, type Watch } from "./model";
+import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, colorOf, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
 
 export type Dialog =
 	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; repeat?: RepeatDraft; error?: string }
@@ -25,12 +25,15 @@ export const newTaskStart = (): NewTaskStart => ({ state: "inbox", related: [] }
 
 /**
  * A repeat as the New task and Edit dialogs hold it until Save: the rule (null: doesn't repeat),
- * what it counts from and how early copies appear, in minutes.
+ * what it counts from and how early occurrences appear, in minutes. A task's is its series'.
  */
 export type RepeatDraft = { rule: Recurrence | null; from: "schedule" | "settled"; lead: number };
-export const repeatDraft = (task?: Task): RepeatDraft => (task?.repeat ? { rule: task.repeat.rule, from: task.repeat.from, lead: task.repeat.lead } : { rule: null, from: "schedule", lead: 0 });
+export function repeatDraft(data?: Data, task?: Task): RepeatDraft {
+	const s = data && task ? seriesOf(data, task) : undefined;
+	return s ? { rule: s.rule, from: s.from, lead: s.lead } : { rule: null, from: "schedule", lead: 0 };
+}
 
-/** How early copies can appear, as the Appears field offers it (minutes before their date). */
+/** How early occurrences can appear, as the Appears field offers it (minutes before their date). */
 const LEADS: { value: number; label: string }[] = [
 	{ value: 0, label: "On its due date" },
 	{ value: 1440, label: "1 day before" },
@@ -42,50 +45,92 @@ const LEADS: { value: number; label: string }[] = [
 /** The Appears field's choices, with `lead` among them even when it isn't one of the usual ones. */
 const leadOptions = (lead: number) => [...(LEADS.some((l) => l.value === lead) ? [] : [{ value: lead, label: `${span(lead * 60_000)} before` }]), ...LEADS].map((l) => ({ value: String(l.value), label: l.label }));
 
+/** A sub-field of the one before it (`Field.indent`, ToolBelt 0.16): indented under it. */
+const SUB_FIELD = { indent: true } as {};
+
 /**
  * The fields that edit a repeat (form `task` in the drawer, `task-draft` in the dialogs): the rule
  * (the `recurrence` field, its preview counted from `anchor`), and once there is one, what it counts
- * from and, for copies with due dates, how early they appear.
+ * from and, for occurrences with due dates, how early they appear. On an occurrence they're its
+ * series' (`shared`), the same on every one of them, which `description` says.
  */
-export function repeatFields(r: RepeatDraft, anchor: string | undefined, due: boolean): Field[] {
+export function repeatFields(r: RepeatDraft, anchor: string | undefined, due: boolean, shared?: string): Field[] {
 	return [
-		{ type: "recurrence", id: "repeat", label: "Repeats", value: r.rule, ...(anchor && { anchor }), none: "Doesn't repeat" },
+		{ type: "recurrence", id: "repeat", label: "Repeats", value: r.rule, ...(anchor && { anchor }), none: "Doesn't repeat", ...(shared && { description: shared }) },
 		...(r.rule
 			? [
 					{
 						type: "select" as const,
 						id: "repeatFrom",
-						label: "Counts from",
+						label: "Next one",
+						...SUB_FIELD,
 						value: r.from,
+						description: "On schedule: every date gets its occurrence, even while earlier ones are open. After I settle the last one: one at a time; settling dates the next, a full period on (every 3 months: 3 months after; every other Friday: the Friday two weeks on).",
 						options: [
-							{ value: "schedule", label: "The schedule" },
-							{ value: "settled", label: "When I settle it" },
+							{ value: "schedule", label: "On schedule" },
+							{ value: "settled", label: "After I settle the last one" },
 						],
 					},
-					...(due ? [{ type: "select" as const, id: "repeatLead", label: "Appears", value: String(r.lead), options: leadOptions(r.lead) }] : []),
+					...(due ? [{ type: "select" as const, id: "repeatLead", label: "Appears", value: String(r.lead), options: leadOptions(r.lead), ...SUB_FIELD }] : []),
 				]
 			: []),
 	];
 }
 
-/** Where a task's repeat preview counts from: its copy date, due date, or start. */
-const repeatAnchor = (task: Task) => task.repeat?.date ?? task.due ?? (task.state === "snoozed" && task.snoozedUntil ? localStamp(task.snoozedUntil, true) : undefined);
+/**
+ * Where a task's repeat preview counts from: its series' newest occurrence (a new pattern counts
+ * from there), else its due date or start.
+ */
+function repeatAnchor(data: Data, task: Task): string | undefined {
+	const s = seriesOf(data, task);
+	if (s) return newestOf(data, s.id).series!.date;
+	return task.due ?? (task.state === "snoozed" && task.snoozedUntil ? localStamp(task.snoozedUntil, true) : undefined);
+}
 
-/** A repeating task's place in its series, in a line: "Copy 3 · next copy due Fri, Dec 10, 2027". */
-export function repeatLine(data: Data, task: Task, now: number): string | undefined {
-	const r = task.repeat;
-	if (!r) return undefined;
-	const copy = `Copy ${r.n}`;
-	if (r.next !== undefined) {
-		const next = data.tasks.find((t) => t.id === r.next);
-		return next ? `${describeRecurrence(r.rule)} · ${copy} · continued by #${next.id}` : `${describeRecurrence(r.rule)} · ${copy} · its next copy was deleted, which ended the series`;
-	}
-	if (r.ended) return `${copy}, the last of its series`;
-	if (r.from === "settled") return `${copy} · the next copy is dated from when you settle this one`;
-	const next = nextDate(task, now);
-	if (!next) return `${copy}, the last of its series`;
-	const appears = appearsAt({ ...r, date: next });
-	return `${copy} · next copy ${r.due ? "due " : "on "}${friendlyDue(next, now)}${r.due && r.lead ? `, appearing ${stamp(appears, now)}` : ""}`;
+/** What the Repeats field says on an occurrence: it's the series' rule, the same on all of them. */
+function sharedNote(data: Data, task: Task): string | undefined {
+	const s = seriesOf(data, task);
+	if (!s) return undefined;
+	const count = occurrencesOf(data, s.id).length;
+	return count === 1 ? "The series' rule. Changes apply to occurrences still to come." : `The rule of all ${count} occurrences in this series. Changes apply to occurrences still to come.`;
+}
+
+/** A local date as a month and day: "Dec 18". */
+const shortDay = (date: string) => {
+	const [y, m, d] = date.slice(0, 10).split("-").map(Number);
+	return new Date(y!, m! - 1, d!).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+};
+
+/** A local date (maybe with a time) as a day, for series lines: "Mon, Dec 15, 2026" (`short`: "Dec 15, 2026"). */
+export function occurrenceDate(date: string, short = false): string {
+	const [y, m, d] = date.slice(0, 10).split("-").map(Number);
+	return new Date(y!, m! - 1, d!).toLocaleDateString(undefined, { ...(!short && { weekday: "short" as const }), month: "short", day: "numeric", year: "numeric" });
+}
+
+/**
+ * What comes next in a task's series, in a line: "Next: due Mon, Dec 22, 2026, appearing Dec 15
+ * at 9:00 AM", "Next: dated from when you settle #14", "Ended: the rule has no dates left".
+ */
+export function seriesNext(data: Data, task: Task, now: number): string | undefined {
+	const s = seriesOf(data, task);
+	if (!s) return undefined;
+	const u = upcoming(data, s, now);
+	if ("next" in u) return `Next: ${s.due ? "due " : ""}${occurrenceDate(u.next)}${s.due && s.lead ? `, appearing ${stamp(appearsAt(s, u.next), now)}` : ""}`;
+	if ("waiting" in u) return `Next: dated from when you settle ${u.waiting.id === task.id ? "this one" : `#${u.waiting.id}`}`;
+	return s.rule.until ? `Ended on ${occurrenceDate(s.rule.until)}: no occurrences after that` : "Ended: the rule has no dates left";
+}
+
+/** What the Due field says on an occurrence: a series of one starts there; otherwise it moves only this one. */
+function dueNote(data: Data, task: Task): string | undefined {
+	const s = seriesOf(data, task);
+	if (!s) return undefined;
+	return s.last === 1 ? "Where the series starts: the schedule follows it." : "Moves only this occurrence; the schedule stays.";
+}
+
+/** Whether a task can be settled with its series stopped: an open occurrence of a series with more to come. */
+export function canSettleStop(data: Data, task: Task, now: number): boolean {
+	const s = seriesOf(data, task);
+	return !!s && task.state !== "settled" && !task.archived && !("ended" in upcoming(data, s, now));
 }
 
 /**
@@ -204,7 +249,7 @@ export const updateDraft = (u: Update, closeAfter?: boolean): UpdateDraft => ({ 
  * `createRelated`: the host offers a `tags` field's `create` (`ui.tag-create`), so the drawer's
  * Related picker can start a new related task.
  */
-export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean };
+export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[] };
 
 /**
  * The Watch dialog's fields as shown: who it waits on, a `repeat` choice (see `REPEATS`) and the
@@ -440,13 +485,13 @@ const P_MOVES = new Set(["work", "resume", "done", "unstall", "wake", "unwatch",
  * The action ids a task offers: its moves from `TRANSITIONS` (P, ⇧P, Z, W, S), then the rest.
  * Without stalling (`stallOn` false), a task can't be marked stalled.
  */
-export function actionsFor(task: Task, stallOn = true): string[] {
+export function actionsFor(task: Task, stallOn = true, settleStop = false): string[] {
 	if (task.archived) return ["unarchive", "edit", "write-update", "delete"];
 	const section = sectionOf(task);
 	const moves = TRANSITIONS[task.state].filter((to) => to !== "stalled" || stallOn).map((to) => actionFor(task, to));
 	// P's move first (start, or one step back), then the rest in the table's order.
 	const ids = [...moves.filter((id) => P_MOVES.has(id)), ...moves.filter((id) => !P_MOVES.has(id))];
-	if (isLive(task) && task.state !== "settled") ids.push("settle-stop");
+	if (settleStop) ids.push("settle-stop");
 	ids.push("edit", "write-update", "relate");
 	if (task.state !== "settled") ids.push(task.unread ? "mark-read" : "mark-unread");
 	if (arranged(section)) ids.push("up", "down");
@@ -563,7 +608,7 @@ function taskRow(data: Data, task: Task, now: number, group?: string, tree?: Row
 		// An archived task outside Archived says so; its Archived pill does when it has one.
 		...(task.archived && says.get(STATUS) !== "archived" && !pills.some((p) => p.icon === "archive") ? [{ icon: "archive", tooltip: "Archived" }] : []),
 		...(task.watch && task.state !== "watching" ? [{ icon: STATE_ICONS.watching, tooltip: task.watch.on ? `Watching: waiting on ${task.watch.on}` : "Watching" }] : []),
-		...(task.repeat && isLive(task) ? [{ icon: "repeat", tooltip: describeRecurrence(task.repeat.rule) }] : []),
+		...(seriesOf(data, task) ? [{ icon: "repeat", tooltip: `${describeRecurrence(seriesOf(data, task)!.rule)} · occurrence ${task.series!.n}` }] : []),
 	];
 	const sub =
 		task.unread && task.unreadReason
@@ -598,7 +643,7 @@ function taskRow(data: Data, task: Task, now: number, group?: string, tree?: Row
 			when: whenCell(data, task, now),
 		},
 		pane: taskPane(data, task, now),
-		actions: [...actionsFor(task, data.stall.on), ...(tree?.under ? ["indent"] : []), ...(tree && parentOf(data, task.id) !== undefined ? ["outdent"] : [])],
+		actions: [...actionsFor(task, data.stall.on, canSettleStop(data, task, now)), ...(tree?.under ? ["indent"] : []), ...(tree && parentOf(data, task.id) !== undefined ? ["outdent"] : [])],
 		// Relations are removed from the Related field (its pills' ×).
 		...(tree?.under && { targets: { indent: [{ id: String(tree.under.id), label: `Under ${taskName(data, tree.under.id)}`, icon: "indent-increase" }] } }),
 		...(tree?.children.length && { children: tree.children, open: true }),
@@ -775,8 +820,8 @@ function familyCards(data: Data, task: Task, now: number): Node[] {
 			type: "card" as const,
 			id: `rel-${id}`,
 			title: id === "children" ? title : `${title} · ${tasks.length}`,
-			// No icons (the state pill says it); `inset` keeps their space, indenting the rows.
-			children: [{ type: "list" as const, id: `rel-${id}`, open: GO_TO_TASK, inset: true, items: tasks.map((t) => relatedItem(data, t, now)) }],
+			// No icons (the state pill says it); the section's line sets the rows in.
+			children: [{ type: "list" as const, id: `rel-${id}`, open: GO_TO_TASK, items: tasks.map((t) => relatedItem(data, t, now)) }],
 		}));
 }
 
@@ -793,6 +838,94 @@ function relatedItem(data: Data, t: Task, now: number) {
 		...(isOverdue(t, now) ? { titleStyle: { color: "danger" as const } } : done ? { titleStyle: { color: "muted" as const } } : {}),
 		...(t.due ? { meta: friendlyDue(t.due, now) } : {}),
 	};
+}
+
+/** How many occurrences a Series section lists before it offers Show all. */
+export const SERIES_LISTED = 10;
+
+/**
+ * Which of a series' occurrences its section lists around `task`: all of them when they're few
+ * (or `all`); otherwise the two before it, it, and those after it, `SERIES_LISTED` in all.
+ */
+export function seriesWindow(all: Task[], task: Task, whole = false): Task[] {
+	if (whole || all.length <= SERIES_LISTED) return all;
+	const at = Math.max(0, all.findIndex((t) => t.id === task.id));
+	const start = Math.max(0, Math.min(at - 2, all.length - SERIES_LISTED));
+	return all.slice(start, start + SERIES_LISTED);
+}
+
+/** Show all and Show fewer, in a long Series section's header. */
+const SHOW_ALL_SERIES = (count: number): Action => ({ id: "series-all", label: `Show all ${count}`, icon: "chevrons-up-down" });
+const SHOW_FEWER_SERIES: Action = { id: "series-fewer", label: "Show fewer", icon: "chevrons-down-up" };
+
+/** The list item standing for what's shown (`ListItem.current`, ToolBelt 0.16): its dot on the section's line is filled. */
+const CURRENT_ITEM = { current: true } as {};
+/** An item's place in a sequence, before everything else on its title line (`ListItem.number`, ToolBelt 0.16). */
+const numbered = (n: number) => ({ number: `${n}.` }) as {};
+/** An item that isn't there yet (`ListItem.planned`, ToolBelt 0.16): dashed, its actions as buttons. */
+const PLANNED_ITEM = { planned: true } as {};
+/** The planned next occurrence's button: makes it now, ahead of its date. */
+const MAKE_NEXT: Action = { id: "series-make-next", label: "Make now", icon: "plus" };
+
+/** The date an occurrence was made for, with its due date when that moved apart: "Dec 15, 2026 · due Dec 17, 2026". */
+function occurrenceMeta(s: Series, t: Task): string {
+	const { date } = t.series!;
+	const moved = s.due && t.due !== date ? (t.due ? ` · due ${occurrenceDate(t.due, true)}` : " · no due date") : "";
+	return `${occurrenceDate(date, true)}${moved}`;
+}
+
+/**
+ * The next occurrence as a planned (dashed) item at the end of the list: its number, the newest
+ * one's name, its date (and when it appears), and Make now; or, counting from settling while the
+ * newest is open, that settling it dates the next (no button). None once the series has ended.
+ */
+function nextItem(data: Data, s: Series, task: Task, now: number) {
+	const u = upcoming(data, s, now);
+	if ("ended" in u) return undefined;
+	const newest = newestOf(data, s.id);
+	const base = { id: "next", title: newest.name, ...numbered(s.last + 1), ...PLANNED_ITEM };
+	if ("waiting" in u) return { ...base, meta: `dated when you settle ${u.waiting.id === task.id ? "this one" : `#${u.waiting.id}`}` };
+	// When it appears, without the year when that's the due date's.
+	const shows = localStamp(appearsAt(s, u.next), false);
+	const appears = s.due && s.lead ? ` · appears ${shows.slice(0, 4) === u.next.slice(0, 4) ? shortDay(shows) : occurrenceDate(shows, true)}` : "";
+	return { ...base, meta: `${s.due ? "due " : "on "}${occurrenceDate(u.next, true)}${appears}`, actions: [MAKE_NEXT] };
+}
+
+/**
+ * A repeating task's series in the drawer: its occurrences by number (each as rich as its row; a
+ * click goes there), then the next one, planned (dashed), with Make now; or how the series ended.
+ * The one shown here is `current` (its dot filled) and bold. A long series lists a window around
+ * this one until the person asks for all of it (`whole`); the next shows when the newest does.
+ */
+export function seriesCard(data: Data, task: Task, now: number, whole = false): Node | undefined {
+	const s = seriesOf(data, task);
+	if (!s) return undefined;
+	const all = occurrencesOf(data, s.id);
+	const shown = seriesWindow(all, task, whole);
+	const items = shown.map((t) => {
+		const item = relatedItem(data, t, now);
+		const here = t.id === task.id;
+		const style: TextStyle | undefined = "titleStyle" in item ? item.titleStyle : undefined;
+		return { ...item, ...numbered(t.series!.n), meta: occurrenceMeta(s, t), ...(here && { ...CURRENT_ITEM, titleStyle: { ...style, bold: true } }) };
+	});
+	const next = shown.at(-1) === all.at(-1) ? nextItem(data, s, task, now) : undefined;
+	const ended = "ended" in upcoming(data, s, now) ? seriesNext(data, task, now) : undefined;
+	const long = all.length > SERIES_LISTED;
+	return {
+		type: "card",
+		id: "series",
+		title: `Series · ${all.length}${s.rule.count ? ` of ${s.rule.count}` : ""} occurrence${(s.rule.count ?? all.length) === 1 ? "" : "s"}`,
+		...(shown.length < all.length && { description: `No. ${shown[0]!.series!.n} to ${shown.at(-1)!.series!.n}` }),
+		...(long && { actions: [whole ? SHOW_FEWER_SERIES : SHOW_ALL_SERIES(all.length)] }),
+		children: [{ type: "list", id: "series", open: GO_TO_TASK, items: next ? [...items, next] : items }, ...(ended ? [{ type: "text" as const, text: ended, tone: "muted" as const }] : [])],
+	};
+}
+
+/** Whether the task dialog's repeat makes occurrences with due dates: its series' choice, else whether it has a due date. */
+function dialogDue(data: Data, id: number | undefined, due: string): boolean {
+	const task = id === undefined ? undefined : data.tasks.find((t) => t.id === id);
+	const s = task ? seriesOf(data, task) : undefined;
+	return s ? s.due : !!due;
 }
 
 /** One quiet line of facts under the properties, when there are any: archived, time spent. */
@@ -825,9 +958,9 @@ export function taskPane(data: Data, task: Task, now: number): Node[] {
 			fields: [
 				{ type: "text", id: "name", label: "Name", value: task.name, heading: true, note: `#${task.id}`, placeholder: "What needs doing" },
 				...(task.archived ? [] : [{ type: "select" as const, id: "state", label: "Workflow", value: task.state, options: statusOptions(data, task, now) }]),
-				{ type: "datetime", id: "due", label: isOverdue(task, now) ? "Overdue" : "Due", value: task.due ?? "", placeholder: "No due date" },
-				// The newest copy's rule (or none yet); an older copy's is a record, in the line below.
-				...(task.repeat && !editableRepeat(task) ? [] : repeatFields(repeatDraft(task), repeatAnchor(task), !!(task.repeat?.due ?? task.due))),
+				{ type: "datetime", id: "due", label: isOverdue(task, now) ? "Overdue" : "Due", value: task.due ?? "", placeholder: "No due date", ...(dueNote(data, task) && { description: dueNote(data, task) }) },
+				// Its series' rule (or none yet): the same on every occurrence, edited from any of them.
+				...repeatFields(repeatDraft(data, task), repeatAnchor(data, task), !!(seriesOf(data, task)?.due ?? task.due), sharedNote(data, task)),
 				{ type: "tags", id: "labels", label: "Labels", value: toTagValues(task.labels), keys: tagKeys(data) },
 				// Relations are added like labels: + Add, the relation, then the task.
 				...(data.relationTypes.length ? [{ type: "tags" as const, id: "related", label: "Related", value: relatedEntries(data, task.id).map((e) => e.value), keys: relatedKeys(data, task.id), open: GO_TO_RELATED }] : []),
@@ -835,7 +968,7 @@ export function taskPane(data: Data, task: Task, now: number): Node[] {
 			],
 		},
 		...(task.watch && task.state !== "settled" ? [{ type: "text" as const, text: watchFacts(task, now), tone: "muted" as const }] : []),
-		...(repeatLine(data, task, now) ? [{ type: "text" as const, text: repeatLine(data, task, now)!, tone: "muted" as const }] : []),
+		...(seriesCard(data, task, now) ? [seriesCard(data, task, now)!] : []),
 		// Stalled, or about to: a section of its own, before the relations.
 		...(stallCard(data, task, now) ? [stallCard(data, task, now)!] : []),
 		// The built-in relations, each a list of its tasks, as rich as their rows; a click goes there.
@@ -883,6 +1016,18 @@ const withNewRelated = (rows: Row[]): Row[] =>
 		}),
 		...(r.children && { children: withNewRelated(r.children) }),
 	}));
+
+/** Rows whose task's series the person chose to see whole (Show all): its Series section lists every occurrence. */
+const withAllSeries = (data: Data, rows: Row[], ids: Set<number>, now: number): Row[] =>
+	rows.map((r) => {
+		const task = data.tasks.find((t) => t.id === Number(r.context ?? r.id));
+		const whole = task?.series && ids.has(task.series.id);
+		return {
+			...r,
+			...(r.pane && whole && { pane: r.pane.map((n) => (n.type === "card" && n.id === "series" ? seriesCard(data, task!, now, true)! : n)) }),
+			...(r.children && { children: withAllSeries(data, r.children, ids, now) }),
+		};
+	});
 
 /** Rows with their task's History section in the drawer (a context row's is its task's). */
 const withHistory = (rows: Row[]): Row[] =>
@@ -948,6 +1093,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 	}
 	if (view.createRelated) rows = withNewRelated(rows);
 	if (view.history) rows = withHistory(rows);
+	if (view.allSeries?.length) rows = withAllSeries(data, rows, new Set(view.allSeries), now);
 	const filters = data.filters.map((f) => filterNode(data, f, pool, now));
 	return {
 		type: "page",
@@ -1234,7 +1380,7 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 								? [{ type: "select" as const, id: "state", label: "Workflow", value: start.state, options: NEW_STATES, description: start.state === "snoozed" || start.state === "watching" ? "Saving asks when to bring it back." : undefined }]
 								: []),
 							{ type: "datetime", id: "due", label: "Due", value: d.due, placeholder: "No due date", description: "Optional. Without a time, it's due at the end of the day." },
-							...(dialog.repeat ? repeatFields(dialog.repeat, d.due || undefined, dialog.id ? !!(data.tasks.find((t) => t.id === dialog.id)?.repeat?.due ?? d.due) : !!d.due) : []),
+							...(dialog.repeat ? repeatFields(dialog.repeat, d.due || undefined, dialogDue(data, dialog.id, d.due)) : []),
 							{ type: "tags", id: "labels", label: "Labels", value: toTagValues(d.labels), keys: tagKeys(data) },
 							...(start && data.relationTypes.length ? [{ type: "tags" as const, id: "related", label: "Related", value: start.related, keys: relatedKeys(data) }] : []),
 							{ type: "textarea", id: "desc", label: "Description", value: d.desc, markdown: true, rows: 8, placeholder: "Markdown: # heading, **bold**, - list, [link](https://…)" },
