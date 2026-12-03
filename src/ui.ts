@@ -45,9 +45,6 @@ const LEADS: { value: number; label: string }[] = [
 /** The Appears field's choices, with `lead` among them even when it isn't one of the usual ones. */
 const leadOptions = (lead: number) => [...(LEADS.some((l) => l.value === lead) ? [] : [{ value: lead, label: `${span(lead * 60_000)} before` }]), ...LEADS].map((l) => ({ value: String(l.value), label: l.label }));
 
-/** A sub-field of the one before it (`Field.indent`, ToolBelt 0.16): indented under it. */
-const SUB_FIELD = { indent: true } as {};
-
 /**
  * The fields that edit a repeat (form `task` in the drawer, `task-draft` in the dialogs): the rule
  * (the `recurrence` field, its preview counted from `anchor`), and once there is one, what it counts
@@ -63,7 +60,7 @@ export function repeatFields(r: RepeatDraft, anchor: string | undefined, due: bo
 						type: "select" as const,
 						id: "repeatFrom",
 						label: "Next one",
-						...SUB_FIELD,
+						indent: true,
 						value: r.from,
 						description: "On schedule: every date gets its occurrence, even while earlier ones are open. After I settle the last one: one at a time; settling dates the next, a full period on (every 3 months: 3 months after; every other Friday: the Friday two weeks on).",
 						options: [
@@ -71,7 +68,7 @@ export function repeatFields(r: RepeatDraft, anchor: string | undefined, due: bo
 							{ value: "settled", label: "After I settle the last one" },
 						],
 					},
-					...(due ? [{ type: "select" as const, id: "repeatLead", label: "Appears", value: String(r.lead), options: leadOptions(r.lead), ...SUB_FIELD }] : []),
+					...(due ? [{ type: "select" as const, id: "repeatLead", label: "Appears", value: String(r.lead), options: leadOptions(r.lead), indent: true }] : []),
 				]
 			: []),
 	];
@@ -858,12 +855,6 @@ export function seriesWindow(all: Task[], task: Task, whole = false): Task[] {
 const SHOW_ALL_SERIES = (count: number): Action => ({ id: "series-all", label: `Show all ${count}`, icon: "chevrons-up-down" });
 const SHOW_FEWER_SERIES: Action = { id: "series-fewer", label: "Show fewer", icon: "chevrons-down-up" };
 
-/** The list item standing for what's shown (`ListItem.current`, ToolBelt 0.16): its dot on the section's line is filled. */
-const CURRENT_ITEM = { current: true } as {};
-/** An item's place in a sequence, before everything else on its title line (`ListItem.number`, ToolBelt 0.16). */
-const numbered = (n: number) => ({ number: `${n}.` }) as {};
-/** An item that isn't there yet (`ListItem.planned`, ToolBelt 0.16): dashed, its actions as buttons. */
-const PLANNED_ITEM = { planned: true } as {};
 /** The planned next occurrence's button: makes it now, ahead of its date. */
 const MAKE_NEXT: Action = { id: "series-make-next", label: "Make now", icon: "plus" };
 
@@ -883,7 +874,8 @@ function nextItem(data: Data, s: Series, task: Task, now: number) {
 	const u = upcoming(data, s, now);
 	if ("ended" in u) return undefined;
 	const newest = newestOf(data, s.id);
-	const base = { id: "next", title: newest.name, ...numbered(s.last + 1), ...PLANNED_ITEM };
+	// Planned: dashed, not there yet, its actions as buttons.
+	const base = { id: "next", title: newest.name, number: `${s.last + 1}.`, planned: true };
 	if ("waiting" in u) return { ...base, meta: `dated when you settle ${u.waiting.id === task.id ? "this one" : `#${u.waiting.id}`}` };
 	// When it appears, without the year when that's the due date's.
 	const shows = localStamp(appearsAt(s, u.next), false);
@@ -906,7 +898,8 @@ export function seriesCard(data: Data, task: Task, now: number, whole = false): 
 		const item = relatedItem(data, t, now);
 		const here = t.id === task.id;
 		const style: TextStyle | undefined = "titleStyle" in item ? item.titleStyle : undefined;
-		return { ...item, ...numbered(t.series!.n), meta: occurrenceMeta(s, t), ...(here && { ...CURRENT_ITEM, titleStyle: { ...style, bold: true } }) };
+		// The one shown is `current`: its dot on the section's line is filled.
+		return { ...item, number: `${t.series!.n}.`, meta: occurrenceMeta(s, t), ...(here && { current: true, titleStyle: { ...style, bold: true } }) };
 	});
 	const next = shown.at(-1) === all.at(-1) ? nextItem(data, s, task, now) : undefined;
 	const ended = "ended" in upcoming(data, s, now) ? seriesNext(data, task, now) : undefined;
