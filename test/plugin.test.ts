@@ -284,7 +284,9 @@ test("a repeating task: set in the drawer, its series shown on every occurrence,
 	await event("field", { form: "task", field: "repeatLead", value: String(7 * 1440), rowId: "1" });
 	expect(series().lead).toBe(7 * 1440);
 	const row = (id = "1") => rows().find((r) => r.id === id);
-	expect(row().cells.name.marks).toEqual([{ icon: "repeat", tooltip: "Yearly on December 10 · occurrence 1" }]);
+	// Its period follows its name; the rule and number are the tooltip.
+	expect(row().cells.name.marks).toBeUndefined();
+	expect(row().cells.name.suffix).toEqual({ text: "2026", icon: "repeat", tooltip: "Yearly on December 10 · occurrence 1" });
 	expect(row().actions).toContain("settle-stop");
 	// The Series card, worded as the drawer words dates, in this machine's locale.
 	const card = () => paneNode("1", "series");
@@ -376,7 +378,7 @@ test("a long series lists a window around the occurrence shown; Show all lists e
 	const sixteenth = saved.at(-1)!.tasks.find((t) => t.series?.n === 16)!;
 	expect(sixteenth).toMatchObject({ state: "todo", unread: false, series: { n: 16, date: "2026-11-29" } });
 	expect(made.records).toEqual(expect.arrayContaining([expect.objectContaining({ row: String(sixteenth.id), kind: "add" })]));
-	expect(toasts().at(-1)).toMatchObject({ text: `Made #${sixteenth.id} Write spec early, occurrence 16`, action: { id: "undo" } });
+	expect(toasts().at(-1)).toMatchObject({ text: `Made #${sixteenth.id} Write spec (Nov 29) early, occurrence 16`, action: { id: "undo" } });
 	expect(saved.at(-1)!.series[0]!.next).toBe("2026-11-30");
 	await event("undo", undoPayload(), "toast");
 	expect(saved.at(-1)!.tasks.some((t) => t.series?.n === 16)).toBe(false);

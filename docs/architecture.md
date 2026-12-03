@@ -50,13 +50,13 @@ groups as pills), `ui.row-dot` (the overdue dot), `ui.pane-buttons` (the drawer'
 `ui.tag-multiple` (the Related field), `ui.heading-note` (the id above the drawer's name),
 `ui.cell-prefix` (the id pill before a task's name), `ui.list-open` (the drawer's relation
 lists), `ui.tag-open` (a Related pill's task is a link; on Toolbelt 0.3.22 and later its
-relation opens the picker), `ui.duration-field` (the Stalling settings) and `ui.recurrence-field`
-(the Repeats field). Optional
+relation opens the picker), `ui.duration-field` (the Stalling settings), `ui.recurrence-field`
+(the Repeats field) and `ui.cell-suffix` (an occurrence's period after its name). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), and `ui.tag-create` adds New task to the drawer's Related picker. The package is portable JavaScript, uses SDK 0.12.0 (plugin
+[History](#history)), and `ui.tag-create` adds New task to the drawer's Related picker. The package is portable JavaScript, uses SDK 0.13.1 (plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
-the `recurrence` field and its rule helpers) and needs Toolbelt 0.15.0 or newer (`requires.host`; the release tooling probes
+the `recurrence` field and its rule helpers, `ui.cell-suffix`) and needs Toolbelt 0.16.2 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Subtasks
@@ -333,8 +333,14 @@ newest (the card's description says which numbers), and the card offers `series-
 `series-fewer`; the plugin keeps which series each screen instance shows whole
 (`wholeSeries`, `View.allSeries`, applied by `withAllSeries`). `repeatFrom` and `repeatLead` are
 `indent`ed under `repeat`. The New task and Edit dialogs keep a `RepeatDraft` (`repeat` on the dialog state)
-with the same fields; Save calls `setTaskRepeat` when it changed. Occurrences' rows carry a `repeat`
-mark. `settle-stop` (Settle and stop repeating, on an open occurrence of a series with more to come:
+with the same fields; Save calls `setTaskRepeat` when it changed. An occurrence's period
+(`occurrencePeriod`, from `series.date` and the rule's `freq`: the year, `Dec 2026` or the day,
+one step finer when the rule gives several dates a period, the full date when two occurrences of
+the series would read alike) is `periodSuffix`, a gray `repeat` pill with the rule and number as its
+tooltip, set as the `suffix` (`ui.cell-suffix`: right after the text, on its line) of table and
+context rows' name cells, quick-view items and `relatedItem` (the Series and relation lists). It
+follows the id in the name field's `note` (`#58 · ↻ 2027`) and is in the made and Make now
+toasts. `settle-stop` (Settle and stop repeating, on an open occurrence of a series with more to come:
 `canSettleStop`) stops the rule, then settles through `moveTo`, so it offers Undo. Records show a
 changed rule (`Repeats`) on every occurrence; for the drawer's own field event the plugin reports
 all but the edited row's, which ToolBelt records.
