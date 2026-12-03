@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.20.0 — 2026-12-03
 - **Repeating tasks, redone as a series.** A repeating task is now a series: one rule, shared by all its occurrences, each a task of its own. Every occurrence shows the same **Repeats**, **Next one** and **Appears**, and you can change them from any of them; a change applies to occurrences still to come.
 - **Giving a task a rule no longer makes a second task.** The task becomes occurrence 1 right where it is, and the next occurrence is made only when its date comes (or when it appears, with Appears), in To do. Nothing waits in Scheduled ahead of time; while you're away, every occurrence whose date came still turns up. When occurrences are made while OnTrack is open, a toast says which, with **Show** to go there.
 - **Counts from** is now **Next one**: *On schedule* or *After I settle the last one*. With the latter, only one occurrence is open at a time, and the week or month you settle in counts as done: the next falls a full period on ("every other Friday", settled on a Wednesday, is the Friday two weeks later; "every Mon and Thu" is next week's Monday).
