@@ -104,6 +104,50 @@ export function occurrenceDate(date: string, short = false): string {
 	return new Date(y!, m! - 1, d!).toLocaleDateString(undefined, { ...(!short && { weekday: "short" as const }), month: "short", day: "numeric", year: "numeric" });
 }
 
+/** Whether a rule gives more than one date in each of its periods (the 1st and the 15th, every Monday of December). */
+function severalPerPeriod(rule: Recurrence): boolean {
+	const days = rule.byDay ?? [];
+	const setPos = rule.bySetPos?.length ?? 0;
+	const perMonth = setPos ? setPos > 1 : (rule.byMonthDay?.length ?? 0) > 1 || days.length > 1 || days.some((d) => d.nth === undefined);
+	return rule.freq === "yearly" ? (rule.byMonth?.length ?? 0) > 1 || perMonth : rule.freq === "monthly" && perMonth;
+}
+
+/**
+ * The period an occurrence stands for, from the date it was made for (which never changes) in
+ * the words of its rule: "2026" yearly, "Dec 2026" monthly, "Dec 7" for weeks and days (with the
+ * year when it isn't `now`'s). A rule with several dates a period says the next finer one; an
+ * occurrence that would read like another of its series says its full date (and its number,
+ * failing that).
+ */
+export function occurrencePeriod(data: Data, task: Task, now: number): string | undefined {
+	const s = seriesOf(data, task);
+	if (!s || !task.series) return undefined;
+	const year = new Date(now).getFullYear();
+	const level = s.rule.freq === "yearly" ? 0 : s.rule.freq === "monthly" ? 1 : 2;
+	const fine = Math.min(2, level + (severalPerPeriod(s.rule) ? 1 : 0));
+	const label = (date: string) => {
+		const [y, m, d] = date.slice(0, 10).split("-").map(Number);
+		const day = new Date(y!, m! - 1, d!);
+		if (fine === 0) return String(y);
+		if (fine === 1) return day.toLocaleDateString(undefined, { month: "short", year: "numeric" });
+		return y === year ? shortDay(date) : occurrenceDate(date, true);
+	};
+	const mine = label(task.series.date);
+	const alike = occurrencesOf(data, s.id).filter((t) => t.id !== task.id && label(t.series!.date) === mine);
+	if (!alike.length) return mine;
+	const full = occurrenceDate(task.series.date, true);
+	return alike.some((t) => occurrenceDate(t.series!.date, true) === full) ? `${full} · No. ${task.series.n}` : full;
+}
+
+/**
+ * An occurrence's period as a quiet pill right after its name (`suffix`), its rule and number in
+ * the tooltip: `{ suffix }` to spread into a cell or list item, empty for a plain task.
+ */
+export function periodSuffix(data: Data, task: Task, now: number): { suffix?: Tag } {
+	const text = occurrencePeriod(data, task, now);
+	return text ? { suffix: { text, icon: "repeat", tooltip: `${describeRecurrence(seriesOf(data, task)!.rule)} · occurrence ${task.series!.n}` } } : {};
+}
+
 /**
  * What comes next in a task's series, in a line: "Next: due Mon, Dec 22, 2026, appearing Dec 15
  * at 9:00 AM", "Next: dated from when you settle #14", "Ended: the rule has no dates left".
@@ -605,7 +649,6 @@ function taskRow(data: Data, task: Task, now: number, group?: string, tree?: Row
 		// An archived task outside Archived says so; its Archived pill does when it has one.
 		...(task.archived && says.get(STATUS) !== "archived" && !pills.some((p) => p.icon === "archive") ? [{ icon: "archive", tooltip: "Archived" }] : []),
 		...(task.watch && task.state !== "watching" ? [{ icon: STATE_ICONS.watching, tooltip: task.watch.on ? `Watching: waiting on ${task.watch.on}` : "Watching" }] : []),
-		...(seriesOf(data, task) ? [{ icon: "repeat", tooltip: `${describeRecurrence(seriesOf(data, task)!.rule)} · occurrence ${task.series!.n}` }] : []),
 	];
 	const sub =
 		task.unread && task.unreadReason
@@ -628,6 +671,8 @@ function taskRow(data: Data, task: Task, now: number, group?: string, tree?: Row
 				// Its id, as a quiet pill in front of the title.
 				prefix: { text: `#${task.id}` },
 				tone: isOverdue(task, now) ? "danger" : task.archived ? "muted" : undefined,
+				// A repeating task's period, right after its name.
+				...periodSuffix(data, task, now),
 				tags: [
 					// Its state and labels, except what its group's header already says.
 					...pills,
@@ -831,6 +876,7 @@ function relatedItem(data: Data, t: Task, now: number) {
 		id: relatedItemId(t.id),
 		title: t.name,
 		prefix: { text: `#${t.id}` },
+		...periodSuffix(data, t, now),
 		tags: [stateTag(t), ...tags(data, t)],
 		dot: overdueDot(t, now),
 		unread: t.unread || undefined,
@@ -951,7 +997,7 @@ export function taskPane(data: Data, task: Task, now: number): Node[] {
 			id: "task",
 			appearance: "inline",
 			fields: [
-				{ type: "text", id: "name", label: "Name", value: task.name, heading: true, note: `#${task.id}`, placeholder: "What needs doing" },
+				{ type: "text", id: "name", label: "Name", value: task.name, heading: true, note: [`#${task.id}`, occurrencePeriod(data, task, now)].filter(Boolean).join(" · ↻ "), placeholder: "What needs doing" },
 				...(task.archived ? [] : [{ type: "select" as const, id: "state", label: "Workflow", value: task.state, options: statusOptions(data, task, now) }]),
 				{ type: "datetime", id: "due", label: isOverdue(task, now) ? "Overdue" : "Due", value: task.due ?? "", placeholder: "No due date", ...(dueNote(data, task) && { description: dueNote(data, task) }) },
 				// Its series' rule (or none yet): the same on every occurrence, edited from any of them.
@@ -1634,6 +1680,7 @@ export function quickView(data: Data, now: number): Node {
 				id: String(t.id),
 				title: t.name,
 				subtitle: (t.unread && t.unreadReason) || `Stalled · ${stallLine(data, t, now).toLowerCase()}`,
+				...periodSuffix(data, t, now),
 				icon: STATE_ICONS.stalled,
 				dot: overdueDot(t, now),
 				titleStyle: isOverdue(t, now) ? { color: "danger" as const } : undefined,
@@ -1654,6 +1701,7 @@ export function quickView(data: Data, now: number): Node {
 			id: String(t.id),
 			title: t.name,
 			subtitle,
+			...periodSuffix(data, t, now),
 			icon: since ? STATE_ICONS.working : STATE_ICONS[t.state === "todo" ? "todo" : "inbox"],
 			dot: overdueDot(t, now),
 			titleStyle: isOverdue(t, now) ? { color: "danger" as const } : undefined,

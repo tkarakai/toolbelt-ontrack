@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Each occurrence of a repeating task names its period** in a gray ↻ pill, so two occurrences of one series no longer look the same: `2026` and `2027` for a yearly rule, `Dec 2026` for a monthly one, `Dec 7` for weekly and daily ones. It sits right after the name on table rows, in the quick view and in the drawer's Series and relation lists, and shows beside the id above the drawer's name and in the toast that says an occurrence was made. It replaces the repeat mark; its tooltip still gives the rule and the occurrence number.
+- Requires ToolBelt 0.16.2 (SDK 0.13.1).
 
 ## 0.20.1 — 2026-12-06
 - **Blocks / Blocked by is now Needs / Needed for.** "Blocked by" stopped being true once the blocker was settled, yet it stayed on the task. A need that's met reads fine: the drawer lists a task's **Needs** with how many are settled (`Needs · 2/3 settled`), and the other task lists what it's **Needed for**. On upgrade, the relation is renamed only if it still had its original names; names you chose stay.

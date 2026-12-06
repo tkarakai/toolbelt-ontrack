@@ -15,7 +15,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelInput, newTaskStart, quickView, relatedEntries, relatedId, relatedValue, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelInput, newTaskStart, occurrencePeriod, quickView, relatedEntries, relatedId, relatedValue, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
@@ -95,7 +95,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 		const names = new Set(tasks.map((t) => t.name));
 		const text =
 			tasks.length === 1
-				? `Repeats: made #${newest.id} ${newest.name}, occurrence ${newest.series!.n}${due}`
+				? `Repeats: made #${newest.id} ${newest.name} (${occurrencePeriod(data, newest, now())}), occurrence ${newest.series!.n}${due}`
 				: names.size === 1
 					? `Repeats: made ${tasks.length} occurrences of ${newest.name}, the newest #${newest.id}${due}`
 					: `Repeats: made ${tasks.length} occurrences of repeating tasks, the newest #${newest.id} ${newest.name}`;
@@ -604,7 +604,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			// The Series section's planned next occurrence: made now, ahead of its date.
 			case "series-make-next": {
 				const made = life.makeNextNow(data, rowId(), t);
-				offerUndo(c, `Made #${made.id} ${made.name} early, occurrence ${made.series!.n}${made.due ? `, due ${friendlyDue(made.due, t)}` : ""}`, before);
+				offerUndo(c, `Made #${made.id} ${made.name} (${occurrencePeriod(data, made, t)}) early, occurrence ${made.series!.n}${made.due ? `, due ${friendlyDue(made.due, t)}` : ""}`, before);
 				saidMade = true;
 				return true;
 			}

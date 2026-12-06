@@ -323,7 +323,17 @@ of time. With *After I settle the last one*, settling the newest occurrence date
 - **Repeats don't nest.** Subtasks are copied with each occurrence of their parent, so a task under
   a repeating task (or above one) can't repeat itself.
 
-A repeating task's row has a repeat mark. In its drawer, **Next one** and **Appears** sit
+**Each occurrence names its period** in a gray ↻ pill right after its name wherever it shows
+(the table, the quick view, the drawer's Series and relation lists; beside the id above the
+drawer's name, and in the toast that says it was made), so two occurrences of one series are easy to tell apart. The pill reads
+from the date the occurrence was made for, so it never changes: the year for a yearly rule
+(`2026`), the month for a monthly or quarterly one (`Dec 2026`), the day for weekly and daily ones
+(`Dec 7`, with the year when it isn't this one). A rule with several dates a period says the next
+finer one ("Jan 15 and Jul 15 yearly": `Jul 2026`; "the 1st and the 15th": `Dec 15`), and an
+occurrence that would read like another of its series says its full date. Its tooltip gives the
+rule and the occurrence's number.
+
+In a repeating task's drawer, **Next one** and **Appears** sit
 indented under Repeats, and a **Series** section lists its occurrences, numbered (`3. #15 Pay
 rent`), each with the date it was made for (and its due date when that moved) and as in the list:
 the one you're looking at has a filled dot and a bold name; click another to go to it. Last comes
