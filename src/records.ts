@@ -81,7 +81,7 @@ function relationSets(data: Data, id: number): Map<string, number[]> {
 	return sets;
 }
 
-/** A relation type's label from this side ("Parent", "Child", "Blocks"…), from whichever data still has it. */
+/** A relation type's label from this side ("Parent", "Child", "Needs"…), from whichever data still has it. */
 const relationLabel = (key: string, ...datas: Data[]) => {
 	const inverse = key.startsWith("~");
 	const id = key.replace(/^~/, "");

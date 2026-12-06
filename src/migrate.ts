@@ -4,16 +4,16 @@
 // a color; schema 6 saves the Tasks filter row and when tasks were archived; schema 7 saves how
 // subtasks show; schema 8 lets tasks you're working on stall, with its settings; schema 9 adds To
 // do, the accepted flag and due-date reminders; schema 10 lets tasks repeat; schema 11 keeps a
-// repeating task's rule on a series its occurrences share. Retry-safe: data already at schema 11
-// is validated and kept.
+// repeating task's rule on a series its occurrences share; schema 12 renames Blocks / Blocked by
+// to Needed for / Needs. Retry-safe: data already at schema 12 is validated and kept.
 import { defineMigration } from "@toolbelt/sdk";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SCHEMA, seed, upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5, upgrade5to6, upgrade6to7, upgrade7to8, upgrade8to9, upgrade9to10, upgrade10to11 } from "./model";
+import { SCHEMA, seed, upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5, upgrade5to6, upgrade6to7, upgrade7to8, upgrade8to9, upgrade9to10, upgrade10to11, upgrade11to12 } from "./model";
 import { FILE, load, save } from "./store";
 
 defineMigration(({ toSchema, fromSchema, targetDir, progress }) => {
-	if (toSchema !== SCHEMA || !(fromSchema === null || fromSchema === 1 || fromSchema === 2 || fromSchema === 3 || fromSchema === 4 || fromSchema === 5 || fromSchema === 6 || fromSchema === 7 || fromSchema === 8 || fromSchema === 9 || fromSchema === 10 || fromSchema === SCHEMA)) throw Error(`Unsupported schema change ${fromSchema} → ${toSchema}`);
+	if (toSchema !== SCHEMA || !(fromSchema === null || fromSchema === 1 || fromSchema === 2 || fromSchema === 3 || fromSchema === 4 || fromSchema === 5 || fromSchema === 6 || fromSchema === 7 || fromSchema === 8 || fromSchema === 9 || fromSchema === 10 || fromSchema === 11 || fromSchema === SCHEMA)) throw Error(`Unsupported schema change ${fromSchema} → ${toSchema}`);
 	const file = join(targetDir, FILE);
 	if (!existsSync(file)) {
 		save(targetDir, seed());
@@ -61,8 +61,13 @@ defineMigration(({ toSchema, fromSchema, targetDir, progress }) => {
 	}
 	if (raw?.schema === 10) {
 		const repeating = Array.isArray(raw.tasks) && raw.tasks.some((t: { repeat?: unknown }) => t.repeat);
-		save(targetDir, upgrade10to11(raw));
+		raw = upgrade10to11(raw);
 		if (repeating) progress("A repeating task's occurrences now share one series and its rule");
+	}
+	if (raw?.schema === 11) {
+		const renamed = Array.isArray(raw.relationTypes) && raw.relationTypes.some((t: { id?: string; name?: string; inverse?: string }) => t.id === "blocks" && t.name === "Blocks" && t.inverse === "Blocked by");
+		save(targetDir, upgrade11to12(raw));
+		if (renamed) progress("Blocks and Blocked by now read Needed for and Needs");
 		return;
 	}
 	load(targetDir);

@@ -110,7 +110,7 @@ test("each workflow move says the task, from and to, and marks the Workflow fiel
 		expect(workflow(id)).toBe(p.marks![0]!.to!);
 		if (name === "unwatch") expect(p.text).toContain("Watching for Cobra team ends.");
 		// Settling #1 unblocks #2, which shows as new.
-		if (name === "settle") expect(p.text).toContain("- **#2 Reply to Anna** shows as new: *Unblocked: #1 is settled*");
+		if (name === "settle") expect(p.text).toContain("- **#2 Reply to Anna** shows as new: *Ready: #1 is settled, nothing it needs is open*");
 	}
 });
 
@@ -188,7 +188,7 @@ test("delete says what goes, with its relations; subtasks stay, and the row is m
 	await start(d);
 	const p = await preview("delete", { rowId: "1" });
 	expect(p.text).toBe(
-		"Deletes **#1 Write spec** for good, with its 2 updates.\n\nIts relations go too:\n\n- Blocks **#5 Contract from Cobra**\n\nIts subtasks stay, without a parent:\n\n- **#2 Reply to Anna**\n- **#3 Fix login bug**",
+		"Deletes **#1 Write spec** for good, with its 2 updates.\n\nIts relations go too:\n\n- Needed for **#5 Contract from Cobra**\n\nIts subtasks stay, without a parent:\n\n- **#2 Reply to Anna**\n- **#3 Fix login bug**",
 	);
 	expect(p.marks).toEqual([{ kind: "remove", row: "1" }]);
 	expect((await preview("delete", { rowId: "4" })).text).toBe("Deletes **#4 Call the bank** for good.");
@@ -239,7 +239,7 @@ test("each dialog's Save describes the draft as it will be saved", async () => {
 	await agent("field", { form: "task-draft", field: "labels", value: [{ key: "3", value: "High" }] });
 	await agent("field", { form: "task-draft", field: "related", value: [{ key: "blocks", value: "#2 Reply to Anna" }] });
 	await agent("field", { form: "task-draft", field: "state", value: "working" });
-	expect((await preview("save", { dialog: "task" })).text).toBe("Adds **#7 Plan \\*the\\* launch** and moves it to *Working on*.\n\n- Labels: *Priority: High*\n- Blocks **#2 Reply to Anna**");
+	expect((await preview("save", { dialog: "task" })).text).toBe("Adds **#7 Plan \\*the\\* launch** and moves it to *Working on*.\n\n- Labels: *Priority: High*\n- Needed for **#2 Reply to Anna**");
 	await agent("dialog-close");
 	// A new task without a name is declined with the dialog's own message.
 	await agent("new-task");
@@ -281,7 +281,7 @@ test("each dialog's Save describes the draft as it will be saved", async () => {
 	await agent("relate", { rowId: "3" });
 	await agent("field", { form: "relate", field: "type", value: "blocks" });
 	await agent("field", { form: "relate", field: "to", value: "1" });
-	expect((await preview("save", { dialog: "relate" })).text).toBe("Relates **#3 Fix login bug** to **#1 Write spec**: **#3 Fix login bug** *blocks* **#1 Write spec**.");
+	expect((await preview("save", { dialog: "relate" })).text).toBe("Relates **#3 Fix login bug** to **#1 Write spec**: **#3 Fix login bug** *needed for* **#1 Write spec**.");
 	await agent("dialog-close");
 	// No dialog open in the agent's instance: declined.
 	expect(await preview("save", { dialog: "relate" })).toEqual({ unavailable: "No dialog is open; read the screen again." });

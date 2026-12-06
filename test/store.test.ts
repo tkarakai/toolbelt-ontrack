@@ -35,7 +35,7 @@ test("migration seeds once and keeps existing data", async () => {
 	const dir = temp();
 	const migrate = async (from: number | null = null) => {
 		const p = Bun.spawn([process.execPath, join(import.meta.dir, "../src/migrate.ts")], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
-		p.stdin.write(JSON.stringify({ type: "migrate", transactionId: "t", fromVersion: null, toVersion: "0.0.1", fromSchema: from, toSchema: 11, sourceDir: dir, targetDir: dir }));
+		p.stdin.write(JSON.stringify({ type: "migrate", transactionId: "t", fromVersion: null, toVersion: "0.0.1", fromSchema: from, toSchema: 12, sourceDir: dir, targetDir: dir }));
 		p.stdin.end();
 		expect(await p.exited).toBe(0);
 		return (await new Response(p.stdout).text()).trim().split("\n").map((l) => JSON.parse(l));
@@ -58,12 +58,12 @@ test("migration seeds once and keeps existing data", async () => {
 		const two = { ...seed(), schema: 2, nextUpdateId: undefined, tasks: [{ ...load(dir).tasks[0], updates: undefined }] };
 		writeFileSync(join(dir, FILE), JSON.stringify(two));
 		expect((await migrate(2)).map((m) => m.text).filter(Boolean)).toEqual(["Tasks can now have updates", "Tasks can now be watched", "Label values now have colors of their own", "Filters and grouping are now saved", "Subtasks can now nest under their parent", "Tasks you're working on now stall when left untouched", "Tasks you've taken on now come back to To do, not the Inbox", "Tasks can now repeat"]);
-		expect(load(dir)).toMatchObject({ schema: 11, nextUpdateId: 1, tasks: [{ name: "old", state: "inbox", updates: [] }] });
+		expect(load(dir)).toMatchObject({ schema: 12, nextUpdateId: 1, tasks: [{ name: "old", state: "inbox", updates: [] }] });
 		// Schema 3 data can be watched.
 		const three = load(dir);
 		writeFileSync(join(dir, FILE), JSON.stringify({ ...three, schema: 3, order: { ...three.order, pinned: [] } }));
 		expect((await migrate(3)).map((m) => m.text).filter(Boolean)).toEqual(["Tasks can now be watched", "Label values now have colors of their own", "Filters and grouping are now saved", "Subtasks can now nest under their parent", "Tasks you're working on now stall when left untouched", "Tasks you've taken on now come back to To do, not the Inbox", "Tasks can now repeat"]);
-		expect(load(dir)).toMatchObject({ schema: 11, tasks: [{ name: "old", state: "inbox" }] });
+		expect(load(dir)).toMatchObject({ schema: 12, tasks: [{ name: "old", state: "inbox" }] });
 		// Pins become the Pinned label.
 		writeFileSync(join(dir, FILE), JSON.stringify({ ...three, schema: 3, order: { ...three.order, pinned: [1] }, tasks: three.tasks.map((t) => ({ ...t, pinned: true })) }));
 		expect((await migrate(3)).map((m) => m.text).filter(Boolean)).toEqual(["Tasks can now be watched", "Pinned tasks now carry the Pinned label", "Label values now have colors of their own", "Filters and grouping are now saved", "Subtasks can now nest under their parent", "Tasks you're working on now stall when left untouched", "Tasks you've taken on now come back to To do, not the Inbox", "Tasks can now repeat"]);
@@ -87,9 +87,15 @@ test("migration seeds once and keeps existing data", async () => {
 		const working = { ...seven.tasks[0]!, archived: false, state: "working", sessions: [{ start: 100, by: "me" }], updates: [{ id: 1, added: 50, updated: 300, text: "x" }] };
 		writeFileSync(join(dir, FILE), JSON.stringify({ ...seven, schema: 7, tasks: [working], filters: [{ id: "status", group: true, selected: ["inbox", "working"] }] }));
 		expect((await migrate(7)).map((m) => m.text).filter(Boolean)).toEqual(["Tasks you're working on now stall when left untouched", "Tasks you've taken on now come back to To do, not the Inbox", "Tasks can now repeat"]);
-		expect(load(dir)).toMatchObject({ schema: 11, stall: { on: true, after: 4320, warnAfter: 2880, remindEvery: 1440, weekends: true }, tasks: [{ state: "working", touched: 300 }] });
+		expect(load(dir)).toMatchObject({ schema: 12, stall: { on: true, after: 4320, warnAfter: 2880, remindEvery: 1440, weekends: true }, tasks: [{ state: "working", touched: 300 }] });
 		expect(load(dir).filters[0]).toEqual({ id: "workflow-state", group: true, selected: ["inbox", "todo", "working", "stalled"] });
 		expect(load(dir)).toMatchObject({ dueSoon: DEFAULT_DUE_SOON, order: { todo: [] }, tasks: [{ accepted: true }] });
+		// Schema 11 data: Blocks / Blocked by still named the old defaults read Needed for / Needs.
+		const eleven = load(dir);
+		const oldNames = eleven.relationTypes.map((t) => (t.id === "blocks" ? { ...t, name: "Blocks", inverse: "Blocked by" } : t));
+		writeFileSync(join(dir, FILE), JSON.stringify({ ...eleven, schema: 11, relationTypes: oldNames }));
+		expect((await migrate(11)).map((m) => m.text).filter(Boolean)).toEqual(["Blocks and Blocked by now read Needed for and Needs"]);
+		expect(load(dir).relationTypes.find((t) => t.id === "blocks")).toEqual({ id: "blocks", name: "Needed for", inverse: "Needs" });
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

@@ -158,7 +158,7 @@ export function relatedKeys(data: Data, except?: number): TagKey[] {
 
 /**
  * The Related key that reads a relation from its other side: a task related under `key` to a new
- * one is, to the new task, under this key ("Blocks" ↔ "Blocked by", "Parent" ↔ "Child"; a type
+ * one is, to the new task, under this key ("Needed for" ↔ "Needs", "Parent" ↔ "Child"; a type
  * that reads the same both ways keeps its key). Undefined for a key no relation type has.
  */
 export function reverseRelatedKey(data: Data, key: string): string | undefined {
@@ -792,7 +792,8 @@ export const relatedItemId = (id: number) => `rel:${id}`;
 
 /**
  * The built-in relations in the drawer, when the task has any: its Parent, Children (with how
- * many are settled), Blocked by and Blocks, titled with the types' current names. Each task
+ * many are settled), Needs (with how many are settled) and Needed for, titled with the types'
+ * current names. Each task
  * shows as in the table: state, id, name, labels, due date, unread and overdue dots.
  */
 function familyCards(data: Data, task: Task, now: number): Node[] {
@@ -804,19 +805,20 @@ function familyCards(data: Data, task: Task, now: number): Node[] {
 	const children = data.tasks.filter((t) => parentOf(data, t.id) === task.id);
 	const blocks = data.tasks.filter((t) => task.relations.some((r) => r.type === "blocks" && r.task === t.id));
 	const blockedBy = data.tasks.filter((t) => t.relations.some((r) => r.type === "blocks" && r.task === task.id));
-	const settled = children.filter((t) => t.state === "settled" || t.archived).length;
+	const isSettled = (t: Task) => t.state === "settled" || t.archived;
+	const settled = children.filter(isSettled).length;
 	const cards: [string, string, Task[]][] = [
 		["parent", parentType?.name ?? "Parent", data.tasks.filter((t) => t.id === parent)],
 		["children", `${parentType?.inverse === "Child" ? "Children" : (parentType?.inverse ?? "Children")} · ${settled}/${children.length} settled`, byOrder(children)],
-		["blocked-by", blocksType?.inverse ?? "Blocked by", byOrder(blockedBy)],
-		["blocks", blocksType?.name ?? "Blocks", byOrder(blocks)],
+		["blocked-by", `${blocksType?.inverse ?? "Needs"} · ${blockedBy.filter(isSettled).length}/${blockedBy.length} settled`, byOrder(blockedBy)],
+		["blocks", blocksType?.name ?? "Needed for", byOrder(blocks)],
 	];
 	return cards
 		.filter(([, , tasks]) => tasks.length)
 		.map(([id, title, tasks]) => ({
 			type: "card" as const,
 			id: `rel-${id}`,
-			title: id === "children" ? title : `${title} · ${tasks.length}`,
+			title: id === "children" || id === "blocked-by" ? title : `${title} · ${tasks.length}`,
 			// No icons (the state pill says it); the section's line sets the rows in.
 			children: [{ type: "list" as const, id: `rel-${id}`, open: GO_TO_TASK, items: tasks.map((t) => relatedItem(data, t, now)) }],
 		}));
@@ -1398,7 +1400,7 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 								type: "select",
 								id: "type",
 								label: "Relation",
-								description: "As it will read on this task: Parent, Child, Blocked by…",
+								description: "As it will read on this task: Parent, Child, Needs…",
 								value: dialog.type,
 								options: data.relationTypes.flatMap((t) =>
 									t.inverse === t.name ? [{ value: t.id, label: t.name }] : [{ value: t.id, label: t.name }, { value: `~${t.id}`, label: t.inverse }],
@@ -1518,8 +1520,8 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 						type: "form",
 						id: "relationType",
 						fields: [
-							{ type: "text", id: "name", label: "Name", value: dialog.name, placeholder: "Blocks" },
-							{ type: "text", id: "inverse", label: "From the other task", value: dialog.inverse, placeholder: "Blocked by", description: "Leave empty when it reads the same both ways." },
+							{ type: "text", id: "name", label: "Name", value: dialog.name, placeholder: "Needed for" },
+							{ type: "text", id: "inverse", label: "From the other task", value: dialog.inverse, placeholder: "Needs", description: "Leave empty when it reads the same both ways." },
 						],
 					},
 				],

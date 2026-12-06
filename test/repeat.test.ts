@@ -290,7 +290,7 @@ describe("loading", () => {
 				task(5, {}),
 			],
 		} as never;
-		const { series, nextSeriesId, ...eleven } = m.upgrade10to11(ten);
+		const { series, nextSeriesId, ...eleven } = m.upgrade11to12(m.upgrade10to11(ten));
 		delete (eleven as Partial<m.Data>).series;
 		const data = m.parseData({ ...eleven, series, nextSeriesId });
 		expect(series).toEqual([

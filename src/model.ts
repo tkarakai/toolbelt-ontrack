@@ -3,7 +3,7 @@
 import { HUES, isLocalDate, isRecurrence, leastUsedHue, occurrences, type Hue, type Recurrence } from "@toolbelt/sdk";
 import { defaultFilters, normalizeFilters, type FilterSetting } from "./display";
 
-export const SCHEMA = 11;
+export const SCHEMA = 12;
 
 export type LabelType = "string" | "bool";
 
@@ -312,7 +312,7 @@ export function seed(): Data {
 			{ id: "parent", name: "Parent", inverse: "Child" },
 			{ id: "relatedTo", name: "Related to", inverse: "Related to" },
 			{ id: "supersedes", name: "Supersedes", inverse: "Superseded by" },
-			{ id: "blocks", name: "Blocks", inverse: "Blocked by" },
+			{ id: "blocks", name: "Needed for", inverse: "Needs" },
 		],
 		order: { inbox: [], todo: [], working: [] },
 	};
@@ -777,13 +777,13 @@ export function saveRelationType(data: Data, input: { id?: string; name: string;
 }
 
 /**
- * Relation types the plugin itself relies on, by id: Parent makes subtasks, Blocks marks a task
- * unread once nothing blocks it. They can be renamed but never deleted; a data file without one
+ * Relation types the plugin itself relies on, by id: Parent makes subtasks, Needs (id `blocks`)
+ * marks a task unread once everything it needs is settled. They can be renamed but never deleted; a data file without one
  * gets it back on load (`parseData`).
  */
 export const BUILT_IN_RELATIONS: readonly (RelationType & { role: string })[] = [
 	{ id: "parent", name: "Parent", inverse: "Child", role: "Makes subtasks" },
-	{ id: "blocks", name: "Blocks", inverse: "Blocked by", role: "A blocked task comes back once nothing blocks it" },
+	{ id: "blocks", name: "Needed for", inverse: "Needs", role: "A task comes back once everything it needs is settled" },
 ];
 export const isBuiltInRelation = (id: string) => BUILT_IN_RELATIONS.some((t) => t.id === id);
 
@@ -1106,7 +1106,7 @@ export function ruleDateAfter(rule: Recurrence, anchor: string, last: number, af
  * (the type too, unless other relations use it). A series whose newest copy had no next copy
  * left, or none to come, ends after its newest copy (`until`), so its rule can be changed again.
  */
-export function upgrade10to11(old: any): Data {
+export function upgrade10to11(old: any): any {
 	if (!old || old.schema !== 10 || !Array.isArray(old.tasks) || !Array.isArray(old.relationTypes)) fail("Expected schema 10 data.");
 	type OldRepeat = { rule: Recurrence; from: Series["from"]; due: boolean; lead: number; anchor: string; date: string; series: number; n: number; next?: number; ended?: true };
 	const tasks: any[] = old.tasks.map((t: any) => ({ ...t, relations: [...(t.relations ?? [])] }));
@@ -1143,5 +1143,16 @@ export function upgrade10to11(old: any): Data {
 	}
 	const stillUsed = tasks.some((t) => t.relations.some((r: Relation) => r.type === "previous"));
 	const relationTypes = stillUsed ? old.relationTypes : old.relationTypes.filter((t: RelationType) => t.id !== "previous");
-	return { ...old, schema: SCHEMA, tasks, relationTypes, series, nextSeriesId };
+	return { ...old, schema: 11, tasks, relationTypes, series, nextSeriesId };
+}
+
+/**
+ * Schema 11 → 12: the built-in `blocks` relation reads Needs / Needed for, which stays true once
+ * what's needed is settled. Only a type still named the old defaults (Blocks / Blocked by) is
+ * renamed; one renamed by hand keeps its names.
+ */
+export function upgrade11to12(old: any): Data {
+	if (!old || old.schema !== 11 || !Array.isArray(old.relationTypes)) fail("Expected schema 11 data.");
+	const relationTypes = old.relationTypes.map((t: RelationType) => (t.id === "blocks" && t.name === "Blocks" && t.inverse === "Blocked by" ? { ...t, name: "Needed for", inverse: "Needs" } : t));
+	return { ...old, schema: SCHEMA, relationTypes };
 }

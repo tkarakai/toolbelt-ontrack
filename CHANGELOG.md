@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **Blocks / Blocked by is now Needs / Needed for.** "Blocked by" stopped being true once the blocker was settled, yet it stayed on the task. A need that's met reads fine: the drawer lists a task's **Needs** with how many are settled (`Needs · 2/3 settled`), and the other task lists what it's **Needed for**. On upgrade, the relation is renamed only if it still had its original names; names you chose stay.
+- When the last thing a task needs is settled, it comes back unread with *Ready: #12 is settled, nothing it needs is open* instead of *Unblocked*.
+- Data schema 12.
 
 ## 0.20.0 — 2026-12-03
 - **Repeating tasks, redone as a series.** A repeating task is now a series: one rule, shared by all its occurrences, each a task of its own. Every occurrence shows the same **Repeats**, **Next one** and **Appears**, and you can change them from any of them; a change applies to occurrences still to come.

@@ -79,7 +79,7 @@ const stateMark = (before: Data, after: Data, id: number, now: number): PreviewM
 const movement = (from: TaskState, to: TaskState) => (from === to ? `it stays in *${stateName(to)}*` : `it moves from *${stateName(from)}* to *${stateName(to)}*`);
 
 /**
- * Other tasks the change brings to the person's attention (a settle unblocking them), and the
+ * Other tasks the change brings to the person's attention (a settle making them ready), and the
  * occurrences it makes of a repeating task (one whose date came, and its subtasks).
  */
 function sideEffects(before: Data, after: Data, id: number, now: number): string {
