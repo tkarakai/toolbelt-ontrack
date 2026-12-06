@@ -159,10 +159,10 @@ the new task.
 
 `BUILT_IN_RELATIONS` in `src/model.ts` names the relation types code relies on: `parent`
 (subtasks: `parentOf`, `setParent`, `forest`, the settled count, "All subtasks are settled"),
-`blocks` (`afterSettle` unblocking). A repeating task's occurrences aren't related: they name their
+`blocks`, read Needs / Needed for (`afterSettle`: "Ready" once everything a task needs is settled). A repeating task's occurrences aren't related: they name their
 series (see [Repeating tasks](#repeating-tasks)). `deleteRelationType` refuses them, Settings offers them
 only Edit, and `parseData` adds back one that's missing. The drawer's `familyCards` list them
-(Parent, Children, Blocked by, Blocks) as `list`s whose items are `rel:<id>` with the task's
+(Parent, Children and Needs, each with how many are settled, and Needed for) as `list`s whose items are `rel:<id>` with the task's
 state, id, labels, due date and dots; their `open` (`open-task`) and `open-related` both select
 the task's row (or a context row standing for it) with `navigate`, or say it's hidden by the
 search or filters. The row is looked up in the view of the instance that sent the event
@@ -453,7 +453,7 @@ records newest first) puts the label's settings back before the tasks' values. A
 back exactly as it was (`restoreWorkflow` in `src/lifecycle.ts`), not through `TRANSITIONS`:
 a work session ends or starts, the Inbox, To do and Working on take it at the top, and it refuses an
 archived task, a start date or check-in that has passed since, and Stalled while stalling is off. Tasks a settle
-unblocked stay unread. A revert reports its own records with their payloads, so it can be reverted
+made ready stay unread. A revert reports its own records with their payloads, so it can be reverted
 in turn, and withdraws a standing Undo like any change.
 
 **The history element.** With `ui.history` (optional), each task row's drawer ends with a History
@@ -480,12 +480,12 @@ is written whole by write-then-rename, so every snapshot keeps all of it. It kee
 | `src/preview.ts` | Approval previews: what an agent's event would do, computed on copies of the data. Pure. |
 | `src/records.ts` | Per-record history: the records a change makes (`changes`) and putting one back (`revertChange`). Pure. |
 | `src/index.ts` | Production entry: binds the plugin to `dataDir()`. |
-| `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11. |
+| `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12. |
 | `scripts/` | Build, package and clean-archive verification. |
 
 ## Data
 
-Schema 11 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `nextSeriesId`, `tasks`, `series` (repeating tasks, above), `labels`,
+Schema 12 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `nextSeriesId`, `tasks`, `series` (repeating tasks, above), `labels`,
 `relationTypes`, `order` (`inbox`, `todo`, `working`: task ids in the person's order), `filters` (the
 stored filter row where views start, above), `subtasks` (where the Subtasks choice starts), `stall` (stalling settings, above)
 and `dueSoon` (due-date reminder settings, above). IDs
@@ -536,7 +536,7 @@ who, how long, the last check, the cadence), wakes scheduled and watched tasks w
 arrived the same way and marks other open tasks unread when their due date arrives ("Due now"),
 reminds of due dates that near (see [Due-date reminders](#due-date-reminders)), then stalls tasks
 left untouched and reminds of stalled ones (see [Stalling](#stalling)).
-Settling marks tasks it blocked unread once nothing else blocks them, and a parent unread once
+Settling marks tasks that needed it unread once everything they need is settled, and a parent unread once
 all its children are settled. Nothing settles automatically. In active mode a timer runs `tick` at
 the next wake time or at least every minute; every event runs it too. Probe mode starts no timer.
 
@@ -565,7 +565,9 @@ exists; no task repeats yet) and schema 10 (`upgrade10to11`: each chain of 0.19 
 series, numbered as they were, with the newest copy's rule; a chain whose newest copy had a next copy
 (deleted since) or had ended gets `until` the newest copy's date, so its rule can change again; a
 running one gets `next` after its newest copy; Previous / Next relations within a chain go, and the
-`previous` type too unless other relations use it). `parseData` refuses damaged series.
+`previous` type too unless other relations use it) and schema 11 (`upgrade11to12`: the `blocks`
+type reads Needed for / Needs when it still had the old default names, Blocks / Blocked by; names
+set by hand stay). `parseData` refuses damaged series.
 
 ## Tests
 

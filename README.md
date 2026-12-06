@@ -57,7 +57,7 @@ keeps room for a real agent later.
   Due's Today or No date sets or clears the due date; one Undo reverts the whole drop.
 - **Unread** tasks are bold with a blue dot and say why: back from Working on, its start date
   arrived, a check-in came due (spelled out: who it's waiting on, for how long, the last check and how
-  often), it stalled or is still stalled, its due date is near or arrived, a task blocking it was settled, or all its subtasks were settled. Keeping a
+  often), it stalled or is still stalled, its due date is near or arrived, everything it needs was settled, or all its subtasks were settled. Keeping a
   task open for about two seconds marks it read. Nothing settles on its own.
 - Search matches names, descriptions, updates and label values.
 - The **details drawer** is where you edit a task: see [Editing in the drawer](#editing-in-the-drawer).
@@ -149,13 +149,14 @@ The details drawer edits the selected task in place; there's no dialog to open. 
   section further down: see [Repeating tasks](#repeating-tasks).
 - **Workflow**, **Due**, **Labels** and **Related**, which read as text until you point at them:
   pick a workflow state (Schedule asks until when), a due date, or add, change and remove label
-  pills. Related works like Labels: **+ Add**, pick the relation (Parent, Child, Blocks…), then
+  pills. Related works like Labels: **+ Add**, pick the relation (Parent, Child, Needs…), then
   search for the task; × removes one. Each change offers Undo. On a Related pill, click the
-  task (#12 Its name) to go to it, or the relation ("Blocks:") to pick another task. When the
+  task (#12 Its name) to go to it, or the relation ("Needs:") to pick another task. When the
   task doesn't exist yet, **New task** under the list (on ToolBelt 0.15.0 and later) opens the New
-  task dialog named what you typed, already related the other way round (Blocks here reads
-  Blocked by there); saving it adds the task and the relation, and this task stays selected.
-- The task's **Parent**, **Children** (with how many are settled), **Blocked by** and **Blocks**,
+  task dialog named what you typed, already related the other way round (Needs here reads
+  Needed for there); saving it adds the task and the relation, and this task stays selected.
+- The task's **Parent**, **Children** (with how many are settled), **Needs** (with how many
+  are settled) and **Needed for**,
   when it has any, each as a list showing what the table shows: state, ID, name, labels, due date
   and dots. Click one (or ↵ on it) to go to that task in the list; the drawer follows.
 - The **description**, formatted: click it or press ↵ on it to edit the Markdown; leaving it or
@@ -446,9 +447,10 @@ task.
 ### Relations
 
 A relation type has a name and how it reads from the other task: Parent/Child,
-Related to, Supersedes/Superseded by and Blocks/Blocked by to start with.
-**Parent** and **Blocks** are built in, marked with a lock in Settings: Parent makes subtasks, and
-Blocks brings a blocked task back, unread, once nothing blocks it. Rename them as you like
+Related to, Supersedes/Superseded by and Needs/Needed for to start with.
+**Parent** and **Needs** are built in, marked with a lock in Settings: Parent makes subtasks, and
+Needs brings a task back, unread, once everything it needs is settled (`Ready: #12 is settled,
+nothing it needs is open`). A need that's met stays listed, as a record of what came first. Rename them as you like
 (Epic/Story, say); they can't be deleted. (A [repeating task](#repeating-tasks)'s occurrences
 aren't relations: they belong to its series.) A relation is stored
 once and shown on both tasks. A task can't be related to itself, and parent relations can't form

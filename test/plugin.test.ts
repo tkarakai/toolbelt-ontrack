@@ -446,7 +446,7 @@ test("relates through the searchable task picker; settling a blocker marks the b
 	await event("save", { dialog: "relate" });
 	await event("settle", { rowId: "1" });
 	expect(rows().find((r) => r.id === "3")).toMatchObject({ unread: true });
-	expect(rows().find((r) => r.id === "3").cells.name.sub).toBe("Unblocked: #1 is settled");
+	expect(rows().find((r) => r.id === "3").cells.name.sub).toBe("Ready: #1 is settled, nothing it needs is open");
 });
 
 /** A field of the open label dialog, whichever of its forms holds it. */
@@ -1171,7 +1171,7 @@ test("the drawer's Related field adds and removes relations like labels, with Un
 	expect(table().actions.find((a: any) => a.id === "relate").focus).toBe("related");
 });
 
-test("the drawer lists Parent, Children, Blocked by and Blocks, and following one selects that task", async () => {
+test("the drawer lists Parent, Children, Needs and Needed for, and following one selects that task", async () => {
 	const d = family();
 	d.tasks.find((t) => t.id === 3)!.relations.push({ task: 2, type: "blocks" });
 	d.tasks.find((t) => t.id === 3)!.labels[3] = "High";
@@ -1184,8 +1184,8 @@ test("the drawer lists Parent, Children, Blocked by and Blocks, and following on
 	expect(kids.items.map((i: any) => i.id)).toEqual(["rel:2", "rel:3"]);
 	expect(kids.items[1]).toMatchObject({ title: "Fix login bug", prefix: { text: "#3" }, tags: [{ text: "Working on" }, { text: "High" }] });
 	expect(kids.items[1].icon).toBeUndefined();
-	expect(cards("3").map((c: any) => c.title)).toEqual(["Parent · 1", "Blocks · 1"]);
-	expect(cards("2").map((c: any) => c.title)).toEqual(["Parent · 1", "Blocked by · 1"]);
+	expect(cards("3").map((c: any) => c.title)).toEqual(["Parent · 1", "Needed for · 1"]);
+	expect(cards("2").map((c: any) => c.title)).toEqual(["Parent · 1", "Needs · 0/1 settled"]);
 	// Clicking one goes to that task; so does a Related pill.
 	await event("open-task", { list: "rel-parent", item: "rel:1", rowId: "2" });
 	expect(host!.messages.filter((m: any) => m.type === "navigate").at(-1)).toMatchObject({ screen: "tasks", select: "1" });
@@ -1198,7 +1198,7 @@ test("the drawer lists Parent, Children, Blocked by and Blocks, and following on
 	expect(toasts().at(-1)).toMatchObject({ text: "#2 is hidden by the search or filters.", tone: "error" });
 });
 
-test("Parent and Blocks show they're built in and offer no Delete", async () => {
+test("Parent and Needs show they're built in and offer no Delete", async () => {
 	await start(fixture());
 	const relRows = tree("screen:labels").children[1].children[0].rows;
 	const parent = relRows.find((r: any) => r.id === "rparent");

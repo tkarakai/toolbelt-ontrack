@@ -292,7 +292,7 @@ export const sameWorkflow = (task: Task, w: Workflow) =>
  * revert of a change undoes that change, whichever move made it. A work session ends or starts as
  * it would; the Inbox, To do and Working on take it at the top. Refuses archived tasks, a start date or check-in
  * that has passed since (the clock would move it on at once), and Stalled while stalling is off.
- * Tasks the change unblocked or marked unread stay as they are.
+ * Tasks the change made ready or marked unread stay as they are.
  */
 export function restoreWorkflow(data: Data, id: number, w: Workflow, now: number) {
 	const task = findTask(data, id);
@@ -585,15 +585,15 @@ export function resumeTouched(data: Data, now: number): number[] {
 
 // ── settling ────────────────────────────────────────────────────────────
 
-/** Tasks a task blocks, and its parent: relations read from the task that holds them. */
+/** What a task needs (`blocks` relations held by the needed task), and its children. */
 const blockersOf = (data: Data, id: number) => data.tasks.filter((t) => t.relations.some((r) => r.type === "blocks" && r.task === id));
 const childrenOf = (data: Data, id: number) => data.tasks.filter((t) => t.relations.some((r) => r.type === "parent" && r.task === id));
 
 function afterSettle(data: Data, settled: Task, now: number) {
-	// Tasks it blocked, now that nothing else blocks them.
+	// Tasks that needed it, now that everything they need is settled.
 	for (const r of settled.relations.filter((r) => r.type === "blocks")) {
 		const blocked = data.tasks.find((t) => t.id === r.task);
-		if (blocked && blockersOf(data, blocked.id).every((b) => b.state === "settled")) markUnread(blocked, `Unblocked: #${settled.id} is settled`);
+		if (blocked && blockersOf(data, blocked.id).every((b) => b.state === "settled")) markUnread(blocked, `Ready: #${settled.id} is settled, nothing it needs is open`);
 	}
 	// Its parent: a settled subtask is work on it; once every child is settled, it's unread.
 	for (const r of settled.relations.filter((r) => r.type === "parent")) {

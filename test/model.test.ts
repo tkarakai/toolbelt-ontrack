@@ -168,12 +168,12 @@ describe("relations", () => {
 		m.deleteRelationType(d, "duplicates2");
 	});
 
-	test("Parent and Blocks can be renamed but never deleted, and come back when missing", () => {
+	test("Parent and Needs can be renamed but never deleted, and come back when missing", () => {
 		const d = m.seed();
 		m.saveRelationType(d, { id: "parent", name: "Epic", inverse: "Story" });
 		expect(d.relationTypes[0]).toEqual({ id: "parent", name: "Epic", inverse: "Story" });
 		expect(() => m.deleteRelationType(d, "parent")).toThrow("Epic is built in");
-		expect(() => m.deleteRelationType(d, "blocks")).toThrow("Blocks is built in");
+		expect(() => m.deleteRelationType(d, "blocks")).toThrow("Needed for is built in");
 		const old = { ...m.seed(), relationTypes: m.seed().relationTypes.filter((t) => t.id === "relatedTo") };
 		expect(m.parseData(JSON.parse(JSON.stringify(old))).relationTypes.map((t) => t.id)).toEqual(["relatedTo", "parent", "blocks"]);
 	});
@@ -229,12 +229,19 @@ test("schema 1 data gets a lifecycle; Status Done becomes settled", () => {
 	expect(() => m.upgrade9to10(ten)).toThrow(m.InvalidInput);
 	// No task repeats yet: the unused Previous type goes again, and there are no series.
 	const eleven = m.upgrade10to11(ten);
-	expect(eleven.relationTypes.map((t) => t.id)).toEqual(["parent", "relatedTo", "supersedes", "blocks"]);
+	expect(eleven.relationTypes.map((t: m.RelationType) => t.id)).toEqual(["parent", "relatedTo", "supersedes", "blocks"]);
 	expect([eleven.series, eleven.nextSeriesId]).toEqual([[], 1]);
-	expect(m.parseData(JSON.parse(JSON.stringify(eleven)))).toEqual(JSON.parse(JSON.stringify(eleven)));
 	expect(() => m.upgrade10to11(eleven)).toThrow(m.InvalidInput);
+	// Blocks / Blocked by read Needed for / Needs; a type renamed by hand keeps its names.
+	const oldNames = { ...eleven, relationTypes: eleven.relationTypes.map((t: m.RelationType) => (t.id === "blocks" ? { ...t, name: "Blocks", inverse: "Blocked by" } : t)) };
+	const twelve = m.upgrade11to12(oldNames);
+	expect(twelve.relationTypes.find((t) => t.id === "blocks")).toEqual({ id: "blocks", name: "Needed for", inverse: "Needs" });
+	const mine = { ...eleven, relationTypes: eleven.relationTypes.map((t: m.RelationType) => (t.id === "blocks" ? { ...t, name: "Blocks", inverse: "Waits for" } : t)) };
+	expect(m.upgrade11to12(mine).relationTypes.find((t) => t.id === "blocks")).toEqual({ id: "blocks", name: "Blocks", inverse: "Waits for" });
+	expect(m.parseData(JSON.parse(JSON.stringify(twelve)))).toEqual(JSON.parse(JSON.stringify(twelve)));
+	expect(() => m.upgrade11to12(twelve)).toThrow(m.InvalidInput);
 	// A damaged series fails loudly.
-	const badSeries = JSON.parse(JSON.stringify(eleven));
+	const badSeries = JSON.parse(JSON.stringify(twelve));
 	badSeries.series = [{ id: 1, rule: { freq: "weekly", interval: 0 }, from: "schedule", due: false, lead: 0, anchor: "2026-12-01", last: 1 }];
 	badSeries.nextSeriesId = 2;
 	badSeries.tasks[0].series = { id: 1, n: 1, date: "2026-12-01" };

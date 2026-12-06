@@ -142,7 +142,7 @@ describe("sections", () => {
 		m.relate(d, c1, "parent", parent, false, NOW);
 		m.relate(d, c2, "parent", parent, false, NOW);
 		life.transition(d, blocker, "settled", {}, NOW);
-		expect(m.findTask(d, blocked)).toMatchObject({ unread: true, unreadReason: `Unblocked: #${blocker} is settled` });
+		expect(m.findTask(d, blocked)).toMatchObject({ unread: true, unreadReason: `Ready: #${blocker} is settled, nothing it needs is open` });
 		life.transition(d, c1, "settled", {}, NOW);
 		expect(m.findTask(d, parent).unread).toBe(false);
 		life.transition(d, c2, "settled", {}, NOW);
