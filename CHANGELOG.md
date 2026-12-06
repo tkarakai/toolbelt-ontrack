@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.20.2 — 2026-12-06
 - **Each occurrence of a repeating task names its period** in a gray ↻ pill, so two occurrences of one series no longer look the same: `2026` and `2027` for a yearly rule, `Dec 2026` for a monthly one, `Dec 7` for weekly and daily ones. It sits right after the name on table rows, in the quick view and in the drawer's Series and relation lists, and shows beside the id above the drawer's name and in the toast that says an occurrence was made. It replaces the repeat mark; its tooltip still gives the rule and the occurrence number.
 - Requires ToolBelt 0.16.2 (SDK 0.13.1).
 
