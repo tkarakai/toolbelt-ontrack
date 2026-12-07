@@ -1,7 +1,7 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
 import { asset, describeRecurrence, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
-import { appearsAt, arranged, freesItsDate, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, sectionOf, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
+import { appearsAt, arranged, autoWarnWindow, warnsAt, freesItsDate, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, sectionOf, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, YES, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, colorOf, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
 
@@ -166,6 +166,32 @@ function dueNote(data: Data, task: Task): string | undefined {
 	const s = seriesOf(data, task);
 	if (!s) return undefined;
 	return s.last === 1 ? "Where the series starts: the schedule follows it." : "Moves only this occurrence; the schedule stays.";
+}
+
+/**
+ * The drawer's Warn field, under Due while reminders are on and the task has a date and isn't
+ * done: how long before its due date its title and due date turn amber. Automatic (none) is
+ * halfway from when it got its date, at least Settings' Start reminding; it says when that is.
+ */
+function warnField(data: Data, task: Task, now: number): Field[] {
+	if (!data.dueSoon.on || !task.due || task.archived || task.state === "settled") return [];
+	const at = warnsAt(data, task)!;
+	const auto = task.warnBefore === undefined;
+	const midnight = toLocalInput(at).endsWith("T00:00");
+	const when = at <= now ? (dueAt(task.due) <= now ? "Overdue" : "Amber now") : `Amber from ${midnight ? friendlyDue(toLocalInput(at).split("T")[0]!, now) : moment(at, now)}`;
+	return [
+		{
+			type: "duration",
+			id: "warnBefore",
+			label: "Warn",
+			value: task.warnBefore ?? null,
+			min: 60,
+			max: MAX_STALL_MINUTES,
+			none: `Automatic (${span(autoWarnWindow(data, task) * 60_000)} before)`,
+			presets: [{ value: null }, ...DUE_SOON_PRESETS.map((value) => ({ value }))],
+			description: auto ? `${when} · halfway from when it got its date, at least ${span(data.dueSoon.before * 60_000)}` : when,
+		},
+	];
 }
 
 /** Whether a task can be settled with its series stopped: an open occurrence of a series with more to come. */
@@ -1409,6 +1435,8 @@ export function taskPane(data: Data, task: Task, now: number): Node[] {
 				{ type: "textarea", id: "description", label: "", value: task.desc, markdown: true, rows: 6, placeholder: "Add a description…", indent: true },
 				...(task.archived ? [] : [{ type: "select" as const, id: "state", label: "Workflow", value: task.state, options: statusOptions(data, task, now) }]),
 				{ type: "datetime", id: "due", label: isOverdue(task, now) ? "Overdue" : "Due", value: task.due ?? "", placeholder: "No due date", ...(dueNote(data, task) && { description: dueNote(data, task) }) },
+				// How early it turns amber: automatic, or the task's own.
+				...warnField(data, task, now),
 				// Its series' rule (or none yet): the same on every occurrence, edited from any of them.
 				...repeatFields(repeatDraft(data, task), repeatAnchor(data, task), !!(seriesOf(data, task)?.due ?? task.due), sharedNote(data, task)),
 				{ type: "tags", id: "labels", label: "Labels", value: toTagValues(task.labels), keys: tagKeys(data) },
@@ -1644,7 +1672,7 @@ export function dueSoonForm(data: Data): Node {
 		{ type: "switch", id: "on", label: "Remind me before due dates", value: s.on, description: "As its due date nears, an open task's title and due date turn amber until it's settled, and one in the Inbox or To do is marked unread, saying how soon." },
 		...(s.on
 			? ([
-					{ type: "duration", id: "before", label: "Start reminding", value: s.before, min: 60, max: MAX_STALL_MINUTES, presets: DUE_SOON_PRESETS.map((value) => ({ value })), description: "This long before it's due. For a date without a time, counted in days from the start of that day." },
+					{ type: "duration", id: "before", label: "Start warning", value: s.before, min: 60, max: MAX_STALL_MINUTES, presets: DUE_SOON_PRESETS.map((value) => ({ value })), description: "At least this long before it's due. A task you've had longer warns from halfway between when it got its date and the date (up to 30 days); a task's Warn field sets its own. For a date without a time, counted in days from the start of that day." },
 					{
 						type: "duration",
 						id: "remindEvery",

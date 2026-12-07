@@ -58,7 +58,7 @@ test("the title and the Due cell always share one color, whatever the state, unt
 	for (const name of ["Soon", "Late", "Later", "Settled", "Archived"]) addTask(data, { name, due: "", desc: "", labels: {} }, NOW - 30 * 24 * HOUR);
 	data.tasks[0]!.due = "2026-12-10";
 	data.tasks[1]!.due = "2026-12-05";
-	data.tasks[2]!.due = "2026-12-31";
+	data.tasks[2]!.due = "2027-03-01";
 	data.tasks[3]!.due = "2026-12-09";
 	data.tasks[4]!.due = "2026-12-05";
 	const tones = () => {

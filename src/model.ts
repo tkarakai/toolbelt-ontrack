@@ -223,6 +223,10 @@ export type Task = {
 	dueAnnounced?: string;
 	/** Epoch ms of the last reminder that its due date nears; deleted when the due date changes. */
 	dueRemindedAt?: number;
+	/** Epoch ms its due date was last set or changed; without it, `created`. The automatic warning counts from it. */
+	dueSince?: number;
+	/** Minutes before its due date it starts warning, set on the task; without it, the automatic window (`warnWindow`). */
+	warnBefore?: number;
 	/** It's an occurrence of a repeating series (`Data.series`). */
 	series?: Occurrence;
 	sessions: Session[];
@@ -556,7 +560,25 @@ export function updateTask(data: Data, id: number, input: TaskInput, now: number
 	if (next.due === undefined) delete task.due;
 	// A new due date is announced again when it arrives, and reminded of again as it nears.
 	if (task.dueAnnounced !== task.due) delete task.dueAnnounced;
-	if (next.due !== was) delete task.dueRemindedAt;
+	if (next.due !== was) {
+		delete task.dueRemindedAt;
+		if (task.due) task.dueSince = now;
+		else delete task.dueSince;
+	}
+	return task;
+}
+
+/**
+ * Sets how long before its due date a task starts warning (1 hour to 30 days), or with `null`
+ * goes back to the automatic window. A new warning time is reminded of afresh.
+ */
+export function setWarnBefore(data: Data, id: number, minutes: number | null, now: number): Task {
+	const task = findTask(data, id);
+	if (minutes === null) delete task.warnBefore;
+	else if (!minutesOk(minutes, 60, MAX_STALL_MINUTES)) fail("A task warns 1 hour to 30 days before it's due.");
+	else task.warnBefore = minutes;
+	delete task.dueRemindedAt;
+	task.updated = now;
 	return task;
 }
 
@@ -927,6 +949,10 @@ export function parseData(value: unknown): Data {
 	d.filters = normalizeFilters(d);
 	d.stall = repairStall(d.stall);
 	d.dueSoon = repairDueSoon(d.dueSoon);
+	for (const t of d.tasks) {
+		if (t.warnBefore !== undefined && !minutesOk(t.warnBefore, 60, MAX_STALL_MINUTES)) delete t.warnBefore;
+		if (t.dueSince !== undefined && typeof t.dueSince !== "number") delete t.dueSince;
+	}
 	// Built-in relation types deleted before they were locked come back, under their own names.
 	for (const t of BUILT_IN_RELATIONS) if (!d.relationTypes.some((x) => x.id === t.id)) d.relationTypes.push({ id: t.id, name: t.name, inverse: t.inverse });
 	return d;

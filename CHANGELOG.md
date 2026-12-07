@@ -4,6 +4,7 @@
 - **The Due column says how far off each due date is**: `In 3 days`, `In 2 weeks`, `In 4 months`, `In 5 hours`, or once it's past, `2 days overdue` (or `3 weeks ago` for a finished task), with the date and time on the line under it.
 - **A task's title and due date are always colored together**: amber as the due date nears, red once it's overdue, dimmed when archived, never one without the other.
 - **A nearing due date stays amber until the task is settled.** Starting work on it, scheduling it, watching it or moving it back keeps the color; only the unread reminders stop once you've started.
+- **Warnings start earlier for tasks you've had longer.** A task now turns amber halfway between when it got its due date and the date: property taxes that appear two weeks early warn for the last week. Settings' **Start warning** (formerly Start reminding, 3 days) is the latest it starts, 30 days the earliest. A task's new **Warn** field, under Due in its drawer, sets its own time and says when it turns amber; occurrences of a repeating task copy it. Reminders for tasks in the Inbox and To do follow the same start.
 - **Due-date warnings for a date without a time start on the right day**: 3 days before Dec 10 is now Dec 7 at midnight, when the row first says `In 3 days`, not the evening of Dec 7. Reminders start then too.
 
 ## 0.25.0 — 2026-12-07

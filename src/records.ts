@@ -99,6 +99,9 @@ function position(data: Data, task: Task): string | undefined {
 	return `${ids.indexOf(task.id) + 1} of ${ids.length} in ${STATUS_LABELS[task.state]}`;
 }
 
+/** A task's own warning time, or Automatic. */
+const warnText = (t: Task) => (t.warnBefore === undefined ? "Automatic" : `${life.span(t.warnBefore * 60_000)} before`);
+
 /** What changed on one task, field by field (Workflow before Archived, so a revert unarchives first). */
 function taskChanges(before: Data, after: Data, was: Task, task: Task, now: number, focus: boolean): RecordChange[] {
 	const row = String(task.id);
@@ -112,6 +115,7 @@ function taskChanges(before: Data, after: Data, was: Task, task: Task, now: numb
 	change("Due", dueText(was.due), dueText(task.due), { t: "field", field: "due", was: was.due ?? "", is: task.due ?? "" });
 	if (was.desc !== task.desc) change("Description", line(was.desc), line(task.desc), { t: "field", field: "desc", was: was.desc, is: task.desc });
 	change("Repeats", repeatText(before, was), repeatText(after, task));
+	change("Warn", warnText(was), warnText(task));
 	// Each label on its own, under its name: a label edit can change many tasks one value at a time.
 	for (const id of new Set([...Object.keys(was.labels), ...Object.keys(task.labels)])) {
 		const from = was.labels[id];

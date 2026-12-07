@@ -305,6 +305,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 		if (field === "repeat") return life.setTaskRepeat(data, task.id, { rule: (value || null) as Recurrence | null }, t), true;
 		if (field === "repeatFrom") return life.setTaskRepeat(data, task.id, { from: value as "schedule" | "settled" }, t), true;
 		if (field === "repeatLead") return life.setTaskRepeat(data, task.id, { lead: Number(value) }, t), true;
+		if (field === "warnBefore") return model.setWarnBefore(data, task.id, value === null || value === undefined ? null : Number(value), t), true;
 		const input = { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } };
 		if (field === "related") return addRelations(task, Array.isArray(value) ? (value as TagValue[]) : [], c, instance, before);
 if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? value : []);

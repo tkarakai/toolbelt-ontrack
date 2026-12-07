@@ -257,6 +257,22 @@ test("due dates near: the Due cell turns amber and the task is reminded, as Sett
 	expect(rows().find((r) => r.id === "1").cells.due.tone).toBeUndefined();
 });
 
+test("the drawer's Warn field: automatic says when it turns amber; a task's own time wins and is recorded", async () => {
+	const { saved, event } = await start(fixture());
+	const warn = () => paneNode("1", "task").fields.find((f: any) => f.id === "warnBefore");
+	expect(warn()).toBeUndefined();
+	// Due Sat Nov 28, set two weeks ahead: amber for the last week.
+	await event("field", { form: "task", field: "due", value: "2026-11-28", rowId: "1" });
+	expect(warn()).toMatchObject({ type: "duration", label: "Warn", value: null, none: "Automatic (7 days before)" });
+	expect(warn().description).toBe("Amber from Sat, Nov 21 · halfway from when it got its date, at least 3 days");
+	await event("field", { form: "task", field: "warnBefore", value: 15 * 1440, rowId: "1" });
+	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)!.warnBefore).toBe(15 * 1440);
+	expect(rows().find((r) => r.id === "1").cells).toMatchObject({ name: { tone: "warning" }, due: { tone: "warning", text: "In 2 weeks" } });
+	await event("field", { form: "task", field: "warnBefore", value: null, rowId: "1" });
+	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)!.warnBefore).toBeUndefined();
+	expect(rows().find((r) => r.id === "1").cells.name.tone).toBeUndefined();
+});
+
 test("a repeating task: set in the drawer, its series shown on every occurrence, which are made when their date comes", async () => {
 	// START is Sat Nov 14 2026, 12:00.
 	const { saved, event } = await start(fixture());

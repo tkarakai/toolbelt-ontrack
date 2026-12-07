@@ -312,13 +312,22 @@ yet) is also marked unread, saying how soon (`Due in 3 days · not started`, `Du
 scheduling or watching it stops the reminders but not the color; changing the due date starts them
 over.
 
-For a date without a time the window counts whole days from the start of that day: with 3 days, a
-task due Dec 10 turns amber on Dec 7 at midnight, when its row first says `In 3 days`.
+**When it starts** is worked out per task: halfway between when the task got its due date (when it
+was made, or when the date last changed) and the date, but never later than Settings' Start
+warning (3 days) and never earlier than 30 days ahead. Property taxes due Dec 10 that appear two
+weeks early turn amber a week ahead, on Dec 3; a task made the day before it's due warns for the
+last 3 days. A task's own **Warn** field, under Due in its drawer, overrides that (1 hour to 30
+days; Automatic goes back to the halfway rule) and says when it turns amber; occurrences of a
+repeating task copy it from the one before.
+
+For a date without a time the window counts whole days from the start of that day: 3 days before
+Dec 10 is Dec 7 at midnight, when its row first says `In 3 days`.
 
 **Settings** (⌘S) has a Due dates section after Stalling, each change saved at once:
 
 - **Remind me before due dates**: on by default.
-- **Start reminding**: 3 days before by default, 1 hour to 30 days.
+- **Start warning**: at least this long before it's due, 3 days by default, 1 hour to 30 days. Tasks
+  you've had longer warn earlier, from halfway (above).
 - **Remind me every**: a day by default, any length up to 30 days, or Never (only the first
   reminder).
 

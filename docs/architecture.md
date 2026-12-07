@@ -450,12 +450,19 @@ all but the edited row's, which ToolBelt records.
 section is the `dueSoon` form after Stalling, each field saved alone through `setDueSoon` (`before`
 1 hour to 30 days, `remindEvery` 1 minute to 30 days or `null`); `parseData` repairs it
 (`DEFAULT_DUE_SOON`: on, 3 days, a day). `dueRemindsAt` is when a task in the Inbox or To do with
-a due date is next reminded: from `dueWindowStart` (`before` ahead of `dueAt` with a time; without
-one, `before` ahead of the start of the day, whole days counted on the calendar), then `remindEvery` past `dueRemindedAt`,
+a due date is next reminded: from `warnsAt`, `dueWindowStart(due, warnWindow)` (the window ahead of
+`dueAt` with a time; without one, ahead of the start of the day, whole days counted on the calendar), then `remindEvery` past `dueRemindedAt`,
 never at or after the due moment, whose arrival `tick` announces instead (`Due now`). `tick` marks
 it unread (`dueReason`: `Due in 3 days · not started`, worded by `dueIn`) and sets
 `dueRemindedAt`; `updateTask` deletes it when the due date changes. `dueWarning` (inside the window,
-not yet due, any state but settled or archived) is amber. `dueTone` is the one color a row's title
+not yet due, any state but settled or archived) is amber. `warnWindow` is the task's `warnBefore`
+(minutes, 1 hour to 30 days, set by `setWarnBefore` from the drawer's Warn field, copied to the
+next occurrence by `freshCopy`; `null` deletes it) or `autoWarnWindow`: half the time from
+`dueSince` (set by `updateTask` when the due date changes; else `created`) to the due moment (the
+start of the day without a time, then rounded to whole days), at least `dueSoon.before`, at most
+30 days. Both fields are optional, repaired by `parseData` (no schema change). A task coming back
+from Scheduled, or an occurrence being made, says how soon it's due in its reason, so it sets
+`dueRemindedAt` and the next reminder waits its turn. `dueTone` is the one color a row's title
 and Due cell share: muted when archived, `danger` overdue, `warning` for `dueWarning`. The Due cell
 reads `dueDistance` ("In 3 days", "2 days overdue", "3 weeks ago") over `absoluteDue` (the date and
 time). `nextWake` includes reminder times and window starts; the plugin redraws when `warnsSince`
