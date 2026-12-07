@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.24.0 — 2026-12-07
 - **Done with a task, the list moves on.** After Watch… or Keep watching, Schedule… (or a Schedule menu pick), Settle or Archive, the next task is selected, so the drawer shows it. On a phone, the details sheet closes instead of staying open on a task you're finished with. Moving a task between the Inbox, To do and Working on keeps it selected. This needs ToolBelt 0.19.0; on older versions the selection stays where it was.
 - Uses SDK 0.16.0.
 - The list's **Idle** column is now headed **Idle for**, which says what its durations mean (`Idle for 3 days`).
