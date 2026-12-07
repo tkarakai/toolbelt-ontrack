@@ -21,9 +21,9 @@ data and the instance's view; data, timers and polling stay per surface. See
 [Agents](#agents).
 
 The stable plugin id is `ontrack`. Screens are `tasks` (default, shortcut T) and `labels` (titled
-Settings, shortcut S; the id stays `labels`),
-plus the `quick` surface. Task row ids are the task id as a string on both the table and the quick
-list, so selection hands off between them. Label rows are `l<id>`, relation type rows `r<id>`.
+Settings, shortcut S; the id stays `labels`).
+Task row ids are the task id as a string, on the table and as the id of the task's line in the
+popover, so a line's link and `navigate` select its row. Label rows are `l<id>`, relation type rows `r<id>`.
 The Tasks table (id `tasks`) declares `appearance: "document"`, `selectEvents`, `paneButtons`
 and, while anything groups, `sections` and `reorder`; New task has key N. Its columns are the
 name (the task id as its `prefix` pill), Due and Idle for (key `idle`: `idleCell`, the time since
@@ -45,7 +45,7 @@ whose action creates its kind of row. A `reorder` event becomes `dropInto` (belo
 settle) unless another selection comes first. Required capabilities are `ui.core`, `ui.action-key`, `lifecycle`, `ui.split-action` (the
 Schedule menu), `ui.rich-fields`, `ui.row-select`, `ui.row-reorder`, `ui.modifier-keys` and
 `ui.timeline` (update timelines), `ui.row-pane` (the editable details drawer), `ui.composer`
-(update boxes, the quick view's New task line and its Add update prompt), `assets` (state
+(update boxes), `ui.lines` (the popover's [lines](#lines)), `assets` (state
 icons), `ui.sub-sections` (Progressing), `ui.toast-key` (⌘Z for Undo), `ui.options-field` (label
 values), `ui.nested-sections` (grouping levels, the dimmed Archived group), `ui.filter-group` (the filter
 row), `ui.row-tree` (subtask rows, context rows, drops onto tasks), `ui.choice-control` (the
@@ -64,10 +64,10 @@ is closed), `ui.card-description-at` (the times in the Updates and History summa
 `ui.rich-tag-picker` (the Related pickers' rich rows and suggestions). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, and `move-on` lets the list move on from a task sent out of the way (below). The package is portable JavaScript, uses SDK 0.16.0 (plugin
+[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, and `move-on` lets the list move on from a task sent out of the way (below). The package is portable JavaScript, uses SDK 0.17.0 (plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
 the `recurrence` field and its rule helpers, `ui.cell-suffix`, card `segments`, list `railDot`,
-tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`) and needs Toolbelt 0.18.0 or newer (`requires.host`; the release tooling probes
+tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`) and needs Toolbelt 0.20.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Subtasks
@@ -270,9 +270,9 @@ S `settle`. `MOVES` in `src/declarations.ts` maps each id to its state, `home` f
 `reopen`, which `targetOf` resolves per task. Settling is one-way: a settled task offers nothing on
 S, and `reopen` (P) is the way back. Stalled → Working on is `resume` (Write the
 next step, `focus: "update"`): it lands in the drawer's update box, and the update brings the
-task back. In the plugin, every entry point (row actions, drags, the drawer's Status, the quick
-view) goes through `moveTo`: Scheduled and Watching open their dialog (from the quick view, in the
-main window), whose save is the `transition`, and a stalled task going to Working on opens its
+task back. In the plugin, every entry point (row actions, drags, the drawer's Status, a line's
+button) goes through `moveTo`: Scheduled and Watching open their dialog (for an event from a line,
+surface `lines`, on the Tasks screen after `navigate`), whose save is the `transition`, and a stalled task going to Working on opens its
 Next step box; other states are a `transition` at once. The drawer's
 Status offers only the states the table allows from where the task is. Other row keys: A
 archive/unarchive (a flag, not a state), E edit, ⇧U add update, R relate, U read/unread. Actions
@@ -280,9 +280,10 @@ sharing a key never appear on the same row.
 
 `watch` on a task a check-in brought back (it still has `watch` but isn't in Watching) opens the
 Watch dialog in check-in mode (`checkIn`): the next date from `nextOnSchedule` and a `note`.
-Saving moves it to Watching, which counts the check and logs it as an update. From the quick view,
-`watch` also calls `navigate("tasks", {select})` (optional `navigate` capability) so the dialog
-shows in the main window. A drop into Watching of such a task opens the same dialog.
+Saving moves it to Watching, which counts the check and logs it as an update. From a line
+(Keep watching), `watch` also calls `navigate("tasks", {select})` (optional `navigate` capability;
+without it the event is refused with "Open OnTrack to choose when.") so the dialog shows on the
+Tasks screen. A drop into Watching of such a task opens the same dialog.
 
 Moves that take a task out of your way call `doneWith`, which sends `moveOn` (optional `move-on`
 capability): saving Watch… or Schedule… (including Keep watching), a Schedule menu pick, Settle
@@ -291,12 +292,35 @@ that task's row is selected, Toolbelt selects the next task beside the drawer, o
 closes the details sheet. Moves you keep working with (To do, the Inbox, Working on, Stalled)
 keep the selection. Without the capability the selection stays where it was.
 
-The quick view is a `stack`: a one-line `quick-task` composer (N) that adds to the Inbox, then the
-`focus` list (Inbox, then To do, Working on and Stalled, in table order; each item's `icon` is its state's from `STATE_ICONS`, the one icon per state and group that headers, drop targets and the Idle column's warning also use; and
-its only `dot` and its red `titleStyle` mark overdue), whose items offer `add-update` with `input` (U), `accept` (T, Inbox items), `snooze` (Z),
-`watch` (W, on tasks back from a check-in; opens the main window), Z also on tasks being worked
-on, and the lifecycle actions. A stalled task offers `add-update` (U, its next step), `unstall`
-(P, to To do), Z and S.
+### Lines
+
+`taskLines` (ui.ts, pure) builds what OnTrack shows in ToolBelt's popover (`ctx.lines`,
+capability `ui.lines`): the tasks in the Inbox, To do, Working on and Stalled that are overdue,
+due today or unread, `LINE_LIMITS.lines` at most. Scheduled and Watching tasks have none (the
+badge still counts them): they come back by themselves, and a line's Until tomorrow must take
+its line away.
+
+| Task | `urgency` | `reason` | `at` |
+| --- | --- | --- | --- |
+| Overdue | `late` | `Due yesterday`, then its unread reason unless that is about the due date too | its due time (a date alone: the end of that day) |
+| Unread as `Due now`, not yet overdue | `late` | `Due now` | its due time, when it has one today |
+| Due later today | `soon` | `Due today · 5:00 PM`, then its unread reason, as above | its due time; none for a date alone |
+| Unread otherwise | `later` | its `unreadReason`, or `Unread` | none |
+
+Late lines come first, longest overdue first, then those due today by their time, then the rest
+in the table's order. A line's `id` is the task's row id, its `tag` the task's first label, and
+its `detail` the description's first line (`snippet`) with the facts Due, Status (with the time
+spent while working), Labels, Waiting on, Repeats (`occurrencePeriod`) and Latest update, those
+that exist. Buttons (`lineActions`) are existing actions, by state: `work` (Work), or `done`
+(Done for now) while working, then `settle` and `snooze:tomorrow` (Until tomorrow); these go
+through `moveTo` like the same action from a row and toast with Undo, which ToolBelt shows on the
+line. Two are `leaves`, because they ask something first: `resume` (Write the next step) on a
+stalled task and `watch` (Keep watching) on a task back from a check-in. `moveTo` opens their
+box as the person's dialog and navigates to the task on the Tasks screen.
+
+The plugin sends lines wherever it sends the badge (`badge` in plugin.ts: at start, after every
+change, a read task, a revert, the clock's changes) and when the hour turns, so a due date that
+became "yesterday" reads so. They're sent only when they differ from the last ones sent.
 
 ### Stalling
 
@@ -408,7 +432,7 @@ with the same fields; Save calls `setTaskRepeat` when it changed. An occurrence'
 one step finer when the rule gives several dates a period, the full date when two occurrences of
 the series would read alike) is `periodSuffix`, a gray `repeat` pill with the rule and number as its
 tooltip, set as the `suffix` (`ui.cell-suffix`: right after the text, on its line) of table and
-context rows' name cells, quick-view items and `relatedItem` (the Series and relation lists). It
+context rows' name cells and `relatedItem` (the Series and relation lists). It
 follows the id in the name field's `note` (`#58 · ↻ 2027`) and is in the made and Make now
 toasts. `settle-stop` (Settle and stop repeating, on an open occurrence of a series with more to come:
 `canSettleStop`) stops the rule, then settles through `moveTo`, so it offers Undo. `taskOffers`
@@ -486,7 +510,7 @@ dialog open. The Schedule and Watch dialogs' drafts are read by the same helpers
 An agent acts the way the person does, through the same events in its own instance: it opens
 New task, Relate, Schedule, Watch or a label's editor, fills the draft, and presses Save, which
 Toolbelt asks the person to approve. `onEvent` returns `{ data }` with what it created: `{ task }`
-for Save in New task and for `quick-task`, `{ task, update }` for an added update, `{ label }` for
+for Save in New task, `{ task, update }` for an added update, `{ label }` for
 a new label. An event naming nothing OnTrack handles (an unknown action, a field or Save for a
 dialog the instance hasn't open) returns `false`. A refused change (`InvalidInput`) shows in the
 sender's open dialog on Save, or as a toast to the person, and is the event's error, so agents
@@ -566,7 +590,7 @@ is written whole by write-then-rename, so every snapshot keeps all of it. It kee
 | `src/lifecycle.ts` | The state machine (`TRANSITIONS`, `transition`), sections, ordering, drag moves, unread rules and the clock (`tick`). No I/O. |
 | `src/store.ts` | Loads and atomically saves `ontrack.json` (temporary file, then rename). |
 | `src/display.ts` | The filter row: normalizing, the view declaration and a view's row, where a task falls (status, due bucket, label value), the grouped sections and drop targets. No I/O. |
-| `src/ui.ts` | Pure tree builders for both screens, dialogs and the quick view. |
+| `src/ui.ts` | Pure tree builders for both screens and dialogs, and the popover's lines. |
 | `assets/` | The state icons (`state-*.svg`), declared under `assets` in the manifest and copied into the package by `scripts/build.ts`. Monochrome: they use `currentColor`, so Toolbelt tints them with the text color. |
 | `src/declarations.ts` | Every action and form id with its effect (protocol 3 declarations). |
 | `src/plugin.ts` | SDK lifecycle, declarations, event dispatch and results, previews, each instance's dialog, Undo and the wake timer; saves after each change. |
@@ -672,6 +696,8 @@ SDK's fake host (which checks every message and rejects renders with undeclared 
 fails on any), including agents acting in their own instances, `test/preview.test.ts` each
 preview's text, marks and declines through the fake host's `preview()` (which fails if anything
 is sent while describing) and that previews change no data, `test/history.test.ts` the records
-each kind of change reports, reverts, their refusals and the drawer's History section, and `test/store.test.ts` covers
+each kind of change reports, reverts, their refusals and the drawer's History section, `test/lines.test.ts` which
+tasks become lines, how they read and what each button does through the fake host's `lines` and
+`line()`, and `test/store.test.ts` covers
 persistence and the migration process.
 `scripts/verify-package.ts` runs the built archive from an empty temporary folder.

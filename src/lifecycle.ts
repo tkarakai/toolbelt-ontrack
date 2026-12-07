@@ -100,7 +100,7 @@ export function markRead(task: Task) {
 
 /**
  * Every move a task can make, from each state; nothing else is possible. It drives the keys a
- * row offers, the drawer's Workflow, drags, the quick view and the clock. P starts work from the
+ * row offers, the drawer's Workflow, drags, the popover's lines and the clock. P starts work from the
  * Inbox and To do and otherwise goes one step back: to To do from Working on and Stalled, and to
  * the task's home from Scheduled, Watching and Settled. T accepts a task into To do; Back to Inbox
  * un-accepts one. Z, W and S put it in Scheduled, Watching or Settled; ⇧P marks a task you're

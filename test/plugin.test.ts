@@ -22,14 +22,13 @@ afterEach(() => {
 	expect(invalid).toEqual([]);
 });
 
-const CAPS = ["ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "move-on"];
+const CAPS = ["ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "move-on", "ui.lines"];
 
 async function start(initial: Data = seed()) {
 	const saved: Data[] = [];
 	host = fakeHost(ontrack({ load: () => structuredClone(initial), save: (d) => saved.push(structuredClone(d)), now: () => clock, readAfterMs: READ_MS }));
 	await host.hello(CAPS);
-	for (const surface of ["screen:tasks", "screen:labels", "quick"]) await host.open(surface);
-	await until(() => !!tree("quick"));
+	for (const surface of ["screen:tasks", "screen:labels"]) await host.open(surface);
 	return { saved, event: (name: string, payload?: unknown, surface = "screen:tasks") => send(surface, name, payload) };
 }
 
@@ -57,8 +56,8 @@ const tree = (surface: string, instance: string = PERSON): any =>
 	(host!.messages.filter((m): m is Extract<PluginMessage, { type: "render" }> => m.type === "render" && m.surface === surface && m.instance === instance).at(-1) as any)?.tree as Node;
 const table = () => tree("screen:tasks").children[0];
 const rows = () => table().rows as any[];
-/** The quick view's task list, under its New task line. */
-const quickList = () => tree("quick").children[1];
+/** A task's line in ToolBelt's popover, as people see it. */
+const line = (id: string) => host!.lines.find((l) => l.id === id);
 /** A node of a row's details pane, by id (inside its sections too). */
 const paneNode = (rowId: string, id: string): any => {
 	const find = (nodes: any[]): any => nodes.map((n) => (n.id === id ? n : n.children ? find(n.children) : undefined)).find(Boolean);
@@ -116,8 +115,8 @@ test("creates a task with the rich fields and saves it on top of the Inbox", asy
 expect(row.dot).toEqual({ color: "danger", label: "Overdue" });
 expect(row.cells.name.dot).toBeUndefined();
 	expect(row.cells.name.tone).toBe("danger");
-	expect(quickList().items.find((i: any) => i.id === "1")).toMatchObject({ dot: { color: "danger", label: "Overdue" }, titleStyle: { color: "danger" } });
-	// Overdue counts for the badge.
+	// Overdue counts for the badge, and is a late line in the popover.
+	expect(line("1")).toMatchObject({ title: "Ship OnTrack", reason: "Due yesterday", urgency: "late", tag: "isPersonal" });
 	expect(lastBadge()).toEqual({ type: "badge", value: 1 });
 });
 
@@ -126,16 +125,9 @@ test("start working, done for now, unread until opened", async () => {
 	await event("work", { rowId: "2" });
 	expect(bySection().working).toEqual(["Reply to Anna"]);
 	expect(rows().find((r) => r.id === "2").actions).toContain("done");
-	expect(quickList().items.find((i: any) => i.id === "2")).toMatchObject({ icon: STATE_ICONS.working, subtitle: "Working on · under a minute" });
-	// The table's order (the Inbox, then Working on), one state icon each and no working dot.
-	const quick = quickList().items;
-	expect(quick.at(-1).id).toBe("2");
-	expect(quick.map((i: any) => i.icon)).toEqual([...quick.slice(0, -1).map(() => STATE_ICONS.inbox), STATE_ICONS.working]);
-	expect(quick.find((i: any) => i.id === "2").dot).toBeUndefined();
 	clock += 25 * 60_000;
 	await event("done", { rowId: "2" });
 	expect(bySection().todo[0]).toBe("Reply to Anna");
-	expect(quickList().items.find((i: any) => i.id === "2")).toMatchObject({ icon: STATE_ICONS.todo });
 	const row = rows().find((r) => r.id === "2");
 	expect(row).toMatchObject({ unread: true });
 	expect(row.cells.name.sub).toBe("Back from Working on");
@@ -774,22 +766,10 @@ test("the drawer edits a task in place: name, status, due, labels, description, 
 	expect(tree("screen:tasks").dialog.id).toBe("updates");
 });
 
-test("the quick view adds tasks and updates without the window, and Z asks how long in it", async () => {
+test("Z asks how long; asked from the popover's lines, the dialog opens on the Tasks screen, on the task", async () => {
 	const { event, saved } = await start(fixture());
-	expect(tree("quick").children[0]).toMatchObject({ type: "composer", id: "quick-task", single: true, key: "n" });
-	await event("quick-task", { composer: "quick-task", text: "Buy stamps" }, "quick");
-	const added = saved.at(-1)!.tasks.at(-1)!;
-	expect([added.name, added.state]).toEqual(["Buy stamps", "inbox"]);
-	expect(toasts().at(-1)).toMatchObject({ text: `Added #${added.id} to the Inbox` });
-
-	const item = quickList().items.find((i: any) => i.id === "1");
-	expect(item.actions.map((a: any) => a.id)).toEqual(["work", "accept", "add-update", "snooze", "settle"]);
-	expect(item.actions[2].input).toBeDefined();
-	await event("add-update", { rowId: "1", text: "Asked for a quote" }, "quick");
-	expect(quickList().items.find((i: any) => i.id === "1").subtitle).toContain("Asked for a quote");
-	// Z asks how long, in the main window, on the task.
-	await event("snooze", { rowId: "1" }, "quick");
-	expect(host!.messages.filter((m: any) => m.type === "navigate").at(-1)).toMatchObject({ screen: "tasks", select: "1" });
+	const asked = await event("snooze", { rowId: "1" }, "lines");
+	expect(asked.navigations).toEqual([{ screen: "tasks", select: "1" }]);
 	expect(tree("screen:tasks").dialog.children[0].fields[0]).toMatchObject({ id: "until", value: "2026-11-15T09:00" });
 	await event("save", { dialog: "snooze" });
 	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)!.state).toBe("snoozed");
@@ -798,7 +778,7 @@ test("the quick view adds tasks and updates without the window, and Z asks how l
 	expect(tree("screen:tasks").dialog.children[0].fields[0].value).toBe("2026-11-15T09:00");
 });
 
-test("watch a task, see it come back for its check-in with why, and watch it again from the window or quick view", async () => {
+test("watch a task, see it come back for its check-in with why, and watch it again from the window or its line", async () => {
 	// START is Sat Nov 14 2026, 12:00.
 	const { saved, event } = await start(fixture());
 	const nov = (day: number, hour = 9) => new Date(2026, 10, day, hour, 0).getTime();
@@ -847,15 +827,16 @@ test("watch a task, see it come back for its check-in with why, and watch it aga
 	expect(row.cells.name.sub).toBe("Time to check in · waiting on Cobra team for 5 days · not checked yet · every 2 weeks");
 	expect(row.cells.name.marks).toEqual([{ icon: STATE_ICONS.watching, tooltip: "Watching: waiting on Cobra team" }]);
 	expect(lastBadge()).toMatchObject({ value: 1 });
-	const item = quickList().items.find((i: any) => i.id === "1");
-	expect(item.actions.map((a: any) => a.id)).toEqual(["work", "watch", "add-update", "snooze", "settle"]);
+	// Its line says why it came back, and offers to keep watching, which finishes on the Tasks screen.
+	expect(line("1")).toMatchObject({ reason: "Time to check in · waiting on Cobra team for 5 days · not checked yet · every 2 weeks", urgency: "later" });
+	expect(line("1")!.actions).toEqual([{ id: "work", label: "Work" }, { id: "watch", label: "Keep watching", leaves: true }, { id: "settle", label: "Settle" }]);
+	expect(line("1")!.detail!.facts).toContainEqual({ label: "Waiting on", value: "Cobra team" });
 	// Back in To do: no stop-watching; W watches it again.
 	expect(row.actions.slice(0, 5)).toEqual(["work", "inbox", "snooze", "watch", "settle"]);
 
-	// W from the quick view opens the main window on the task: a check-in, proposing the next
+	// Keep watching on the line opens the Tasks screen on the task: a check-in, proposing the next
 	// date on schedule (Dec 4, two weeks on), with a note.
-	await event("watch", { rowId: "1" }, "quick");
-	expect(host!.messages.filter((m: any) => m.type === "navigate").at(-1)).toMatchObject({ screen: "tasks", select: "1" });
+	expect((await host!.line("1", "watch")).navigations).toEqual([{ screen: "tasks", select: "1" }]);
 	dialog = tree("screen:tasks").dialog;
 	expect(dialog).toMatchObject({ title: "Check in · #1 Write spec", actions: [expect.objectContaining({ label: "Keep watching" })] });
 	expect(dialog.children[0].fields.map((f: any) => [f.id, f.value])).toEqual([["on", "Cobra team"], ["repeat", "2weeks"], ["next", "2026-12-04T09:00"], ["note", ""]]);
@@ -1513,7 +1494,11 @@ test("a task left untouched turns amber, stalls, and writing its next step bring
 	// The card says it; no "New" line repeats it.
 	expect(row().pane.some((n: any) => n.type === "text" && n.text?.startsWith("New"))).toBe(false);
 	expect(lastBadge()).toEqual({ type: "badge", value: 1 });
-	expect(quickList().items.find((i: any) => i.id === "2")).toMatchObject({ icon: STATE_ICONS.stalled, subtitle: "Stalled · untouched 3 days" });
+	// Its line's main button is the next step, written on the Tasks screen.
+	expect(line("2")).toMatchObject({ reason: "Stalled · untouched 3 days", urgency: "later", actions: [{ id: "resume", label: "Write the next step", leaves: true }, { id: "settle", label: "Settle" }, { id: "snooze:tomorrow", label: "Until tomorrow" }] });
+	expect((await host!.line("2", "resume")).navigations).toEqual([{ screen: "tasks", select: "2" }]);
+	expect(tree("screen:tasks").dialog).toMatchObject({ id: "updates", title: "Next step · #2 Reply to Anna" });
+	await event("dialog-close", { dialog: "updates" });
 	// Dragging it back to Working on asks for the next step; saving it moves the task back.
 	await event("reorder", { table: "tasks", rowId: "2", section: "working", before: null });
 	expect(tree("screen:tasks").dialog).toMatchObject({ id: "updates", title: "Next step · #2 Reply to Anna" });
@@ -1525,13 +1510,13 @@ test("a task left untouched turns amber, stalls, and writing its next step bring
 	expect(bySection().working).toEqual(["Reply to Anna"]);
 	expect(toasts().at(-1)).toMatchObject({ text: "#2 is back in Working on" });
 	expect(saved.at(-1)!.tasks.find((t) => t.id === 2)).toMatchObject({ state: "working", stalls: 1, updates: [{ text: "Next: find her last email" }] });
-	// ⇧P stalls it by hand (read); from the quick view, its update is the next step.
+	// ⇧P stalls it by hand (read); an update with its text is the next step.
 	await event("stall", { rowId: "2" });
 	expect(row().unread).toBeUndefined();
 	expect(row().cells.name.sub).toMatch(/^Stalled since today, 1:00\sPM · stalled 2×$/);
 	expect(row().cells.idle).toMatchObject({ text: "under an hour", tone: "warning", icon: STATE_ICONS.stalled });
 	clock = day(3, 14);
-	await event("add-update", { rowId: "2", text: "Next: reply", input: "Next: reply" }, "quick");
+	await event("add-update", { rowId: "2", text: "Next: reply", input: "Next: reply" });
 	expect(bySection().working).toEqual(["Reply to Anna"]);
 });
 
@@ -1645,8 +1630,6 @@ test("an agent creates a task through the New task dialog in its own instance, a
 	expect(bad.error).toBe("A task needs a name.");
 	expect(bad.toasts).toEqual([]);
 	expect(tree("screen:tasks", AGENT).dialog.children[0]).toMatchObject({ type: "text", tone: "danger", text: "A task needs a name." });
-	// The quick view's New task line answers with the new id too.
-	expect(await send("quick", "quick-task", { composer: "quick-task", text: "Jot" })).toMatchObject({ data: { task: 5 } });
 	// The agent's instance closing drops its dialog.
 	await host!.closeInstance("screen:tasks", AGENT);
 	await host!.open("screen:tasks", AGENT);

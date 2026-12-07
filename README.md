@@ -14,8 +14,8 @@ keeps room for a real agent later.
 
 - **Tasks** is grouped by Workflow to start with, in sections. There is no Pinned section: to keep
   some tasks in view, give them a yes/no label (say, *Pinned*) and filter by it. **Inbox** holds
-  what you haven't reviewed yet, in your order: new tasks land at the top (yours, an agent's,
-  the quick view's). **Progressing** holds everything you took on, in five sub-sections, one per
+  what you haven't reviewed yet, in your order: new tasks land at the top (yours or an
+  agent's). **Progressing** holds everything you took on, in five sub-sections, one per
   state: **To do**, tasks you accepted but haven't started, in your order (where tasks you took
   on come back to; see [To do and the Inbox](#to-do-and-the-inbox)); **Working on**, what you're
   doing now, in your order; **Stalled**, tasks you chose but stopped touching, longest stalled
@@ -38,8 +38,8 @@ keeps room for a real agent later.
   **↵** or **⇧U** adds an update, **R** goes to the drawer's Add relationship, **U** marks read/unread, **⌥↑/⌥↓** move (Inbox,
   To do and Working on), **⌥→/⌥←** make a subtask or move it out (with [subtasks](#subtasks) on), and
   **Back to Inbox** and **Delete** are in the ⋯ menu.
-- **Undo** follows every move between states (by key, drag, the drawer's Workflow or the quick
-  view) and every removal: archiving or deleting a task, deleting an update, removing a
+- **Undo** follows every move between states (by key, drag, the drawer's Workflow or a line
+  in the popover) and every removal: archiving or deleting a task, deleting an update, removing a
   relation, deleting a label or relation type. Click it or press ⌘Z (in a text field ⌘Z still
   undoes your typing). It lasts as long as its toast (eight seconds) and
   reverts only the latest change: a newer change, other than opening a task or changing the
@@ -71,14 +71,19 @@ keeps room for a real agent later.
 - **Settings** (⌘S) defines labels (with color swatches) and relation types, each table with its
   own New button above it, how tasks stall (see [Stalling](#stalling)) and how due dates remind
   you (see [Due-date reminders](#due-date-reminders)).
-- The menu-bar **quick view** is a focus list in the table's order: the Inbox, To do, then what you're
-  working on (with elapsed time and its latest update), then what stalled. On a stalled task, U
-  writes its next step, which brings it back to Working on, and P brings it back to To do. Each task shows one icon for its state;
-  unread tasks are bold with a blue dot, overdue ones have a red dot and a red title, as in the table. Without opening the window you can
-  jot a new task into the Inbox (N, then ↵), accept it (T), start or stop working (P), add an update (U, then ↵),
-  settle (S), schedule (Z) and, on a task back from a check-in, watch it again (W). Z and W open
-  their dialog in the main window, on the task. Enter opens the task in the main window. The
-  plugin badge counts open tasks that are unread or overdue.
+- ToolBelt's menu bar popover lists the tasks that need a look, as **lines** among your other
+  tools' (ToolBelt 0.20.0 or newer), most pressing first: overdue tasks (*Due yesterday*, marked
+  late), tasks due later today (with their time, when they have one), then the other unread
+  tasks, each saying why it came back (*Schedule ended*, *Time to check in*, *Ready: #12 is
+  settled*, a stall or a reminder). Only tasks in the Inbox, To do, Working on and Stalled show;
+  Scheduled and Watching tasks come back by themselves. A line shows the task's first label;
+  opened, it shows the first line of its description, its due date, status, labels, who it waits
+  on, its period when it repeats and its latest update, and up to three buttons: **Work** (or
+  **Done for now** on a task you're working on), **Settle** and **Until tomorrow** (scheduled
+  until tomorrow 9:00). They act at once, and the line offers Undo. Two buttons finish in the
+  main window, on the task: **Write the next step** on a stalled task, and **Keep watching** on a
+  task back from a check-in. At most 20 lines are sent. The plugin badge counts open tasks that
+  are unread or overdue.
 
 ### Filters and grouping
 
@@ -224,7 +229,7 @@ and dates ahead of the task's due date.
 ### States and keys
 
 A task is in one state at a time, and the table below is every move it can make: the keys, a
-drag, the drawer's Workflow and the quick view all go through it, and anything else is refused
+drag, the drawer's Workflow and a line's buttons in the popover all go through it, and anything else is refused
 with a hint (for example "Bring it back to To do first (P), then start working on it.").
 **P** starts work from the Inbox and To do, and otherwise goes one step back: to To do from
 Working on and Stalled, and to the task's home (see below) from Scheduled, Watching and
@@ -253,8 +258,8 @@ Three rules keep it simple. A move into the Inbox or To do from anywhere but the
 task unread, saying why (Back from Working on, Back from Stalled, Back from Scheduled, Back from
 Watching, Back from To do, Reopened from Settled); accepting from the Inbox and P into Working on
 read it, since you just chose it. **Z** always asks when (starting from the current start date when it's already
-scheduled), and **W** always asks when to check in, whether from the key, a drag, the drawer's
-Workflow or the quick view. Scheduling a task in Watching or Settled needs P first.
+scheduled), and **W** always asks when to check in, whether from the key, a drag or the drawer's
+Workflow. Scheduling a task in Watching or Settled needs P first.
 
 The drawer's Workflow lists the same states, in the same order (Inbox, To do, Working on,
 Stalled, Scheduled, Watching, Settled), but only those the task can move to from where it is. An
@@ -368,7 +373,7 @@ of time. With *After I settle the last one*, settling the newest occurrence date
   a repeating task (or above one) can't repeat itself.
 
 **Each occurrence names its period** in a gray ↻ pill right after its name wherever it shows
-(the table, the quick view, the drawer's Series and relation lists; beside the id above the
+(the table, the drawer's Series and relation lists; beside the id above the
 drawer's name, and in the toast that says it was made), so two occurrences of one series are easy to tell apart. The pill reads
 from the date the occurrence was made for, so it never changes: the year for a yearly rule
 (`2026`), the month for a monthly or quarterly one (`Dec 2026`), the day for weekly and daily ones
@@ -406,7 +411,7 @@ on should mean *now*, so those move to **Stalled**, under Progressing, where you
 A stalled row reads `Untouched 6 days · stalled 3×`. Its drawer has a *Stalled* section: how long
 it's been untouched, since when it's stalled, how many times and the next reminder. Then decide:
 
-- **Write the next step** (↵, Write the next step in its actions, or U in the quick view): the
+- **Write the next step** (↵, Write the next step in its actions, or on its line in the popover): the
   smallest concrete thing to do, as an update. Saving it moves the task back to the top of
   Working on. Dragging it back to Working on, or choosing Working on in the drawer's Workflow,
   opens a *Next step* box for the same.
@@ -465,7 +470,7 @@ history and child tasks for concrete steps; both work as usual on a watched task
 ### Updates
 
 Updates record progress on a task: each has the time it was added, the time it was last updated
-and a Markdown text. Add them in the details drawer (above) or from the quick view. Without the
+and a Markdown text. Add them in the details drawer (above). Without the
 drawer, **Add update** opens the task's updates in a dialog: write in the editor at the top and
 press ⌘↵ to add it; the list below shows every update, newest first, where E edits an update
 (its text, when it was added and when it was last updated) and ⌫ deletes it. Last updated moves

@@ -15,7 +15,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelInput, newTaskStart, occurrencePeriod, quickView, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
@@ -81,7 +81,18 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	const hourOf = (ms: number) => Math.floor(ms / 3_600_000);
 	let drawnHour = hourOf(now());
 
-	const badge = (c: Context) => c.badge(attention(data, now()) || null);
+	/** The lines last sent, to send them again only when they change. */
+	let sentLines = "";
+	/**
+	 * The badge and the lines (the tasks that need a look, in ToolBelt's popover) follow the data:
+	 * sent at start, after every change, and when the hour turns (a due date passes into "yesterday").
+	 */
+	const badge = (c: Context) => {
+		c.badge(attention(data, now()) || null);
+		const lines = taskLines(data, now());
+		const next = JSON.stringify(lines);
+		if (next !== sentLines && c.lines(lines)) sentLines = next;
+	};
 
 	/** The occurrences of repeating tasks there are now: what's new since `ids` was taken was just made. */
 	const occurrenceIds = () => new Set(data.tasks.filter((t) => t.series).map((t) => t.id));
@@ -116,7 +127,10 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 			save(data);
 			badge(context);
 			context.invalidate();
-		} else if (context && hourOf(now()) !== drawnHour) context.invalidate();
+		} else if (context && hourOf(now()) !== drawnHour) {
+			badge(context);
+			context.invalidate();
+		}
 		drawnHour = hourOf(now());
 		schedule();
 	}
@@ -167,7 +181,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 
 	/**
 	 * Moves a task to `to`, the way every entry point does (keys, drags, the drawer's Status, the
-	 * quick view): Scheduled and Watching open their dialog to pick the time, and a stalled task
+	 * lines in the popover): Scheduled and Watching open their dialog to pick the time, and a stalled task
 	 * going back to Working on opens the update box for its next step; any other state is a
 	 * `transition` now. Refused moves throw before anything opens. Returns whether data changed.
 	 */
@@ -179,8 +193,8 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 		const resume = to === "working" && task.state === "stalled";
 		if (to === "snoozed" || to === "watching" || resume) {
 			dialogs.set(instance, resume ? nextStep(task) : to === "snoozed" ? snoozeDialog(task, t) : watchDialog(task, t));
-			// From the quick view, the dialog opens in the main window, on the task.
-			if (surface === "quick" && !c.navigate("tasks", { select: String(task.id) })) {
+			// From a line in the popover, the dialog opens on the Tasks screen, on the task.
+			if (surface === "lines" && !c.navigate("tasks", { select: String(task.id) })) {
 				dialogs.delete(instance);
 				throw new InvalidInput("Open OnTrack to choose when.");
 			}
@@ -582,7 +596,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			}
 			// ── updates ──
 			case "add-update":
-				// Written in the drawer's composer or the quick view, which always send text. A write
+				// Written in the drawer's composer, which always sends text. A write
 				// never only opens a dialog: without text it isn't handled.
 				if (typeof p?.text !== "string") return (unknown = true), false;
 				answer = { task: rowId(), update: model.addUpdate(data, rowId(), p.text, t).id };
@@ -598,12 +612,6 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			case "edit-update-text": {
 				const { task, update } = updateRef();
 				model.editUpdate(data, task.id, update.id, { text: String(p?.text ?? "") }, t);
-				return true;
-			}
-			case "quick-task": {
-				const task = model.addTask(data, { name: String(p?.text ?? ""), due: "", desc: "", labels: {} }, t);
-				c.toast(`Added #${task.id} to the Inbox`, "success");
-				answer = { task: task.id };
 				return true;
 			}
 			case "edit-update": {
@@ -824,7 +832,6 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			"screen:tasks": (c, v) => tasksScreen(data, { ...screenView(v), history: c.capabilities.has("ui.history"), createRelated: c.capabilities.has("ui.tag-create") }, now()),
 			// The screen id stays `labels` (renderer state and shortcuts key on it); it's titled Settings.
 			"screen:labels": (_c, v) => settingsScreen(data, screenView(v), now()),
-			quick: () => quickView(data, now()),
 		},
 		onView(surface, v, c) {
 			catchUp(c);
