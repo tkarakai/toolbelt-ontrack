@@ -362,7 +362,7 @@ match the field's preview.
 - `itsTime(data, task, now)`: for an occurrence made ahead of its time (number above 1,
   `appearsAt` its date still ahead, `refusal` allows Scheduled, not scheduled until then already),
   that moment; `scheduleToAppear` moves it to Scheduled until then (`schedule-to-appear`, Schedule to
-  appear), so it keeps everything added to it.
+  appear until its time), so it keeps everything added to it.
 - `freesItsDate(data, task, now)`: the task is the newest occurrence of a series with others and
   `appearsAt` its date is still ahead. `life.deleteTask` (the plugin deletes through it) then
   sets `last` to the newest remaining number and runs `planNext`, stepping past any date whose
@@ -407,7 +407,7 @@ toasts. `settle-stop` (Settle and stop repeating, on an open occurrence of a ser
 `canSettleStop`) stops the rule, then settles through `moveTo`, so it offers Undo. `taskOffers`
 gives `actionsFor` Settle and stop, `schedule-to-appear` (when `itsTime` has a moment; its toast names it)
 and which Delete: `delete-early` (the same handler, its `confirm` `DELETE_EARLY` saying the date
-comes round, what's added goes, and Schedule to appear) when `freesItsDate`, else `delete`; the
+comes round, what's added goes, and Schedule to appear until its time) when `freesItsDate`, else `delete`; the
 delete toast says when the fresh occurrence appears. `occurrenceMeta` adds `back <date>` for a
 scheduled occurrence. Records show a
 changed rule (`Repeats`) on every occurrence; for the drawer's own field event the plugin reports

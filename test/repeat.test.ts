@@ -320,7 +320,7 @@ describe("occurrences made ahead of their time", () => {
 		return { d, a, task, made: made.map((t) => t.id) as [number, number, number] };
 	}
 
-	test("Schedule to appear schedules one until it would have appeared, keeping it as it is", () => {
+	test("Schedule to appear until its time schedules one until it would have appeared, keeping it as it is", () => {
 		const { d, a, task, made } = ahead();
 		const [y27, y28] = made;
 		m.addUpdate(d, y28, "Ask the accountant early", NOW);

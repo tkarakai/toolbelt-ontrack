@@ -353,7 +353,7 @@ of time. With *After I settle the last one*, settling the newest occurrence date
   an end date later, or remove it, and it goes on from today, with nothing made for the time it
   was stopped. A series of one that stops is a plain task again. A rule's end can't come before an
   occurrence that already exists.
-- **Schedule to appear** (⋯ menu) is for an occurrence made ahead of its time, with Make now or a
+- **Schedule to appear until its time** (⋯ menu) is for an occurrence made ahead of its time, with Make now or a
   long Appears: it goes to Scheduled until the moment it would have appeared, keeping its number,
   date and everything you added to it, and comes back by itself (the Series section says `back Dec
   3, 2027`). Use it when you don't want next year's already in sight.
@@ -361,7 +361,7 @@ of time. With *After I settle the last one*, settling the newest occurrence date
   its time hasn't come (it was made ahead), its date comes round again: the series takes its
   number back, and when its time comes a fresh occurrence with that number is made, copied from the
   one before. What you added to the deleted one doesn't come back, so Delete asks first and points
-  to Schedule to appear; the toast says when the fresh one appears. Otherwise its date is skipped
+  to Schedule to appear until its time; the toast says when the fresh one appears. Otherwise its date is skipped
   and its number isn't given out again. Deleting the last one takes the series with it (Undo
   brings both back).
 - **Repeats don't nest.** Subtasks are copied with each occurrence of their parent, so a task under

@@ -390,7 +390,7 @@ test("a long series lists a window around the occurrence shown; Show all lists e
 	expect(saved.at(-1)!.tasks.some((t) => t.series?.n === 16)).toBe(false);
 });
 
-test("an occurrence made ahead of its time can be scheduled to appear then; deleting it frees its date, and says so", async () => {
+test("an occurrence made ahead of its time can be scheduled to appear until its time; deleting it frees its date, and says so", async () => {
 	// START is Sat Nov 14 2026, 12:00.
 	const { saved, event } = await start(fixture());
 	await event("field", { form: "task", field: "due", value: "2026-12-10", rowId: "1" });
@@ -407,11 +407,11 @@ test("an occurrence made ahead of its time can be scheduled to appear then; dele
 	expect(row("4").actions).toEqual(expect.arrayContaining(["schedule-to-appear", "delete"]));
 	expect(row("5").actions).toEqual(expect.arrayContaining(["schedule-to-appear", "delete-early"]));
 	expect(row("5").actions).not.toContain("delete");
-	expect(table().actions.find((a: any) => a.id === "delete-early")).toMatchObject({ label: "Delete", tone: "destructive", confirm: expect.stringContaining("Schedule to appear") });
-	// Schedule to appear: Scheduled until Dec 10, 2028 at 9:00, with Undo; the Series card says when it's back.
+	expect(table().actions.find((a: any) => a.id === "delete-early")).toMatchObject({ label: "Delete", tone: "destructive", confirm: expect.stringContaining("Schedule to appear until its time") });
+	// Schedule to appear until its time: Scheduled until Dec 10, 2028 at 9:00, with Undo; the Series card says when it's back.
 	await event("schedule-to-appear", { rowId: "5" });
 	expect(task(5)).toMatchObject({ state: "snoozed", snoozedUntil: new Date(2028, 11, 10, 9).getTime(), series: { n: 3, date: "2028-12-10" } });
-	expect(toasts().at(-1)).toMatchObject({ text: expect.stringMatching(/^Scheduled #5 to appear /), action: { id: "undo" } });
+	expect(toasts().at(-1)).toMatchObject({ text: expect.stringMatching(/^Scheduled #5 to appear until its time, /), action: { id: "undo" } });
 	expect(row("5").actions).not.toContain("schedule-to-appear");
 	const item = paneNode("1", "series").children[0].items.find((i: any) => i.id === "rel:5");
 	expect(item.meta).toBe(`${occurrenceDate("2028-12-10", true)} · back ${occurrenceDate("2028-12-10", true)}`);

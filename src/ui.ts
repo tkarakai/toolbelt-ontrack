@@ -591,7 +591,7 @@ export function taskActions(now: number): Action[] {
 		// A repeating task's newest copy: settled, with no next copy.
 		{ id: "settle-stop", label: "Settle and stop repeating", icon: "check-check", group: "flow" },
 		// An occurrence made ahead of its time: Scheduled until it would have appeared.
-		{ id: "schedule-to-appear", label: "Schedule to appear", icon: "calendar-clock", group: "flow" },
+		{ id: "schedule-to-appear", label: "Schedule to appear until its time", icon: "calendar-clock", group: "flow" },
 		{
 			id: "snooze",
 			label: "Schedule…",
@@ -626,12 +626,12 @@ export function taskActions(now: number): Action[] {
 
 /** Delete's question on an occurrence whose date frees (`freesItsDate`): what comes back, and what doesn't. */
 export const DELETE_EARLY =
-	"Delete this occurrence? Its date hasn't come yet, so a fresh one, copied from the one before, comes then, with this number. What you added to this one goes. To keep it instead, Schedule to appear moves it to Scheduled until then.";
+	"Delete this occurrence? Its date hasn't come yet, so a fresh one, copied from the one before, comes then, with this number. What you added to this one goes. To keep it instead, use Schedule to appear until its time.";
 
 /** What a task's actions depend on beyond itself (`taskOffers`). */
 export type Offers = { settleStop?: boolean; scheduleToAppear?: boolean; freesDate?: boolean };
 
-/** What `actionsFor` offers a task in `data`: Settle and stop repeating, Schedule to appear, and which Delete. */
+/** What `actionsFor` offers a task in `data`: Settle and stop repeating, Schedule to appear until its time, and which Delete. */
 export const taskOffers = (data: Data, task: Task, now: number): Offers => ({
 	settleStop: canSettleStop(data, task, now),
 	scheduleToAppear: itsTime(data, task, now) !== undefined,

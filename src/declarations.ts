@@ -88,7 +88,7 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	// Following a relation selects that task.
 	"open-task": view(),
 	"series-make-next": write("Makes the next occurrence of the drawer task's repeating series now, ahead of its date (still due on it); the series' next date moves on. Not while the next waits on settling the newest occurrence."),
-	"schedule-to-appear": revertible(previewed("Schedule to appear: schedules an occurrence of a repeating task made ahead of its time (Make now, or a long Appears) until it would have appeared, keeping its number, date and everything added to it.")),
+	"schedule-to-appear": revertible(previewed("Schedule to appear until its time: schedules an occurrence of a repeating task made ahead of its time (Make now, or a long Appears) until it would have appeared, keeping its number, date and everything added to it.")),
 	"series-all": view(),
 	"series-fewer": view(),
 	"add-related": view("A relation section's Add button: opens the Relate dialog when the drawer's Related field can't take it."),

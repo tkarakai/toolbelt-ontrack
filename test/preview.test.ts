@@ -333,7 +333,7 @@ test("previews of a repeating task: settling makes nothing ahead of time; stoppi
 	expect(await preview("settle-stop", { rowId: "3" })).toEqual({ unavailable: "It isn't repeating." });
 });
 
-test("previews of an occurrence made ahead of its time: Schedule to appear schedules it until then; deleting says its date comes round", async () => {
+test("previews of an occurrence made ahead of its time: Schedule to appear until its time schedules it until then; deleting says its date comes round", async () => {
 	const d = fixture();
 	d.series = [{ id: 1, rule: { freq: "yearly", interval: 1, byMonth: [12], byMonthDay: [10] }, from: "schedule", due: true, lead: 7 * 1440, anchor: "2026-12-10", last: 2, next: "2028-12-10" }];
 	d.nextSeriesId = 2;

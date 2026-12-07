@@ -176,7 +176,7 @@ function describeDelete(data: Data, id: number, now: number): PreviewResult {
 		const left = life.occurrencesOf(data, s.id).filter((t) => t.id !== id);
 		lines.push(left.length ? `It's occurrence ${task.series!.n} of a repeating series (*${esc(describeRecurrence(s.rule))}*), which goes on: its other ${plural(left.length, "occurrence")} and its schedule stay.` : `It's the only occurrence of its repeating series (*${esc(describeRecurrence(s.rule))}*): the series and its rule go with it.`);
 		const back = life.freesItsDate(data, task, now) ? life.deleteTask(structuredClone(data), id, now) : undefined;
-		if (back) lines.push(`It was made ahead of its time, so its date comes round again: a fresh occurrence ${back.n}, copied from ${ref(left.at(-1)!)}, appears *${moment(life.appearsAt(s, back.date))}*. To keep it instead, schedule-to-appear moves it to Scheduled until then.`);
+		if (back) lines.push(`It was made ahead of its time, so its date comes round again: a fresh occurrence ${back.n}, copied from ${ref(left.at(-1)!)}, appears *${moment(life.appearsAt(s, back.date))}*. To keep it instead, use schedule-to-appear (Schedule to appear until its time).`);
 	}
 	return answer(lines.join("\n\n"), [{ kind: "remove", row: String(id) }]);
 }

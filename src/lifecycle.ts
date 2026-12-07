@@ -903,7 +903,7 @@ export function itsTime(data: Data, task: Task, now: number): number | undefined
 }
 
 /**
- * Schedule to appear: an occurrence made ahead of its time goes to Scheduled until it would have
+ * Schedule to appear until its time: an occurrence made ahead of its time goes to Scheduled until it would have
  * appeared, keeping its number, date and everything added to it. Refused when `itsTime` has none.
  */
 export function scheduleToAppear(data: Data, id: number, now: number): number {
