@@ -64,10 +64,10 @@ is closed), `ui.card-description-at` (the times in the Updates and History summa
 `ui.rich-tag-picker` (the Related pickers' rich rows and suggestions). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker. The package is portable JavaScript, uses SDK 0.15.0 (plugin
+[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, and `move-on` lets the list move on from a task sent out of the way (below). The package is portable JavaScript, uses SDK 0.16.0 (plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
 the `recurrence` field and its rule helpers, `ui.cell-suffix`, card `segments`, list `railDot`,
-tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`) and needs Toolbelt 0.18.0 or newer (`requires.host`; the release tooling probes
+tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`) and needs Toolbelt 0.18.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Subtasks
@@ -283,6 +283,13 @@ Watch dialog in check-in mode (`checkIn`): the next date from `nextOnSchedule` a
 Saving moves it to Watching, which counts the check and logs it as an update. From the quick view,
 `watch` also calls `navigate("tasks", {select})` (optional `navigate` capability) so the dialog
 shows in the main window. A drop into Watching of such a task opens the same dialog.
+
+Moves that take a task out of your way call `doneWith`, which sends `moveOn` (optional `move-on`
+capability): saving Watch… or Schedule… (including Keep watching), a Schedule menu pick, Settle
+(also settle-and-stop and a drop into Settled), and Archive (also a drop into Archived). Where
+that task's row is selected, Toolbelt selects the next task beside the drawer, or on a phone
+closes the details sheet. Moves you keep working with (To do, the Inbox, Working on, Stalled)
+keep the selection. Without the capability the selection stays where it was.
 
 The quick view is a `stack`: a one-line `quick-task` composer (N) that adds to the Inbox, then the
 `focus` list (Inbox, then To do, Working on and Stalled, in table order; each item's `icon` is its state's from `STATE_ICONS`, the one icon per state and group that headers, drop targets and the Idle column's warning also use; and

@@ -62,6 +62,7 @@
     ],
     "optional": [
       "navigate",
+      "move-on",
       "ui.list-inset",
       "ui.filter-sections",
       "ui.history",

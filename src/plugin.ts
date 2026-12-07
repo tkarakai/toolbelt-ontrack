@@ -188,8 +188,16 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 		}
 		life.transition(data, task.id, to, { before: at }, t);
 		offerUndo(c, moved(task.id, to), before);
+		if (to === "settled") doneWith(c, task.id);
 		return true;
 	}
+
+	/**
+	 * The person is done with task `id` (settled, scheduled, watched, archived): where its row is
+	 * selected, the list moves on to the next task, and a phone's details sheet closes. Hosts
+	 * without `move-on` leave the selection where it is.
+	 */
+	const doneWith = (c: Context, id: number) => void c.moveOn(String(id));
 
 	/**
 	 * Where a drop lands in `section`'s order: before task `at` when it's there; when `at` lives
@@ -241,7 +249,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 		const wasArchived = task.archived;
 		const status = target.get(display.STATUS);
 		if (status === "archived") {
-			if (!wasArchived) life.archive(data, task.id, t);
+			if (!wasArchived) life.archive(data, task.id, t), doneWith(c, task.id);
 			if (!wasArchived || edited) offerUndo(c, wasArchived ? `Moved #${task.id}` : `Archived #${task.id}`, before);
 			return !wasArchived || edited;
 		}
@@ -402,6 +410,7 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 			if (!choice) throw new InvalidInput("That time has passed.");
 			life.transition(data, rowId(), "snoozed", { until: choice.until }, t);
 			offerUndo(c, `Scheduled ${name2(rowId())} until ${new Date(choice.until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`, before);
+			doneWith(c, rowId());
 			return true;
 		}
 		switch (name) {
@@ -537,6 +546,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			case "archive":
 				life.archive(data, rowId(), t);
 				offerUndo(c, `Archived ${name2(rowId())}`, before);
+				doneWith(c, rowId());
 				return true;
 			case "unarchive":
 				life.unarchive(data, rowId(), t);
@@ -738,11 +748,13 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 					const until = snoozeUntil(dialog);
 					life.transition(data, dialog.id, "snoozed", { until, accept: dialog.then === "todo" }, t);
 					setDialog(undefined);
+					doneWith(c, dialog.id);
 					offerUndo(c, `Scheduled ${name2(dialog.id)} until ${new Date(until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`, before);
 					return true;
 				} else if (dialog.kind === "watch") {
 					life.transition(data, dialog.id, "watching", { watch: watchInput(dialog) }, t);
 					setDialog(undefined);
+					doneWith(c, dialog.id);
 					offerUndo(c, `${dialog.checkIn ? "Still watching" : "Watching"} ${name2(dialog.id)} · ${nextCheckIn(dialog.id)}`, before);
 					return true;
 				} else if (dialog.kind === "updates") {

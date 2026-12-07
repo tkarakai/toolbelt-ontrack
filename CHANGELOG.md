@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Done with a task, the list moves on.** After Watch… or Keep watching, Schedule… (or a Schedule menu pick), Settle or Archive, the next task is selected, so the drawer shows it. On a phone, the details sheet closes instead of staying open on a task you're finished with. Moving a task between the Inbox, To do and Working on keeps it selected. This needs ToolBelt 0.19.0; on older versions the selection stays where it was.
+- Uses SDK 0.16.0.
 - The list's **Idle** column is now headed **Idle for**, which says what its durations mean (`Idle for 3 days`).
 - **The drawer no longer loses why a task came back.** A task a check-in, a schedule ending or a reopen brought back to the Inbox or To do used to show its blue *New ·* line for under two seconds, until it was marked read. Now the line stays: once the task is read it turns muted and says how long ago it came back (`Time to check in · waiting on Cobra team for 6 days · … · 2 days ago`). It goes away when the task moves again.
 - **Schedule for its time**, in a repeating task's ⋯ menu, for an occurrence made ahead of its time (with Make now or a long Appears): it goes to Scheduled until the moment it would have appeared, keeping its number, date and everything you added to it, and comes back by itself. The Series section shows when a scheduled occurrence is back (`back Dec 3, 2027`).
