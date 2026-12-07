@@ -969,9 +969,9 @@ test("removing a relation, a label or a relation type offers Undo", async () => 
 	await event("save", { dialog: "relate" });
 	const relations = () => saved.at(-1)!.tasks.find((t) => t.id === 1)!.relations ?? [];
 	expect(relations()).toHaveLength(1);
-	await event("field", { form: "task", field: "related", value: [], rowId: "1" });
+	await event("unrelate", { list: "rel-blocks", item: "rel:3@blocks", rowId: "1" });
 	expect(relations()).toHaveLength(0);
-	expect(toasts().at(-1)).toMatchObject({ text: "Changed the relations of #1", action: { id: "undo" } });
+	expect(toasts().at(-1)).toMatchObject({ text: "Removed #3 from the relations of #1", action: { id: "undo" } });
 	await event("undo", undoPayload(), "toast");
 	expect(relations()).toHaveLength(1);
 
@@ -1156,47 +1156,76 @@ test("a drag into a label's group sets the value, into Status groups moves too, 
 	expect(row().cells.name.tags).toEqual([]);
 });
 
-test("the drawer's Related field adds and removes relations like labels, with Undo", async () => {
+test("the drawer's Related field only adds relations; a section's row removes one, with Undo", async () => {
 	const { event, saved } = await start(fixture());
 	const related = () => paneNode("2", "task").fields.find((f: any) => f.id === "related");
+	const section = (rowId: string, id: string) => rows().find((r) => r.id === rowId).pane.find((n: any) => n.id === id);
+	// Only its Add button: no pills, whatever the task is related to.
+	expect(related()).toMatchObject({ addOnly: true, value: [] });
+	expect(related().open).toBeUndefined();
 	expect(related().keys.find((k: any) => k.key === "parent").values).not.toContain("#2 Reply to Anna");
-	await event("field", { form: "task", field: "related", value: [{ key: "parent", value: "#1 Write spec" }, { key: "relatedTo", value: "#3 Fix login bug" }], rowId: "2" });
+	// Each pick arrives on its own and adds to what's there.
+	await event("field", { form: "task", field: "related", value: [{ key: "parent", value: "#1 Write spec" }], rowId: "2" });
+	await event("field", { form: "task", field: "related", value: [{ key: "relatedTo", value: "#3 Fix login bug" }], rowId: "2" });
 	expect(saved.at(-1)!.tasks.find((t) => t.id === 2)!.relations).toEqual([{ task: 1, type: "parent" }, { task: 3, type: "relatedTo" }]);
-	// #1 sees #2 as its child, under Child.
-	expect(paneNode("1", "task").fields.find((f: any) => f.id === "related").value).toEqual([{ key: "~parent", value: "#2 Reply to Anna" }]);
-	// Removed from #1's side, the relation held by #2 goes.
-	await event("field", { form: "task", field: "related", value: [], rowId: "1" });
+	expect(related().value).toEqual([]);
+	// The section just added to opens, until the next event.
+	expect(section("2", "rel-relatedTo").open).toBe(true);
+	expect(section("2", "rel-parent").open).toBeUndefined();
+	// One it already has changes nothing.
+	const writes = saved.length;
+	await event("field", { form: "task", field: "related", value: [{ key: "parent", value: "#1 Write spec" }], rowId: "2" });
+	expect(saved.length).toBe(writes);
+	expect(section("2", "rel-parent").open).toBe(true);
+	expect(section("2", "rel-relatedTo").open).toBeUndefined();
+	// #1 lists #2 under Children; removed from there, the relation #2 holds goes.
+	expect(section("1", "rel-children").children[0].items.map((i: any) => i.id)).toEqual(["rel:2@~parent"]);
+	await event("unrelate", { list: "rel-children", item: "rel:2@~parent", rowId: "1" });
 	expect(saved.at(-1)!.tasks.find((t) => t.id === 2)!.relations).toEqual([{ task: 3, type: "relatedTo" }]);
+	expect(section("1", "rel-children")).toBeUndefined();
+	expect(toasts().at(-1)).toMatchObject({ text: "Removed #2 from the relations of #1", action: { id: "undo" } });
 	await event("undo", undoPayload(), "toast");
-	expect(related().value).toEqual([{ key: "parent", value: "#1 Write spec" }, { key: "relatedTo", value: "#3 Fix login bug" }]);
+	expect(saved.at(-1)!.tasks.find((t) => t.id === 2)!.relations).toEqual([{ task: 1, type: "parent" }, { task: 3, type: "relatedTo" }]);
+	// A relation that's gone says so.
+	await event("unrelate", { list: "rel-blocks", item: "rel:3@blocks", rowId: "1" });
+	expect(toasts().at(-1)).toMatchObject({ text: "That relation no longer exists.", tone: "error" });
 	// R goes to the Related field in the drawer.
 	expect(table().actions.find((a: any) => a.id === "relate").focus).toBe("related");
 });
 
-test("the drawer lists Parent, Children, Needs and Needed for, and following one selects that task", async () => {
+test("the drawer has a section per relation, summarized while closed, and following a row selects that task", async () => {
 	const d = family();
 	d.tasks.find((t) => t.id === 3)!.relations.push({ task: 2, type: "blocks" });
 	d.tasks.find((t) => t.id === 3)!.labels[3] = "High";
 	const { event } = await start(d);
 	const cards = (rowId: string) => rows().find((r) => r.id === rowId).pane.filter((n: any) => String(n.id).startsWith("rel-"));
-	expect(cards("1").map((c: any) => c.title)).toEqual(["Children · 0/2 settled"]);
-	const kids = cards("1")[0].children[0];
+	const [children] = cards("1");
+	// Closed until opened, with a mark per task and a line of words; its button adds to it.
+	expect(children).toMatchObject({ id: "rel-children", title: "Children", description: "0 of 2 settled", collapsible: true, segments: [{}, { hollow: true }] });
+	expect(children.open).toBeUndefined();
+	expect(children.descriptionTone).toBeUndefined();
+	expect(children.actions).toEqual([{ id: "add-related", label: "Add to Children…", icon: "plus", focus: "related", focusKey: "~parent" }]);
+	const kids = children.children[0];
 	expect(kids).toMatchObject({ type: "list", open: { id: "open-task" } });
 	expect(kids.inset).toBeUndefined();
-	expect(kids.items.map((i: any) => i.id)).toEqual(["rel:2", "rel:3"]);
-	expect(kids.items[1]).toMatchObject({ title: "Fix login bug", prefix: { text: "#3" }, tags: [{ text: "Working on" }, { text: "High" }] });
-	expect(kids.items[1].icon).toBeUndefined();
-	expect(cards("3").map((c: any) => c.title)).toEqual(["Parent · 1", "Needed for · 1"]);
-	expect(cards("2").map((c: any) => c.title)).toEqual(["Parent · 1", "Needs · 0/1 settled"]);
-	// Clicking one goes to that task; so does a Related pill.
-	await event("open-task", { list: "rel-parent", item: "rel:1", rowId: "2" });
+	// Grouped as the bar is: the one being worked on, then the one not started.
+	expect(kids.items.map((i: any) => i.id)).toEqual(["rel:3@~parent", "rel:2@~parent"]);
+	expect(kids.items[0]).toMatchObject({ title: "Fix login bug", prefix: { text: "#3" }, tags: [{ text: "Working on" }, { text: "High" }], railDot: {}, actions: [{ id: "unrelate", label: "Remove relation", icon: "unlink", key: "x" }] });
+	expect(kids.items[1].railDot).toEqual({ hollow: true });
+	expect(kids.items[0].icon).toBeUndefined();
+	expect(cards("3").map((c: any) => [c.title, c.description])).toEqual([["Parent", "#1 Write spec"], ["Needed for", "#2 Reply to Anna · waiting only on this"]]);
+	expect(cards("3")[0].actions[0]).toMatchObject({ label: "Change parent…", icon: "replace", focusKey: "parent" });
+	expect(cards("2").map((c: any) => [c.title, c.description])).toEqual([["Parent", "#1 Write spec"], ["Needs", "#3 Fix login bug"]]);
+	// Clicking a row goes to that task.
+	await event("open-task", { list: "rel-parent", item: "rel:1@parent", rowId: "2" });
 	expect(host!.messages.filter((m: any) => m.type === "navigate").at(-1)).toMatchObject({ screen: "tasks", select: "1" });
-	expect(paneNode("2", "task").fields.find((f: any) => f.id === "related").open).toMatchObject({ id: "open-related" });
-	await event("open-related", { form: "task", field: "related", key: "blocks", value: "#2 Reply to Anna", rowId: "3" });
-	expect(host!.messages.filter((m: any) => m.type === "navigate").at(-1)).toMatchObject({ screen: "tasks", select: "2" });
+	// A section's Add button, where the Related field can't take it, opens the Relate dialog.
+	await event("add-related", { rowId: "3" });
+	expect(tree("screen:tasks").dialog).toMatchObject({ id: "relate" });
+	await event("dialog-close");
 	// Hidden by the search: it says so.
 	await event("search", { query: "login" });
-	await event("open-task", { list: "rel-blocks", item: "rel:2", rowId: "3" });
+	await event("open-task", { list: "rel-blocks", item: "rel:2@blocks", rowId: "3" });
 	expect(toasts().at(-1)).toMatchObject({ text: "#2 is hidden by the search or filters.", tone: "error" });
 });
 

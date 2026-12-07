@@ -37,7 +37,10 @@ async function start(caps = [...CAPS, "ui.tag-create"], initial: Data = fixture(
 
 const event = (name: string, payload?: unknown) => host!.event("screen:tasks", name, payload);
 const tree = (): any => (host!.messages.filter((m): m is Extract<PluginMessage, { type: "render" }> => m.type === "render" && m.surface === "screen:tasks" && m.instance === PERSON).at(-1) as any)?.tree;
-const related = (rowId: string): any => tree().children[0].rows.find((r: any) => r.id === rowId).pane.find((n: any) => n.id === "task").fields.find((f: any) => f.id === "related");
+const pane = (rowId: string): any[] => tree().children[0].rows.find((r: any) => r.id === rowId).pane;
+const related = (rowId: string): any => pane(rowId).find((n: any) => n.id === "task").fields.find((f: any) => f.id === "related");
+/** The items of a task's relation section. */
+const listed = (rowId: string, section: string): string[] => pane(rowId).find((n: any) => n.id === section).children[0].items.map((i: any) => i.id);
 const navigations = () => host!.messages.filter((m: any) => m.type === "navigate");
 
 test("the reverse of a Related key reads the relation from the other task", () => {
@@ -78,8 +81,8 @@ test("New task starts related to the drawer's task, named what was typed; Save k
 	expect(created).toMatchObject({ id: 4, state: "inbox" });
 	// One relation, read from both sides: #3 Blocks #4.
 	expect(relationsOf(data(), 3)).toEqual([expect.objectContaining({ type: "blocks", task: 4, inverse: false })]);
-	expect(related("3").value).toEqual([{ key: "blocks", value: "#4 Deploy the fix" }]);
-	expect(related("4").value).toEqual([{ key: "~blocks", value: "#3 Fix login bug" }]);
+	expect(listed("3", "rel-blocks")).toEqual(["rel:4@blocks"]);
+	expect(listed("4", "rel-blocked-by")).toEqual(["rel:3@~blocks"]);
 	// #3 stays selected: Save doesn't move the list to the new task.
 	expect(navigations().length).toBe(before);
 });
@@ -94,7 +97,7 @@ test("without typing, the name starts empty; the inverse key gives the forward r
 	await event("field", { form: "task-draft", field: "name", value: "Inbox zero" });
 	await event("save", { dialog: "task" });
 	expect(relationsOf(data(), 4)).toEqual([expect.objectContaining({ type: "parent", task: 2, inverse: false })]);
-	expect(related("2").value).toEqual([{ key: "~parent", value: "#4 Inbox zero" }]);
+	expect(listed("2", "rel-children")).toEqual(["rel:4@~parent"]);
 });
 
 test("a relation type deleted meanwhile is refused with a message", async () => {

@@ -89,7 +89,8 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	"series-make-next": write("Makes the next occurrence of the drawer task's repeating series now, ahead of its date (still due on it); the series' next date moves on. Not while the next waits on settling the newest occurrence."),
 	"series-all": view(),
 	"series-fewer": view(),
-	"open-related": view(),
+	"add-related": view("A relation section's Add button: opens the Relate dialog when the drawer's Related field can't take it."),
+	unrelate: write("Removes one relation of the drawer's task: `item` is the row of its relation section (`rel:<id>@<key>`), `list` that section."),
 	"go-to-task": view("Selects task `id` in the list (a toast's Show)."),
 	// ── dialogs and toasts ──
 	save: revertible(previewed("The dialog's main button: saves it.")),

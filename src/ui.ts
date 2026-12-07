@@ -1,6 +1,6 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
-import { asset, describeRecurrence, HUES, search, type Recurrence, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
+import { asset, describeRecurrence, HUES, search, type Recurrence, type Segment, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
 import { appearsAt, arranged, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, sectionOf, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, YES, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, colorOf, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
@@ -290,7 +290,9 @@ export const updateDraft = (u: Update, closeAfter?: boolean): UpdateDraft => ({ 
  * `createRelated`: the host offers a `tags` field's `create` (`ui.tag-create`), so the drawer's
  * Related picker can start a new related task.
  */
-export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[] };
+export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[]; openedRelation?: OpenedRelation };
+/** The relation section a task's drawer opens: the one just added to. */
+export type OpenedRelation = { task: number; section: string };
 
 /**
  * The Watch dialog's fields as shown: who it waits on, a `repeat` choice (see `REPEATS`) and the
@@ -828,45 +830,136 @@ function watchFacts(task: Task, now: number) {
 		.join(" · ");
 }
 
-/** Following a relation: a Related pill, or an item of the drawer's relation lists, goes to that task. */
-const GO_TO_RELATED: Action = { id: "open-related", label: "Go to this task", icon: "arrow-up-right" };
+/** Following a relation: an item of the drawer's relation lists goes to that task. */
 const GO_TO_TASK: Action = { id: "open-task", label: "Go to this task", icon: "arrow-up-right" };
 
-/** The list item id of a related task (`rel:<id>`), apart from the table's row ids. */
-export const relatedItemId = (id: number) => `rel:${id}`;
+/**
+ * The list item id of a related task: `rel:<id>` in the Series section, and in a relation's
+ * section `rel:<id>@<key>` (the Related key it's under), which Remove relation reads.
+ */
+export const relatedItemId = (id: number, key?: string) => (key === undefined ? `rel:${id}` : `rel:${id}@${key}`);
+/** The task, and the Related key when it has one, that a list item id names. */
+export function relatedItemRef(item: string): { id: number; key?: string } {
+	const [, id, key] = /^rel:(\d+)(?:@(.+))?$/.exec(item) ?? [];
+	return { id: id === undefined ? Number.NaN : Number(id), ...(key !== undefined && { key }) };
+}
+
+/** Removing a relation from its section: the row's button, or X on the selected row. */
+const UNRELATE: Action = { id: "unrelate", label: "Remove relation", icon: "unlink", key: "x" };
+
+const isDone = (t: Task) => t.state === "settled" || t.archived;
 
 /**
- * The built-in relations in the drawer, when the task has any: its Parent, Children (with how
- * many are settled), Needs (with how many are settled) and Needed for, titled with the types'
- * current names. Each task
- * shows as in the table: state, id, name, labels, due date, unread and overdue dots.
+ * How a related task stands, in the order a section lists them: settled (archived counts),
+ * being worked on (Working on, Scheduled, Watching), stalled, overdue, not started.
  */
-function familyCards(data: Data, task: Task, now: number): Node[] {
+export type Standing = "settled" | "moving" | "stalled" | "overdue" | "waiting";
+const STANDINGS: readonly Standing[] = ["settled", "moving", "stalled", "overdue", "waiting"];
+export const standingOf = (t: Task, now: number): Standing =>
+	isDone(t) ? "settled" : isOverdue(t, now) ? "overdue" : t.state === "stalled" ? "stalled" : t.state === "inbox" || t.state === "todo" ? "waiting" : "moving";
+/** A standing's mark, in a section's bar and as its task's dot on the section's line. */
+const SEGMENTS: Record<Standing, Segment> = { settled: { color: "success" }, moving: {}, stalled: { color: "warning" }, overdue: { color: "danger" }, waiting: { hollow: true } };
+
+/** How late an overdue task is: "2d late", "5h late", "late". */
+function lateBy(due: string, now: number): string {
+	const ms = now - dueAt(due);
+	const days = Math.floor(ms / 86_400_000);
+	const hours = Math.floor(ms / 3_600_000);
+	return days >= 1 ? `${days}d late` : hours >= 1 ? `${hours}h late` : "late";
+}
+
+/** "both", "all 3". */
+const allOf = (n: number) => (n === 2 ? "both" : `all ${n}`);
+
+/**
+ * A relation's section in one line, for when it's closed: what its tasks add up to and, with
+ * `tone`, whether that needs attention (`warning`) or is done (`success`). One task is named;
+ * several are counted ("1 of 3 settled"), with the one most in trouble named after ("#38 is 2d
+ * late", "+1 more" for the rest). Needs says Ready once all are settled; Needed for says how
+ * many still wait on this task, how many of them on nothing else, and when one is due before it.
+ */
+export function relationSummary(data: Data, task: Task, key: string, tasks: Task[], now: number): { text: string; tone?: "warning" | "success" } {
+	const n = tasks.length;
+	const settled = tasks.filter(isDone).length;
+	const named = (t: Task) => `#${t.id} ${t.name}`;
+	// Trouble: overdue ones, the latest first, then stalled ones.
+	const late = tasks.filter((t) => standingOf(t, now) === "overdue").sort((a, b) => dueAt(a.due!) - dueAt(b.due!));
+	const troubled = [...late, ...tasks.filter((t) => standingOf(t, now) === "stalled")];
+	const says = (t: Task) => (standingOf(t, now) === "overdue" ? lateBy(t.due!, now) : "stalled");
+	const trouble = troubled.length ? (n === 1 ? says(troubled[0]!) : `#${troubled[0]!.id} is ${says(troubled[0]!)}${troubled.length > 1 ? `, +${troubled.length - 1} more` : ""}`) : undefined;
+	const withTrouble = (text: string) => (trouble ? { text: `${text} · ${trouble}`, tone: "warning" as const } : { text });
+	if (key === "~blocks" && settled === n) return { text: `Ready · ${n === 1 ? named(tasks[0]!) : `${allOf(n)} settled`}`, tone: "success" };
+	if (key === "blocks" && !isDone(task)) {
+		const waiting = tasks.filter((t) => !isDone(t));
+		if (waiting.length) {
+			// Waiting on nothing but this task: everything else it needs is settled.
+			const only = waiting.filter((t) => data.tasks.every((b) => b.id === task.id || !b.relations.some((r) => r.type === "blocks" && r.task === t.id) || isDone(b))).length;
+			const text = n === 1 ? `${named(tasks[0]!)} · waiting${only ? " only on this" : ""}` : `${waiting.length} waiting${only ? ` · ${only === waiting.length && only > 1 ? "all" : only} only on this` : ""}`;
+			// One that's due before this task is: it can't be on time unless this is early.
+			const first = task.due ? waiting.filter((t) => t.due && dueAt(t.due) < dueAt(task.due!)).sort((a, b) => dueAt(a.due!) - dueAt(b.due!))[0] : undefined;
+			if (first) return { text: `${text} · ${n === 1 ? "" : `#${first.id} is `}due ${friendlyDue(first.due!, now)}, before this`, tone: "warning" };
+			return withTrouble(text);
+		}
+	}
+	if (n === 1) return withTrouble(named(tasks[0]!));
+	if (settled === n) return { text: `${allOf(n).replace(/^./, (c) => c.toUpperCase())} settled`, tone: "success" };
+	return withTrouble(`${settled} of ${n} settled`);
+}
+
+/** A relation section's card id, by its Related key: the built-in ones keep the ids they had. */
+const SECTION_IDS: Record<string, string> = { parent: "rel-parent", "~parent": "rel-children", "~blocks": "rel-blocked-by", blocks: "rel-blocks" };
+export const relationSectionId = (key: string) => SECTION_IDS[key] ?? `rel-${key}`;
+
+/** The Related keys in the order their sections show: Parent, Children, Needs, Needed for, then the other types as Settings lists them. */
+function sectionKeys(data: Data): { key: string; title: string }[] {
 	const type = (id: string) => data.relationTypes.find((t) => t.id === id);
-	const parentType = type("parent");
-	const blocksType = type("blocks");
-	const byOrder = (tasks: Task[]) => tableOrder(data).filter((t) => tasks.includes(t));
-	const parent = parentOf(data, task.id);
-	const children = data.tasks.filter((t) => parentOf(data, t.id) === task.id);
-	const blocks = data.tasks.filter((t) => task.relations.some((r) => r.type === "blocks" && r.task === t.id));
-	const blockedBy = data.tasks.filter((t) => t.relations.some((r) => r.type === "blocks" && r.task === task.id));
-	const isSettled = (t: Task) => t.state === "settled" || t.archived;
-	const settled = children.filter(isSettled).length;
-	const cards: [string, string, Task[]][] = [
-		["parent", parentType?.name ?? "Parent", data.tasks.filter((t) => t.id === parent)],
-		["children", `${parentType?.inverse === "Child" ? "Children" : (parentType?.inverse ?? "Children")} · ${settled}/${children.length} settled`, byOrder(children)],
-		["blocked-by", `${blocksType?.inverse ?? "Needs"} · ${blockedBy.filter(isSettled).length}/${blockedBy.length} settled`, byOrder(blockedBy)],
-		["blocks", blocksType?.name ?? "Needed for", byOrder(blocks)],
-	];
-	return cards
-		.filter(([, , tasks]) => tasks.length)
-		.map(([id, title, tasks]) => ({
-			type: "card" as const,
-			id: `rel-${id}`,
-			title: id === "children" || id === "blocked-by" ? title : `${title} · ${tasks.length}`,
-			// No icons (the state pill says it); the section's line sets the rows in.
-			children: [{ type: "list" as const, id: `rel-${id}`, open: GO_TO_TASK, items: tasks.map((t) => relatedItem(data, t, now)) }],
-		}));
+	const sides = (id: string): { key: string; title: string }[] => {
+		const t = type(id);
+		if (!t) return [];
+		const name = { key: t.id, title: t.name };
+		// Children, for the built-in name; a renamed inverse reads as it was named.
+		const inverse = { key: `~${t.id}`, title: t.id === "parent" && t.inverse === "Child" ? "Children" : t.inverse };
+		return t.inverse === t.name ? [name] : id === "blocks" ? [inverse, name] : [name, inverse];
+	};
+	return [...sides("parent"), ...sides("blocks"), ...data.relationTypes.filter((t) => !isBuiltInRelation(t.id)).flatMap((t) => sides(t.id))];
+}
+
+/**
+ * A task's relations in the drawer: a section for each relation it has, as this task reads it
+ * (Parent, Children, Needs, Needed for, then the other types), closed until the person opens it.
+ * A closed section says how it stands: a bar with a mark per task (`SEGMENTS`) and a line of
+ * words (`relationSummary`). Open, it lists its tasks as rich as their rows, grouped as the bar
+ * is (settled, being worked on, stalled, overdue, not started; table order within each), each
+ * one's dot on the section's line the color of its mark. A click goes to the task, its button
+ * (or X) removes the relation, and the section's button adds one: it opens the Related field's
+ * picker at this relation.
+ */
+export function relationCards(data: Data, task: Task, now: number): Node[] {
+	const entries = relatedEntries(data, task.id);
+	const order = tableOrder(data);
+	return sectionKeys(data).flatMap(({ key, title }): Node[] => {
+		const ids = new Set(entries.filter((e) => e.value.key === key).map((e) => e.relation.task));
+		if (!ids.size) return [];
+		const listed = order.filter((t) => ids.has(t.id));
+		const tasks = STANDINGS.flatMap((s) => listed.filter((t) => standingOf(t, now) === s));
+		const summary = relationSummary(data, task, key, tasks, now);
+		const id = relationSectionId(key);
+		return [
+			{
+				type: "card",
+				id,
+				title,
+				description: summary.text,
+				...(summary.tone && { descriptionTone: summary.tone }),
+				segments: tasks.map((t) => SEGMENTS[standingOf(t, now)]),
+				collapsible: true,
+				// A task has one parent: adding another replaces it.
+				actions: [{ id: "add-related", label: key === "parent" ? `Change ${title.toLowerCase()}…` : `Add to ${title}…`, icon: key === "parent" ? "replace" : "plus", focus: "related", focusKey: key }],
+				// No icons (the state pill says it); the section's line sets the rows in.
+				children: [{ type: "list", id, open: GO_TO_TASK, items: tasks.map((t) => ({ ...relatedItem(data, t, now), id: relatedItemId(t.id, key), railDot: SEGMENTS[standingOf(t, now)], actions: [UNRELATE] })) }],
+			},
+		];
+	});
 }
 
 /** A related task as a list item, with what its table row shows. */
@@ -1003,8 +1096,9 @@ export function taskPane(data: Data, task: Task, now: number): Node[] {
 				// Its series' rule (or none yet): the same on every occurrence, edited from any of them.
 				...repeatFields(repeatDraft(data, task), repeatAnchor(data, task), !!(seriesOf(data, task)?.due ?? task.due), sharedNote(data, task)),
 				{ type: "tags", id: "labels", label: "Labels", value: toTagValues(task.labels), keys: tagKeys(data) },
-				// Relations are added like labels: + Add, the relation, then the task.
-				...(data.relationTypes.length ? [{ type: "tags" as const, id: "related", label: "Related", value: relatedEntries(data, task.id).map((e) => e.value), keys: relatedKeys(data, task.id), open: GO_TO_RELATED }] : []),
+				// Relations are added like labels: + Add, the relation, then the task. The field is only
+				// its Add button (`addOnly`): the relations themselves show in their sections below.
+				...(data.relationTypes.length ? [{ type: "tags" as const, id: "related", label: "Related", value: [], keys: relatedKeys(data, task.id), addOnly: true }] : []),
 				{ type: "textarea", id: "description", label: "", value: task.desc, markdown: true, rows: 6, placeholder: "Add a description…" },
 			],
 		},
@@ -1012,8 +1106,8 @@ export function taskPane(data: Data, task: Task, now: number): Node[] {
 		...(seriesCard(data, task, now) ? [seriesCard(data, task, now)!] : []),
 		// Stalled, or about to: a section of its own, before the relations.
 		...(stallCard(data, task, now) ? [stallCard(data, task, now)!] : []),
-		// The built-in relations, each a list of its tasks, as rich as their rows; a click goes there.
-...familyCards(data, task, now),
+		// Its relations, a section each: closed, a bar and a line say how it stands.
+		...relationCards(data, task, now),
 ...(factsLine(task, now) ? [{ type: "text" as const, text: factsLine(task, now)!, tone: "muted" as const }] : []),
 		// When it was made and changed, just above its history.
 		{ type: "text", text: madeLine(task, now), tone: "muted" },
@@ -1069,6 +1163,14 @@ const withAllSeries = (data: Data, rows: Row[], ids: Set<number>, now: number): 
 			...(r.children && { children: withAllSeries(data, r.children, ids, now) }),
 		};
 	});
+
+/** Rows whose task's drawer opens one of its relation sections (`open: true`): the one just added to. */
+const withOpenedRelation = (rows: Row[], opened: OpenedRelation): Row[] =>
+	rows.map((r) => ({
+		...r,
+		...(r.pane && Number(r.context ?? r.id) === opened.task && { pane: r.pane.map((n) => (n.type === "card" && n.id === opened.section ? { ...n, open: true } : n)) }),
+		...(r.children && { children: withOpenedRelation(r.children, opened) }),
+	}));
 
 /** Rows with their task's History section in the drawer (a context row's is its task's). */
 const withHistory = (rows: Row[]): Row[] =>
@@ -1135,6 +1237,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 	if (view.createRelated) rows = withNewRelated(rows);
 	if (view.history) rows = withHistory(rows);
 	if (view.allSeries?.length) rows = withAllSeries(data, rows, new Set(view.allSeries), now);
+	if (view.openedRelation) rows = withOpenedRelation(rows, view.openedRelation);
 	const filters = data.filters.map((f) => filterNode(data, f, pool, now));
 	return {
 		type: "page",
