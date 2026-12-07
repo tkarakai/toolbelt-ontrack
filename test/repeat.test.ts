@@ -320,18 +320,18 @@ describe("occurrences made ahead of their time", () => {
 		return { d, a, task, made: made.map((t) => t.id) as [number, number, number] };
 	}
 
-	test("Schedule to appear until its time schedules one until it would have appeared, keeping it as it is", () => {
+	test("Schedule for its time schedules one until it would have appeared, keeping it as it is", () => {
 		const { d, a, task, made } = ahead();
 		const [y27, y28] = made;
 		m.addUpdate(d, y28, "Ask the accountant early", NOW);
 		expect(life.itsTime(d, task(y28), NOW)).toBe(at(2028, 12, 3));
-		expect(life.scheduleToAppear(d, y28, NOW)).toBe(at(2028, 12, 3));
+		expect(life.scheduleForItsTime(d, y28, NOW)).toBe(at(2028, 12, 3));
 		expect(task(y28)).toMatchObject({ state: "snoozed", snoozedUntil: at(2028, 12, 3), series: { n: 3, date: "2028-12-10" } });
 		expect(task(y28).updates).toHaveLength(1);
 		// Hidden already; occurrence 1's time has come; a plain task doesn't repeat.
 		expect(life.itsTime(d, task(y28), NOW)).toBeUndefined();
 		expect(life.itsTime(d, task(a), NOW)).toBeUndefined();
-		expect(() => life.scheduleToAppear(d, y28, NOW)).toThrow(m.InvalidInput);
+		expect(() => life.scheduleForItsTime(d, y28, NOW)).toThrow(m.InvalidInput);
 		// A settled one isn't offered; once its time comes, it's back in To do with its update.
 		life.transition(d, y27, "settled", {}, NOW);
 		expect(life.itsTime(d, task(y27), NOW)).toBeUndefined();

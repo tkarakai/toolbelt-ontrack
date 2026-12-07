@@ -76,7 +76,7 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	archive: revertible(write()),
 	unarchive: revertible(write()),
 	delete: { effect: "destructive", preview: true },
-	"delete-early": { effect: "destructive", preview: true, describe: "Delete on the newest occurrence of a repeating task made ahead of its time: deletes it, and its date comes round again, making a fresh occurrence with its number, copied from the one before, when its time comes. What was added to it goes; schedule-to-appear keeps it instead." },
+	"delete-early": { effect: "destructive", preview: true, describe: "Delete on the newest occurrence of a repeating task made ahead of its time: deletes it, and its date comes round again, making a fresh occurrence with its number, copied from the one before, when its time comes. What was added to it goes; schedule-for-its-time keeps it instead." },
 	"new-task": view("Opens the New task dialog."),
 	"new-related": view("Opens the New task dialog related to the drawer's task: `key` is the Related key picked on that task, `text` (optional) the new task's name."),
 	"quick-task": write("Adds a task named `text` to the Inbox."),
@@ -88,7 +88,7 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	// Following a relation selects that task.
 	"open-task": view(),
 	"series-make-next": write("Makes the next occurrence of the drawer task's repeating series now, ahead of its date (still due on it); the series' next date moves on. Not while the next waits on settling the newest occurrence."),
-	"schedule-to-appear": revertible(previewed("Schedule to appear until its time: schedules an occurrence of a repeating task made ahead of its time (Make now, or a long Appears) until it would have appeared, keeping its number, date and everything added to it.")),
+	"schedule-for-its-time": revertible(previewed("Schedule for its time: schedules an occurrence of a repeating task made ahead of its time (Make now, or a long Appears) until it would have appeared, keeping its number, date and everything added to it.")),
 	"series-all": view(),
 	"series-fewer": view(),
 	"add-related": view("A relation section's Add button: opens the Relate dialog when the drawer's Related field can't take it."),
@@ -108,7 +108,7 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 
 /** Where an agent changes a task's workflow, instead of the drawer's Workflow field. */
 export const WORKFLOW_ACTIONS =
-	"change the workflow with the task's actions: work, accept, inbox, done, stall, unstall, snooze:3h, snooze:evening, snooze:tomorrow, snooze:monday or snooze (a time of your own), watch, wake, unwatch, settle, settle-stop, schedule-to-appear (an occurrence made ahead of its time, until it would have appeared) and reopen. A task's repeat is the drawer's Repeats, Next one (repeatFrom) and Appears fields: its series' rule, the same on every occurrence; Doesn't repeat stops it. Occurrences are made when their date comes.";
+	"change the workflow with the task's actions: work, accept, inbox, done, stall, unstall, snooze:3h, snooze:evening, snooze:tomorrow, snooze:monday or snooze (a time of your own), watch, wake, unwatch, settle, settle-stop, schedule-for-its-time (an occurrence made ahead of its time, until it would have appeared) and reopen. A task's repeat is the drawer's Repeats, Next one (repeatFrom) and Appears fields: its series' rule, the same on every occurrence; Doesn't repeat stops it. Occurrences are made when their date comes.";
 
 /** Dialog forms edit a draft until Save (`view`); the drawer and Settings save as they change. */
 export const FORMS: Record<string, FormDeclaration> = {
