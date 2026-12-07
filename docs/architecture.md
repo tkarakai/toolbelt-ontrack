@@ -56,13 +56,14 @@ sections: closed until opened, a bar in the header, each row's dot its mark's co
 `ui.tag-add-only` (the drawer's Related field is only its Add button), `ui.focus-tag-key` (a
 section's Add opens the Related picker at its relation, there), `ui.tag-add-button` (that button
 reads Add relationship, filled), `ui.card-pinned` (the Updates composer stays while its section
-is closed) and `ui.card-description-at` (the times in the Updates and History summaries). Optional
+is closed), `ui.card-description-at` (the times in the Updates and History summaries) and
+`ui.rich-tag-picker` (the Related pickers' rich rows and suggestions). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
 [History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker. The package is portable JavaScript, uses SDK 0.15.0 (plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
 the `recurrence` field and its rule helpers, `ui.cell-suffix`, card `segments`, list `railDot`,
-tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`) and needs Toolbelt 0.18.0 or newer (`requires.host`; the release tooling probes
+tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`) and needs Toolbelt 0.18.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Subtasks
@@ -145,8 +146,10 @@ sections: the Series and stall cards, the `task-related` form (`RELATED_FORM`, b
 per relation and Updates (`updatesCard`). Every section is a `collapsible` card, closed until the
 person opens it, whose `description` sums it up (Updates: how many and, as `descriptionAt`, when
 the latest was added). The Updates card's `update` composer is `pinned`, so it shows while the
-card is closed; its children are the editable `updates` timeline. The row's actions show as buttons below (`paneButtons`), in
-their groups: flow, edit, order, other, then danger (Delete). Pane events carry
+card is closed; its children are the editable `updates` timeline. The row's actions show in ToolBelt's dock over the drawer's
+bottom, in their groups: flow, edit, order, other, then danger (Delete); the first flow action
+is the main one, so `actionsFor` puts the likeliest move first. `paneButtons` stays for older
+hosts and changes nothing on 0.18. Pane events carry
 `rowId`; `editInPlace` in `src/plugin.ts` applies form fields (status runs the lifecycle; Schedule
 opens the Schedule dialog; `related` goes to `addRelations`), `add-update` with `text` adds an update, and `edit-update-text` edits
 one. The row's Add update and the table's `enter` are `write-update` (a `view`), whose `focus` is
@@ -160,7 +163,16 @@ are tasks as `#<id> <name>` (`relatedKeys`, `relatedEntries`, `relatedId`). In t
 `addOnly`: only its Add button, labeled *Add relationship* and filled (`add`), alone on its line
 (the field's `label` is empty) just above the relation sections, with no pills (the sections show
 them) and `value: []`. Its form is `task-related`, a `write` form like `task`, and `editInPlace`
-takes both. Each pick arrives on its own as `[{ key, value }]` and `addRelations` makes it (a
+takes both. Its keys draw their values from the page's task catalog (`ui.rich-tag-picker`:
+`tagCatalogs[TASK_CATALOG]`, `taskCatalog`, sent once per render instead of on every row's
+field): state icon, id, name, due date, state and labels, grouped Open, Settled, Archived, with
+the description as search text. In the drawer each key also carries `suggested`
+(`relationSuggestions`: every open task the key can take is scored, named in this task's
+description or an update 5, the same parent or, for Parent, the grandparent 3, due before (Needs)
+or after (Needed for) 2, already having subtasks (Parent) or in the Inbox with no parent (Child)
+2, made within ten minutes 2, each shared label value 1; the best five scoring 3 or more, the
+reason being the top one or two) and `unavailable` (`unavailableFor`: what the key holds already,
+and Parent/Child loops). The New task dialog's keys name the catalog only. Each pick arrives on its own as `[{ key, value }]` and `addRelations` makes it (a
 relation the task already has stays; a new Parent replaces the old one), one Undo for the
 change; an agent setting the field adds each tag it names. In the New task dialog the field
 keeps its pills, as the dialog's draft. `relate` focuses it (`focus: "related"`); the Relate dialog

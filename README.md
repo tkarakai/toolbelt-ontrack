@@ -160,10 +160,10 @@ The details drawer edits the selected task in place; there's no dialog to open. 
   - **Stalled** or **Stalls soon**, in amber: how long it's been untouched, or when it will stall.
     See [Stalling](#stalling).
   - **Add relationship**, a button of its own: pick the relation (Parent, Child, Needs…), then
-    search for the task. Each change offers Undo. When the task doesn't exist yet, **New task**
-    under the list opens the New task dialog named what you typed, already related the other way
-    round (Needs here reads Needed for there); saving it adds the task and the relation, and this
-    task stays selected.
+    the task (see [Picking a related task](#picking-a-related-task)). Each change offers Undo.
+    When the task doesn't exist yet, **New task** under the list opens the New task dialog named
+    what you typed, already related the other way round (Needs here reads Needed for there);
+    saving it adds the task and the relation, and this task stays selected.
   - A section for each relation the task has: its **Parent**, **Children**, **Needs** and
     **Needed for**, then your own relation types. See [Relation sections](#relation-sections).
   - **Updates**, with how many there are and when the latest was written. The update box stays
@@ -175,11 +175,31 @@ The details drawer edits the selected task in place; there's no dialog to open. 
     with when it was created.
 - A selected row in a section shows only while the keyboard is in that section: move away and
   the selection goes.
-- The task's actions as buttons at the bottom: the workflow moves (Start, Accept, Settle, Schedule, Watch)
-  first, then quieter rows for editing, ordering and archiving, with Delete apart at the end.
-  Every action is in the row's ⋯ menu in the list, too.
+- The task's actions in a dock floating over the bottom of the drawer: its main move (Start,
+  Accept, Done for now…) labeled, the other workflow moves as icons (hover for the name and key;
+  a wider drawer labels them), then editing and ordering as room allows, and the rest, Archive
+  and Delete included, under ⋯ (or press .). Every action is in the row's ⋯ menu in the list, too.
 
 When the window is too narrow for the drawer, Edit, Add update and Relate open their dialogs instead.
+
+### Picking a related task
+
+The task picker shows each task as its row does: its state icon, ID, name and due date (red when
+overdue), with its state and labels underneath. It starts with up to five **Suggested** tasks, each
+saying why ("Named in this description · Due before this"), then the open tasks in your list's
+order, then settled and archived ones, and last, dimmed, the ones it can't take, saying why
+("Already needed", "Under this task: would loop"). What's suggested depends on the relation:
+
+- Named in this task's description or an update (by `#12` or by name) counts most, for any relation.
+- **Needs**, **Needed for** and your own types: tasks with the same parent; for Needs, ones due
+  before this task, for Needed for, ones due after it.
+- **Parent**: the current parent's parent, and tasks that already have subtasks.
+- **Child**: tasks waiting in the Inbox with no parent.
+- Any relation: tasks made within ten minutes of this one, and tasks sharing a label value.
+
+Settled and archived tasks are never suggested, and a task needs at least two of these (or a
+mention) to be. Typing searches names, IDs, states, labels and descriptions, suggestions first.
+↵ adds the highlighted task; ⌘↵ adds it and keeps the picker open for the next.
 
 ### Tasks
 

@@ -57,7 +57,8 @@
       "ui.focus-tag-key",
       "ui.card-pinned",
       "ui.card-description-at",
-      "ui.tag-add-button"
+      "ui.tag-add-button",
+      "ui.rich-tag-picker"
     ],
     "optional": [
       "navigate",

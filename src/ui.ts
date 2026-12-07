@@ -1,6 +1,6 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
-import { asset, describeRecurrence, HUES, search, type Recurrence, type Segment, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
+import { asset, describeRecurrence, HUES, search, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
 import { appearsAt, arranged, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, sectionOf, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, YES, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, colorOf, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
@@ -188,15 +188,135 @@ export const relatedId = (value: string | undefined) => {
 	return m ? Number(m[1]) : undefined;
 };
 
+/** The id of the page's task catalog (`ui.rich-tag-picker`), which the Related keys name. */
+export const TASK_CATALOG = "tasks";
+
+/**
+ * Every task as the Related pickers draw it (`ui.rich-tag-picker`), sent once on the page: its
+ * state icon, id and name, its due date (red when overdue), its state and labels on the second
+ * line, and its description for the search. Open tasks first, then settled, then archived.
+ */
+export function taskCatalog(data: Data, now: number): TagCatalog {
+	const details = Object.fromEntries(
+		data.tasks.map((t) => {
+			const status = statusOf(t);
+			const tone = t.archived ? undefined : t.state === "working" ? ("info" as const) : t.state === "stalled" ? ("warning" as const) : t.state === "settled" ? ("success" as const) : undefined;
+			const detail: TagValueDetail = {
+				title: t.name,
+				prefix: { text: `#${t.id}` },
+				icon: status === "archived" ? "archive" : STATE_ICONS[t.state],
+				...(tone && { iconTone: tone }),
+				...(t.due && { meta: friendlyDue(t.due, now), ...(isOverdue(t, now) && { metaTone: "danger" as const }) }),
+				sub: stateLabel(data, t, now),
+				...(tags(data, t).length && { tags: tags(data, t) }),
+				group: t.archived ? "archived" : t.state === "settled" ? "settled" : "open",
+				...(t.desc.trim() && { search: t.desc.slice(0, 400) }),
+			};
+			return [relatedValue(t), detail];
+		}),
+	);
+	return { details, groups: [{ id: "open", label: "Open" }, { id: "settled", label: "Settled" }, { id: "archived", label: "Archived" }] };
+}
+
+/** Why a Related key can't take a task it already holds, by key (the others say "Already related"). */
+const ALREADY: Record<string, string> = { parent: "Already its parent", "~parent": "Already its subtask", "~blocks": "Already needed", blocks: "Already needs this" };
+
+/** Tasks above or below `id` in the subtask tree. */
+function lineage(data: Data, id: number, down: boolean): Set<number> {
+	const out = new Set<number>();
+	const step = (from: number) => {
+		const next = down ? data.tasks.filter((t) => parentOf(data, t.id) === from).map((t) => t.id) : [parentOf(data, from)].filter((p): p is number => p !== undefined);
+		for (const n of next) if (!out.has(n)) (out.add(n), step(n));
+	};
+	step(id);
+	return out;
+}
+
+/**
+ * What a Related key can't take for `task`, with why: what it already holds under that key, and,
+ * for Parent and Child, a task that would make a loop (one under it as its parent, one above it
+ * as its subtask).
+ */
+export function unavailableFor(data: Data, task: Task, key: string): Record<string, string> {
+	const out: Record<string, string> = {};
+	const name = (id: number) => data.tasks.find((t) => t.id === id);
+	for (const e of relatedEntries(data, task.id)) if (e.value.key === key && e.value.value) out[e.value.value] = ALREADY[key] ?? "Already related";
+	const loop = key === "parent" ? lineage(data, task.id, true) : key === "~parent" ? lineage(data, task.id, false) : new Set<number>();
+	for (const id of loop) {
+		const t = name(id);
+		if (t && out[relatedValue(t)] === undefined) out[relatedValue(t)] = key === "parent" ? "Under this task: would loop" : "Above this task: would loop";
+	}
+	return out;
+}
+
+/** How long apart two tasks were made, at most, to count as made together. */
+const MADE_TOGETHER_MS = 10 * 60_000;
+
+/**
+ * The tasks worth suggesting for a Related key on `task`, best first, each with why: every open
+ * task the key can take is scored on what points to it, and the best (at most five) scoring 3 or
+ * more are suggested. Named in this task's description or an update (5); the same parent, for
+ * Needs, Needed for and other types, or the current parent's parent, for Parent (3); due before
+ * this task, for Needs, or after it, for Needed for (2); already having subtasks, for Parent, or
+ * waiting in the Inbox with no parent, for Child (2); made within ten minutes of this task (2);
+ * each shared label value (1). The reason is the strongest one or two.
+ */
+export function relationSuggestions(data: Data, task: Task, key: string, unavailable: Record<string, string>): { value: string; reason: string }[] {
+	const text = task.desc.toLowerCase();
+	const updates = task.updates.map((u) => u.text.toLowerCase());
+	const parent = parentOf(data, task.id);
+	const grand = parent === undefined ? undefined : parentOf(data, parent);
+	const due = task.due ? dueAt(task.due) : undefined;
+	const kids = (id: number) => data.tasks.filter((t) => parentOf(data, t.id) === id).length;
+	const scored = tableOrder(data)
+		.filter((t) => t.id !== task.id && !t.archived && t.state !== "settled" && unavailable[relatedValue(t)] === undefined)
+		.map((t) => {
+			const why: { score: number; text: string }[] = [];
+			const mention = (s: string) => new RegExp(`#${t.id}\\b`).test(s) || (t.name.length >= 6 && s.includes(t.name.toLowerCase()));
+			if (mention(text)) why.push({ score: 5, text: "Named in this description" });
+			else if (updates.some(mention)) why.push({ score: 5, text: "Named in an update" });
+			if (key === "parent") {
+				if (grand !== undefined && t.id === grand) why.push({ score: 3, text: `Parent of #${parent}, its parent now` });
+				if (kids(t.id)) why.push({ score: 2, text: `Has ${kids(t.id)} subtask${kids(t.id) === 1 ? "" : "s"}` });
+			} else if (key === "~parent") {
+				if (t.state === "inbox" && parentOf(data, t.id) === undefined) why.push({ score: 2, text: "In the Inbox, no parent" });
+			} else if (parent !== undefined && parentOf(data, t.id) === parent) why.push({ score: 3, text: `Same parent, #${parent}` });
+			if (due !== undefined && t.due) {
+				if (key === "~blocks" && dueAt(t.due) < due) why.push({ score: 2, text: "Due before this" });
+				if (key === "blocks" && dueAt(t.due) > due) why.push({ score: 2, text: "Due after this" });
+			}
+			if (Math.abs(t.created - task.created) <= MADE_TOGETHER_MS) why.push({ score: 2, text: t.created >= task.created ? "Added right after this one" : "Added right before this one" });
+			for (const label of data.labels) {
+				const v = task.labels[label.id];
+				if (v !== undefined && t.labels[label.id] === v) why.push({ score: 1, text: `Shares ${v === true ? label.name : String(v)}` });
+			}
+			why.sort((a, b) => b.score - a.score);
+			return { t, score: why.reduce((n, w) => n + w.score, 0), why };
+		})
+		.filter((x) => x.score >= 3);
+	return scored
+		.sort((a, b) => b.score - a.score)
+		.slice(0, 5)
+		.map(({ t, why }) => ({ value: relatedValue(t), reason: why.slice(0, 2).map((w) => w.text).join(" · ") }));
+}
+
 /**
  * Relation types as the Related field's keys: each type, and its inverse when it reads
- * differently ("Child" for Parent). A task has one parent; the rest take several tasks.
+ * differently ("Child" for Parent). A task has one parent; the rest take several tasks. Their
+ * values are drawn from the page's task catalog (`TASK_CATALOG`); with `task` (the drawer's),
+ * each key also says what it suggests and what it can't take.
  */
-export function relatedKeys(data: Data, except?: number): TagKey[] {
+export function relatedKeys(data: Data, except?: number, task?: Task): TagKey[] {
 	const values = tableOrder(data).filter((t) => t.id !== except).map(relatedValue);
+	const rich = (key: string): Pick<TagKey, "catalog" | "suggested" | "unavailable"> => {
+		if (!task) return { catalog: TASK_CATALOG };
+		const unavailable = unavailableFor(data, task, key);
+		const suggested = relationSuggestions(data, task, key, unavailable);
+		return { catalog: TASK_CATALOG, ...(suggested.length && { suggested }), ...(Object.keys(unavailable).length && { unavailable }) };
+	};
 	return data.relationTypes.flatMap((t): TagKey[] => [
-		{ key: t.id, label: t.name, values, ...(t.id !== "parent" && { multiple: true }) },
-		...(t.inverse === t.name ? [] : [{ key: `~${t.id}`, label: t.inverse, values, multiple: true }]),
+		{ key: t.id, label: t.name, values, ...(t.id !== "parent" && { multiple: true }), ...rich(t.id) },
+		...(t.inverse === t.name ? [] : [{ key: `~${t.id}`, label: t.inverse, values, multiple: true, ...rich(`~${t.id}`) }]),
 	]);
 }
 
@@ -1108,7 +1228,7 @@ function relatedForm(data: Data, task: Task): Node[] {
 			type: "form",
 			id: RELATED_FORM,
 			appearance: "inline",
-			fields: [{ type: "tags", id: "related", label: "", value: [], keys: relatedKeys(data, task.id), addOnly: true, add: { label: "Add relationship", primary: true } }],
+			fields: [{ type: "tags", id: "related", label: "", value: [], keys: relatedKeys(data, task.id, task), addOnly: true, add: { label: "Add relationship", primary: true } }],
 		},
 	];
 }
@@ -1320,8 +1440,8 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 				appearance: "document",
 				...(sections.length && { sections, reorder: true }),
 				...(mode !== "off" && { reorder: true, reorderOnto: "Make it a subtask", contextSelect: true }),
-// The drawer ends with the row's actions as buttons; its fields edit in place.
-paneButtons: true,
+				// Kept for older hosts; ToolBelt 0.18 shows the row's actions in the drawer's dock.
+				paneButtons: true,
 				selectEvents: true,
 				// ↵ on a task writes an update in its drawer.
 				enter: "write-update",
@@ -1333,6 +1453,8 @@ paneButtons: true,
 			},
 		],
 		dialog: view.dialog && ["task", "relate", "snooze", "watch", "updates"].includes(view.dialog.kind) ? dialogNode(data, view.dialog, now) : undefined,
+		// Every task once, for the Related pickers on every row and in the New task dialog.
+		...(data.relationTypes.length && { tagCatalogs: { [TASK_CATALOG]: taskCatalog(data, now) } }),
 	};
 }
 

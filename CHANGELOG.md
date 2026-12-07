@@ -6,6 +6,8 @@
 - **History ends with when the task was created**, in the same day-and-time style as its other entries. The separate *Created … · changed …* line is gone.
 - **Add relationship** is a button of its own, just above the relation sections, instead of a Related property. A section's **+** is now a filled button, so it can't be mistaken for the section's arrow, and it opens the picker right where you clicked.
 - A drawer section's rail now runs under its title, and a selected row in a section shows only while the keyboard is there.
+- **A better task picker for relationships.** Each task shows as its row does: state icon, ID, name, due date (red when overdue), its state and labels. Up to five **Suggested** tasks come first, each saying why (named in this task's description or updates, the same parent, due before or after it, the current parent's parent, an Inbox task with no parent, made together, a shared label), then open, settled and archived tasks. Those it can't take show last, dimmed, saying why ("Already needed", "Under this task: would loop"). Search also finds descriptions; ⌘↵ adds one and keeps the picker open.
+- **The drawer's buttons are now a floating dock**: the main move labeled, the other moves as icons with their name and key on hover (labeled in a wider drawer), and everything else under ⋯ or `.`.
 - Fixed: a relation added from the drawer wasn't recorded in the task's own history (only in the other task's).
 - Requires ToolBelt 0.18.0 (SDK 0.15.0).
 
