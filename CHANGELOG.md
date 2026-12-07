@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.21.0 — 2026-12-07
 - **A task's relations each get a section of their own, and that's where you manage them.** Every relation a task has (Parent, Children, Needs, Needed for and your own types) is a section in its drawer, closed until you open it. Closed, it's one line that says how it stands: a small bar with a mark per task (green settled, gray being worked on, amber stalled, red overdue, an outline for not started) and a few words, such as `1 of 3 settled · #38 is 2d late`. Needs says `Ready` once everything is settled; Needed for says who is waiting, how many on nothing else, and warns when one is due before this task.
 - Open, a section lists its tasks in the bar's order, each one's dot on the section's line the color of its mark. A row's **Remove relation** button (or X) takes the relation off, with Undo; the section's **+** opens the Related picker already set to that relation, where **New task** makes one on the spot. A section opens by itself when you add to it.
 - **Related** in the drawer is now only its **+ Add** button: the relations no longer repeat there as pills.
