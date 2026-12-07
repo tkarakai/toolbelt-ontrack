@@ -667,7 +667,7 @@ export function actionsFor(task: Task, stallOn = true, settleStop = false): stri
 /**
  * OnTrack's own icon per state and group (`assets/state-*.svg`, the Hairline set: thin, quiet
  * strokes), used wherever a state shows: section and group headers, drop
- * targets, the When column, the watch mark and the quick view. Actions keep lucide icons.
+ * targets, the Idle column's warning, the watch mark and the quick view. Actions keep lucide icons.
  */
 export const STATE_ICONS = {
 	inbox: asset("state-inbox"),
@@ -728,11 +728,12 @@ function dueCell(data: Data, task: Task, now: number): Cell {
 	return { text: friendlyDue(task.due, now), tone: overdue ? "danger" : soon ? "warning" : undefined, icon: overdue ? "alarm-clock" : soon ? "calendar-clock" : undefined };
 }
 
-/** "Waiting on Cobra team · 3 weeks · every week · checked 2×": a watched task's second line. */
+/** "Waiting on Cobra team · 3 weeks · next check Thu, Dec 10, 9:00 AM · every week · checked 2×": a watched task's second line. */
 export function watchLine(w: Watch, now: number) {
 	return [
 		w.on ? `Waiting on ${w.on}` : "Watching",
 		duration(now - w.since),
+		w.next !== undefined ? `next check ${moment(w.next, now)}` : undefined,
 		w.every ? cadenceLabel(w.every).toLowerCase() : w.next === undefined ? "no reminders" : undefined,
 		w.checks ? `checked ${w.checks}×` : undefined,
 	]
@@ -747,18 +748,48 @@ export function stallLine(data: Data, task: Task, now: number) {
 }
 
 /**
- * The moment that matters for the task's section. A task you're working on, untouched long
- * enough to warn about, says for how long instead, in amber.
+ * How long a task has sat since real work on it, in words that keep for an hour (the plugin
+ * redraws on the hour): "under an hour", "5 hours", "3 days", "2 weeks".
  */
-function whenCell(data: Data, task: Task, now: number): Cell {
-	if (stallWarning(data, task, now)) return { text: `Untouched ${span(untouched(data, task, now))}`, tone: "warning", icon: STATE_ICONS.stalled };
-	if (task.state === "stalled" && task.stalledAt) return { text: "", at: task.stalledAt, icon: STATE_ICONS.stalled, tone: "warning" };
-	if (task.state === "watching") return task.watch?.next !== undefined ? { text: "", at: task.watch.next, icon: STATE_ICONS.watching } : { text: "No reminder", icon: STATE_ICONS.watching, tone: "muted" };
-	if (task.state === "snoozed" && task.snoozedUntil) return { text: "", at: task.snoozedUntil, icon: STATE_ICONS.snoozed };
-	if (task.state === "settled" && task.settledAt) return { text: "", at: task.settledAt, icon: STATE_ICONS.settled };
+export const idleText = (ms: number) => (ms < 3_600_000 ? "under an hour" : ms < 86_400_000 ? span(ms) : duration(ms));
+
+/**
+ * The Idle column: how long since real work on the task (its `touched`, else when it was made),
+ * one meaning on every open row. Working on and Stalled count the way stalling does (weekends
+ * as set) and turn amber with the stalled icon once it's time to warn; Scheduled and Watching
+ * are waiting on purpose, so theirs is muted. Settled and archived tasks have none.
+ */
+function idleCell(data: Data, task: Task, now: number): Cell {
+	if (task.archived || task.state === "settled") return null;
+	if (task.state === "working" || task.state === "stalled") {
+		const warn = task.state === "stalled" || stallWarning(data, task, now);
+		return { text: idleText(untouched(data, task, now)), ...(warn && { tone: "warning" as const, icon: STATE_ICONS.stalled }) };
+	}
+	const text = idleText(Math.max(0, now - (task.touched ?? task.created)));
+	return task.state === "snoozed" || task.state === "watching" ? { text, tone: "muted" } : text;
+}
+
+/** A moment in a row's second line: "today, 9:00 AM", "Mon, Dec 14, 9:00 AM". */
+const moment = (ms: number, now: number) => friendlyDue(toLocalInput(ms), now).replace(" · ", ", ").replace(/^(Today|Tomorrow|Yesterday)/, (w) => w.toLowerCase());
+
+/**
+ * A row's second line: why it's unread; a watched task's watch; a stalled one's stall; else the
+ * moment its state turns on (back from Scheduled, working since, settled) before the
+ * description's first line.
+ */
+function rowSub(task: Task, now: number): string | undefined {
+	if (task.unread && task.unreadReason) return task.unreadReason;
+	if (task.state === "watching" && task.watch) return watchLine(task.watch, now);
+	const n = task.stalls ?? 0;
+	if (task.state === "stalled" && !task.archived) return [task.stalledAt ? `Stalled since ${moment(task.stalledAt, now)}` : "Stalled", n > 1 ? `stalled ${n}×` : undefined].filter(Boolean).join(" · ");
 	const since = workingSince(task);
-	if (since) return { text: "", at: since, icon: STATE_ICONS.working };
-	return { text: "", at: task.updated };
+	const state =
+		task.archived ? undefined
+		: task.state === "snoozed" && task.snoozedUntil ? `Back ${moment(task.snoozedUntil, now)}`
+		: since ? `Working since ${moment(since, now)}`
+		: task.state === "settled" && task.settledAt ? `Settled ${moment(task.settledAt, now)}`
+		: undefined;
+	return [state, snippet(task.desc)].filter(Boolean).join(" · ") || undefined;
 }
 
 /**
@@ -772,14 +803,7 @@ function taskRow(data: Data, task: Task, now: number, group?: string, tree?: Row
 		...(task.archived && says.get(STATUS) !== "archived" && !pills.some((p) => p.icon === "archive") ? [{ icon: "archive", tooltip: "Archived" }] : []),
 		...(task.watch && task.state !== "watching" ? [{ icon: STATE_ICONS.watching, tooltip: task.watch.on ? `Watching: waiting on ${task.watch.on}` : "Watching" }] : []),
 	];
-	const sub =
-		task.unread && task.unreadReason
-			? task.unreadReason
-			: task.state === "watching" && task.watch
-				? watchLine(task.watch, now)
-				: task.state === "stalled" && !task.archived
-					? stallLine(data, task, now)
-					: snippet(task.desc);
+	const sub = rowSub(task, now);
 	return {
 		id: String(task.id),
 		group,
@@ -804,7 +828,7 @@ function taskRow(data: Data, task: Task, now: number, group?: string, tree?: Row
 				marks: marks.length ? marks : undefined,
 			},
 			due: dueCell(data, task, now),
-			when: whenCell(data, task, now),
+			idle: idleCell(data, task, now),
 		},
 		pane: taskPane(data, task, now),
 		actions: [...actionsFor(task, data.stall.on, canSettleStop(data, task, now)), ...(tree?.under ? ["indent"] : []), ...(tree && parentOf(data, task.id) !== undefined ? ["outdent"] : [])],
@@ -1435,7 +1459,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 					// The first column titles the details drawer, so it's the name.
 					{ key: "name", title: "Task", grow: true },
 					{ key: "due", title: "Due", width: 176, priority: 2 },
-					{ key: "when", title: "When", width: 120, priority: 3 },
+					{ key: "idle", title: "Idle", width: 120, priority: 3 },
 				],
 				appearance: "document",
 				...(sections.length && { sections, reorder: true }),

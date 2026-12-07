@@ -192,7 +192,9 @@ test("snooze from the menu, wake on time unread, and the custom snooze dialog", 
 	await event("save", { dialog: "snooze" });
 	const row = rows().find((r) => r.id === "2");
 	expect(groupOf(row)).toBe("snoozed");
-	expect(row.cells.when.at).toBe(new Date(2026, 10, 16, 9, 0).getTime());
+	// When it comes back is on its second line, in words; Idle is muted while it waits on purpose.
+	expect(row.cells.name.sub).toMatch(/^Back Mon, Nov 16, 9:00\sAM/);
+	expect(row.cells.idle).toMatchObject({ tone: "muted" });
 });
 
 test("Schedule plans a start ahead of a due date: before-due picks, and Then says where it comes back", async () => {
@@ -681,7 +683,7 @@ test("the drawer edits a task in place: name, status, due, labels, description, 
 	// The id sits above the title (and before it in the table).
 	expect(form().fields[0].note).toBe("#1");
 	expect(rows().find((r) => r.id === "1").cells.name.prefix).toEqual({ text: "#1" });
-	expect(table().columns.map((c: any) => c.key)).toEqual(["name", "due", "when"]);
+	expect(table().columns.map((c: any) => [c.key, c.title])).toEqual([["name", "Task"], ["due", "Due"], ["idle", "Idle"]]);
 	// No created/changed line: History says when it was created and last updated.
 	const pane = rows().find((r) => r.id === "1").pane;
 	expect(pane.some((n: any) => n.type === "text" && /^Created /.test(n.text))).toBe(false);
@@ -782,8 +784,8 @@ test("watch a task, see it come back for its check-in with why, and watch it aga
 	expect(toasts().at(-1).text).toMatch(/^Watching #1 · next check-in /);
 	let row = rows().find((r) => r.id === "1");
 	expect(groupOf(row)).toBe("watching");
-	expect(row.cells.name.sub).toBe("Waiting on Cobra team · less than a day · every 2 weeks");
-	expect(row.cells.when).toMatchObject({ at: nov(20), icon: STATE_ICONS.watching });
+	expect(row.cells.name.sub).toMatch(/^Waiting on Cobra team · less than a day · next check Fri, Nov 20, 9:00\sAM · every 2 weeks$/);
+	expect(row.cells.idle).toMatchObject({ text: "under an hour", tone: "muted" });
 	// In Watching: P back to To do, W change the watch, S settle. No snooze, no straight back to the Inbox.
 	expect(row.actions.slice(0, 3)).toEqual(["unwatch", "watch", "settle"]);
 	expect(row.actions).not.toContain("snooze");
@@ -1447,10 +1449,15 @@ test("a task left untouched turns amber, stalls, and writing its next step bring
 	const card = () => row().pane.find((n: any) => n.id === "stall");
 	await event("work", { rowId: "2" });
 	expect(row().actions).toContain("stall");
-	// Day 2: still Working on, its When column says for how long, in amber; the drawer says when it stalls.
+	// Working on says since when on its second line; Idle counts from there, plain at first.
+	expect(row().cells.name.sub).toMatch(/^Working since today, 12:00\sPM/);
+	clock = day(1);
+	await event("search", { query: "" });
+	expect(row().cells.idle).toEqual({ text: "1 day" });
+	// Day 2: still Working on, Idle turns amber; the drawer says when it stalls.
 	clock = day(2);
 	await event("search", { query: "" });
-	expect(row().cells.when).toMatchObject({ text: "Untouched 2 days", tone: "warning", icon: STATE_ICONS.stalled });
+	expect(row().cells.idle).toMatchObject({ text: "2 days", tone: "warning", icon: STATE_ICONS.stalled });
 	expect(card()).toMatchObject({ type: "card", title: "Stalls soon", children: [{ type: "details", items: [{ label: "Untouched", value: "2 days", tone: "warning" }, { label: "Stalls" }] }, { type: "text" }] });
 	// Three days after it was started, it stalls, unread.
 	clock = day(3);
@@ -1480,7 +1487,8 @@ test("a task left untouched turns amber, stalls, and writing its next step bring
 	// ⇧P stalls it by hand (read); from the quick view, its update is the next step.
 	await event("stall", { rowId: "2" });
 	expect(row().unread).toBeUndefined();
-	expect(row().cells.name.sub).toBe("Untouched less than a minute · stalled 2×");
+	expect(row().cells.name.sub).toMatch(/^Stalled since today, 1:00\sPM · stalled 2×$/);
+	expect(row().cells.idle).toMatchObject({ text: "under an hour", tone: "warning", icon: STATE_ICONS.stalled });
 	clock = day(3, 14);
 	await event("add-update", { rowId: "2", text: "Next: reply", input: "Next: reply" }, "quick");
 	expect(bySection().working).toEqual(["Reply to Anna"]);

@@ -77,8 +77,9 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	let unknown = false;
 	/** The event being handled already said, in its own toast, which occurrence it made. */
 	let saidMade = false;
-	/** The day the list was last drawn for: due groups move on at midnight. */
-	let drawnDay = new Date(now()).toDateString();
+	/** The hour the list was last drawn for: due groups move on at midnight, the Idle column's words ("5 hours") by the hour. */
+	const hourOf = (ms: number) => Math.floor(ms / 3_600_000);
+	let drawnHour = hourOf(now());
 
 	const badge = (c: Context) => c.badge(attention(data, now()) || null);
 
@@ -115,8 +116,8 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 			save(data);
 			badge(context);
 			context.invalidate();
-		} else if (context && new Date(now()).toDateString() !== drawnDay) context.invalidate();
-		drawnDay = new Date(now()).toDateString();
+		} else if (context && hourOf(now()) !== drawnHour) context.invalidate();
+		drawnHour = hourOf(now());
 		schedule();
 	}
 	/**
