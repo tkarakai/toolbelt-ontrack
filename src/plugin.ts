@@ -15,7 +15,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelInput, newTaskStart, occurrencePeriod, quickView, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelInput, newTaskStart, occurrencePeriod, quickView, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
@@ -629,6 +629,12 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				saidMade = true;
 				return true;
 			}
+			// An occurrence made ahead of its time: Scheduled until it would have appeared, as it is.
+			case "schedule-for-its-time": {
+				const until = life.scheduleForItsTime(data, rowId(), t);
+				offerUndo(c, `Scheduled ${name2(rowId())} for its time, ${stamp(until, t)}`, before);
+				return true;
+			}
 			// A long Series section, whole or around the task shown (this instance's view only).
 			case "series-all":
 			case "series-fewer": {
@@ -657,11 +663,16 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				if (!c.navigate("tasks", { select: row })) throw new InvalidInput(`Find #${task.id} in the list.`);
 				return false;
 			}
-			case "delete": {
+			// Delete on the newest occurrence made ahead of its time (`delete-early`) asks differently:
+			// its date comes round again, and the toast says when.
+			case "delete":
+			case "delete-early": {
 				const task = model.findTask(data, rowId());
 				const series = task.series && life.occurrencesOf(data, task.series.id).length === 1;
-				model.deleteTask(data, task.id, t);
-				offerUndo(c, `Deleted ${name2(task.id)}${series ? " and its repeat" : ""}`, before);
+				const back = life.deleteTask(data, task.id, t);
+				const s = back && data.series.find((x) => x.id === task.series?.id);
+				const comes = back && s ? ` · its date comes round: a fresh occurrence ${back.n} appears ${stamp(life.appearsAt(s, back.date), t)}` : "";
+				offerUndo(c, `Deleted ${name2(task.id)}${series ? " and its repeat" : ""}${comes}`, before);
 				return true;
 			}
 			case "new-label":

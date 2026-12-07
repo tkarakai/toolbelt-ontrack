@@ -331,7 +331,8 @@ per occurrence and there are no relations between them.
 Integrity, kept by the code and checked by `parseData` (`checkSeries`): every occurrence names a
 series that exists, with a number it gave out (`n <= last`), no two the same; a series without an
 occurrence is dropped (`deleteTask` drops one with its last occurrence). Numbers and dates never
-change; numbers aren't reused. `repeatingIn` finds a repeating task above or below one, so
+change; numbers aren't reused, except that deleting the newest occurrence ahead of its time gives
+them back (`life.deleteTask`, below). `repeatingIn` finds a repeating task above or below one, so
 `relate`/`setParent` and `setTaskRepeat` refuse nesting one repeat under another (subtasks are
 copied with their parent's occurrences).
 
@@ -358,6 +359,16 @@ match the field's preview.
   with its event and Undo takes it back. `nextWake` includes each series' `appearsAt(next)`.
 - `upcoming(data, series, now)`: `{next}`, `{waiting}` (counting from settling, the open newest
   occurrence) or `{ended}`.
+- `itsTime(data, task, now)`: for an occurrence made ahead of its time (number above 1,
+  `appearsAt` its date still ahead, `refusal` allows Scheduled, not scheduled until then already),
+  that moment; `scheduleForItsTime` moves it to Scheduled until then (`schedule-for-its-time`, Schedule for
+  its time), so it keeps everything added to it.
+- `freesItsDate(data, task, now)`: the task is the newest occurrence of a series with others and
+  `appearsAt` its date is still ahead. `life.deleteTask` (the plugin deletes through it) then
+  sets `last` to the newest remaining number and runs `planNext`, stepping past any date whose
+  time has already come (so nothing is made at once), and returns the occurrence to come, `{n,
+  date}`. Its date then makes a fresh occurrence, copied from the newest remaining one, with that
+  number. Deleting any other occurrence leaves `last` and `next`: its date is skipped.
 - `setTaskRepeat(data, id, { rule?, from?, lead? }, now)`: on a plain task, a rule makes a series
   with the task as occurrence 1, dated its due date (or its start, or today), `due` from whether it
   has one and `lead` from how early it's scheduled before it; a rule ending before that date is
@@ -393,7 +404,12 @@ tooltip, set as the `suffix` (`ui.cell-suffix`: right after the text, on its lin
 context rows' name cells, quick-view items and `relatedItem` (the Series and relation lists). It
 follows the id in the name field's `note` (`#58 · ↻ 2027`) and is in the made and Make now
 toasts. `settle-stop` (Settle and stop repeating, on an open occurrence of a series with more to come:
-`canSettleStop`) stops the rule, then settles through `moveTo`, so it offers Undo. Records show a
+`canSettleStop`) stops the rule, then settles through `moveTo`, so it offers Undo. `taskOffers`
+gives `actionsFor` Settle and stop, `schedule-for-its-time` (when `itsTime` has a moment; its toast names it)
+and which Delete: `delete-early` (the same handler, its `confirm` `DELETE_EARLY` saying the date
+comes round, what's added goes, and Schedule for its time) when `freesItsDate`, else `delete`; the
+delete toast says when the fresh occurrence appears. `occurrenceMeta` adds `back <date>` for a
+scheduled occurrence. Records show a
 changed rule (`Repeats`) on every occurrence; for the drawer's own field event the plugin reports
 all but the edited row's, which ToolBelt records.
 
@@ -442,11 +458,13 @@ and Edit dialogs' form is `task-draft`, apart from the drawer's `task`. No actio
 false`. Toolbelt rejects a render that uses an undeclared id; the tests fail on any.
 
 **Approval previews.** The moves (`work`, `accept`, `inbox`, `done`, `wake`, `unwatch`, `reopen`,
-`unstall`, `stall`, `settle`), `settle-stop`, the Schedule menu's times, `add-update`, `delete` and every dialog's `save` are
+`unstall`, `stall`, `settle`), `settle-stop`, `schedule-for-its-time`, the Schedule menu's times, `add-update`, `delete`,
+`delete-early` and every dialog's `save` are
 declared `preview: true`. Before Toolbelt asks the person to allow an agent's run of one, it asks
 `onPreview`, and `describe` in `src/preview.ts` answers in light Markdown: the task, from → to
 with the concrete local time for a schedule and where it comes back to, the update's text quoted as a code block, what a delete
-takes (updates, relations; subtasks stay without a parent), the next copy a move makes of a
+takes (updates, relations; subtasks stay without a parent; for an occurrence that frees its date,
+the fresh one to come and when it appears), the next copy a move makes of a
 repeating task (its due date, when it appears, the subtasks copied under it), the tasks that lose each value in a
 label edit, and each dialog's draft as it will be saved. Marks point at what changes: the drawer's
 Workflow field (`row`, form `task`, field `state`, `from`/`to` as the field's option labels read

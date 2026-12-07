@@ -157,7 +157,7 @@ function describeUpdate(data: Data, id: number, text: string, now: number): Prev
 }
 
 /** Deleting a task: its updates and relations go; its subtasks stay, at the top level. */
-function describeDelete(data: Data, id: number): PreviewResult {
+function describeDelete(data: Data, id: number, now: number): PreviewResult {
 	const task = model.findTask(data, id);
 	const lines = [`Deletes ${ref(task)} for good${task.updates.length ? `, with its ${plural(task.updates.length, "update")}` : ""}.`];
 	const others = (ids: number[]) => ids.map((x) => data.tasks.find((t) => t.id === x)).filter((t): t is Task => !!t);
@@ -175,6 +175,8 @@ function describeDelete(data: Data, id: number): PreviewResult {
 	if (s) {
 		const left = life.occurrencesOf(data, s.id).filter((t) => t.id !== id);
 		lines.push(left.length ? `It's occurrence ${task.series!.n} of a repeating series (*${esc(describeRecurrence(s.rule))}*), which goes on: its other ${plural(left.length, "occurrence")} and its schedule stay.` : `It's the only occurrence of its repeating series (*${esc(describeRecurrence(s.rule))}*): the series and its rule go with it.`);
+		const back = life.freesItsDate(data, task, now) ? life.deleteTask(structuredClone(data), id, now) : undefined;
+		if (back) lines.push(`It was made ahead of its time, so its date comes round again: a fresh occurrence ${back.n}, copied from ${ref(left.at(-1)!)}, appears *${moment(life.appearsAt(s, back.date))}*. To keep it instead, use schedule-for-its-time (Schedule for its time).`);
 	}
 	return answer(lines.join("\n\n"), [{ kind: "remove", row: String(id) }]);
 }
@@ -376,7 +378,14 @@ export function describe(stored: Data, dialog: Dialog | undefined, name: string,
 				if (typeof payload?.text !== "string") return { unavailable: "There's no update text." };
 				return describeUpdate(data, rowTask(payload), payload.text, now);
 			case "delete":
-				return describeDelete(data, rowTask(payload));
+			case "delete-early":
+				return describeDelete(data, rowTask(payload), now);
+			case "schedule-for-its-time": {
+				const task = model.findTask(data, rowTask(payload));
+				const until = life.itsTime(data, task, now);
+				if (until === undefined) return { unavailable: task.series ? "Its time has come already, or it can't be scheduled from here." : "It isn't repeating." };
+				return describeSnooze(data, task.id, until, now);
+			}
 			case "settle-stop":
 				return describeSettleStop(data, rowTask(payload), now);
 			case "save":
