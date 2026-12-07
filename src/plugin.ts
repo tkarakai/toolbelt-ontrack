@@ -15,7 +15,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelInput, newTaskStart, occurrencePeriod, quickView, relatedEntries, relatedId, relatedValue, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelInput, newTaskStart, occurrencePeriod, quickView, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
@@ -55,6 +55,8 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	const dialogs = new Map<string, Dialog>();
 	/** Per screen instance: the series whose Series section lists every occurrence (Show all). */
 	const wholeSeries = new Map<string, Set<number>>();
+	/** Per screen instance: the relation section a drawer opens, the one just added to (until the next event). */
+	const openedRelations = new Map<string, OpenedRelation>();
 	/** The view declarations last sent, to send them again only when they change. */
 	let declared = "";
 	/**
@@ -278,7 +280,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 		if (field === "repeatFrom") return life.setTaskRepeat(data, task.id, { from: value as "schedule" | "settled" }, t), true;
 		if (field === "repeatLead") return life.setTaskRepeat(data, task.id, { lead: Number(value) }, t), true;
 		const input = { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } };
-		if (field === "related") return editRelations(task, Array.isArray(value) ? (value as TagValue[]) : [], c, before);
+		if (field === "related") return addRelations(task, Array.isArray(value) ? (value as TagValue[]) : [], c, instance, before);
 if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? value : []);
 		else if (field === "name" || field === "due") input[field] = String(value);
 		// `description` (unlabeled, so ToolBelt's records name it by its id); `desc` before 0.18.1.
@@ -291,23 +293,34 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 	}
 
 	/**
-	 * The drawer's Related field changed: relations it no longer shows are removed, and those
-	 * it newly shows are made (a new Parent replaces the old one). One Undo covers it.
+	 * The drawer's Related field, which only adds (`addOnly`): each tag it sends is a relation to
+	 * make (a new Parent replaces the old one); one this task already has stays as it is. The
+	 * relation's section opens, so the new row shows. One Undo covers it.
 	 */
-	function editRelations(task: model.Task, next: TagValue[], c: Context, before: Data): boolean {
+	function addRelations(task: model.Task, tags: TagValue[], c: Context, instance: string, before: Data): boolean {
 		const t = now();
 		const current = relatedEntries(data, task.id);
-		const same = (a: TagValue, b: TagValue) => a.key === b.key && relatedId(a.value) === relatedId(b.value);
-		const removed = current.filter((e) => !next.some((n) => same(n, e.value)));
-		const added = next.filter((n) => typeof n?.key === "string" && !current.some((e) => same(n, e.value)));
-		for (const { relation: r } of removed) model.unrelate(data, r.holder, r.type, r.inverse ? task.id : r.task, t);
+		const added = tags.filter((n) => typeof n?.key === "string" && !current.some((e) => e.value.key === n.key && relatedId(e.value.value) === relatedId(n.value)));
 		for (const n of added) {
 			const to = relatedId(n.value);
 			if (to === undefined) throw new InvalidInput("Choose a task.");
 			model.relate(data, task.id, n.key.replace(/^~/, ""), to, n.key.startsWith("~"), t);
 		}
-		if (!removed.length && !added.length) return false;
+		const last = tags.filter((n) => typeof n?.key === "string").at(-1);
+		if (last) openedRelations.set(instance, { task: task.id, section: relationSectionId(last.key) });
+		if (!added.length) return false;
 		offerUndo(c, `Changed the relations of #${task.id}`, before);
+		return true;
+	}
+
+	/** Remove relation, on a row of a relation's section (`rel:<id>@<key>`): that one relation goes, with an Undo. */
+	function removeRelation(task: model.Task, item: string, c: Context, before: Data): boolean {
+		const ref = relatedItemRef(item);
+		const entry = relatedEntries(data, task.id).find((e) => e.relation.task === ref.id && e.value.key === ref.key);
+		if (!entry) throw new InvalidInput("That relation no longer exists.");
+		const r = entry.relation;
+		model.unrelate(data, r.holder, r.type, r.inverse ? task.id : r.task, now());
+		offerUndo(c, `Removed #${ref.id} from the relations of #${task.id}`, before);
 		return true;
 	}
 
@@ -338,7 +351,8 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		const subtasks = v.controls.subtasks as model.SubtaskMode | undefined;
 		const dialog = dialogs.get(v.instance);
 		const whole = wholeSeries.get(v.instance);
-		return { search: v.search, filters: v.filters, arrange: v.arrange, ...(subtasks && model.SUBTASK_MODES.includes(subtasks) && { subtasks }), ...(dialog && { dialog }), ...(whole?.size && { allSeries: [...whole] }) };
+		const opened = openedRelations.get(v.instance);
+		return { search: v.search, filters: v.filters, arrange: v.arrange, ...(subtasks && model.SUBTASK_MODES.includes(subtasks) && { subtasks }), ...(dialog && { dialog }), ...(whole?.size && { allSeries: [...whole] }), ...(opened && { openedRelation: opened }) };
 	};
 
 	/** Saves and updates after a change the clock made since the last look. */
@@ -371,6 +385,8 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		const { instance } = ev;
 		const dialog = dialogs.get(instance);
 		const setDialog = (next: Dialog | undefined) => (next ? dialogs.set(instance, next) : dialogs.delete(instance));
+		// A section opened by the last add stays as the person leaves it from here on.
+		openedRelations.delete(instance);
 		const rowId = () => rowTask(p);
 		const t = now();
 		const name2 = (id: number) => `#${id}`;
@@ -598,8 +614,12 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				return true;
 			}
 			case "relate":
+			// A section's Add button, where the drawer's Related field can't take it.
+			case "add-related":
 				setDialog({ kind: "relate", from: model.findTask(data, rowId()).id, type: data.relationTypes[0]?.id ?? "", to: "" });
 				return false;
+			case "unrelate":
+				return removeRelation(model.findTask(data, rowId()), String(p?.item ?? ""), c, before);
 			// A relation followed from the drawer: select that task in the table.
 			// The Series section's planned next occurrence: made now, ahead of its date.
 			case "series-make-next": {
@@ -625,12 +645,11 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				if (!c.navigate("tasks", { select: String(task.id) })) throw new InvalidInput(`Find #${task.id} in the list.`);
 				return false;
 			}
-			case "open-task":
-			case "open-related": {
-				const id = name === "open-task" ? Number(String(p?.item ?? "").replace(/^rel:/, "")) : relatedId(String(p?.value ?? ""));
+			case "open-task": {
+				const { id } = relatedItemRef(String(p?.item ?? ""));
 				// The occurrence the drawer already shows: nothing to go to.
-				if (name === "open-task" && p?.list === "series" && id === rowId()) return false;
-				const task = model.findTask(data, id ?? Number.NaN);
+				if (p?.list === "series" && id === rowId()) return false;
+				const task = model.findTask(data, id);
 				// Where the sender sees it, maybe only as a parent standing in another group (`c<id>@<group>`).
 				const row = shownRow(ev.view, task.id, t);
 				if (!row) throw new InvalidInput(`#${task.id} is hidden by the search or filters.`);

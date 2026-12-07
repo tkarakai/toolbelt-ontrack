@@ -49,14 +49,18 @@ Subtasks menu), `ui.context-select` (context rows act as their task), `ui.sectio
 groups as pills), `ui.row-dot` (the overdue dot), `ui.pane-buttons` (the drawer's buttons),
 `ui.tag-multiple` (the Related field), `ui.heading-note` (the id above the drawer's name),
 `ui.cell-prefix` (the id pill before a task's name), `ui.list-open` (the drawer's relation
-lists), `ui.tag-open` (a Related pill's task is a link; on Toolbelt 0.3.22 and later its
-relation opens the picker), `ui.duration-field` (the Stalling settings), `ui.recurrence-field`
-(the Repeats field) and `ui.cell-suffix` (an occurrence's period after its name). Optional
+lists), `ui.duration-field` (the Stalling settings), `ui.recurrence-field`
+(the Repeats field), `ui.cell-suffix` (an occurrence's period after its name),
+`ui.collapsible-cards`, `ui.card-segments` and `ui.list-rail-dot` (the drawer's relation
+sections: closed until opened, a bar in the header, each row's dot its mark's color),
+`ui.tag-add-only` (the drawer's Related field is only its Add button) and `ui.focus-tag-key` (a
+section's Add opens the Related picker at its relation). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), and `ui.tag-create` adds New task to the drawer's Related picker. The package is portable JavaScript, uses SDK 0.13.1 (plugin
+[History](#history)), and `ui.tag-create` adds New task to the drawer's Related picker. The package is portable JavaScript, uses SDK 0.14.0 (plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
-the `recurrence` field and its rule helpers, `ui.cell-suffix`) and needs Toolbelt 0.16.2 or newer (`requires.host`; the release tooling probes
+the `recurrence` field and its rule helpers, `ui.cell-suffix`, card `segments`, list `railDot`,
+tags `addOnly`, `focusKey`) and needs Toolbelt 0.17.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Subtasks
@@ -138,7 +142,7 @@ archived or worked, the created/changed line and an Updates section with the `up
 and an editable `updates` timeline. The row's actions show as buttons below (`paneButtons`), in
 their groups: flow, edit, order, other, then danger (Delete). Pane events carry
 `rowId`; `editInPlace` in `src/plugin.ts` applies form fields (status runs the lifecycle; Schedule
-opens the Schedule dialog; `related` goes to `editRelations`), `add-update` with `text` adds an update, and `edit-update-text` edits
+opens the Schedule dialog; `related` goes to `addRelations`), `add-update` with `text` adds an update, and `edit-update-text` edits
 one. The row's Add update and the table's `enter` are `write-update` (a `view`), whose `focus` is
 the composer; the composer's own action is `add-update` (a `write`, with `text`), so an agent adding
 an update directly is asked once. `edit` focuses the name.
@@ -146,10 +150,13 @@ Both open their dialogs when the host sends them instead (the window too narrow 
 
 The Related field (`related`, in the drawer and the New task dialog) is a `tags` field whose keys
 are the relation types and their inverses (`~<type>`), `multiple` except Parent, and whose values
-are tasks as `#<id> <name>` (`relatedKeys`, `relatedEntries`, `relatedId`). `editRelations`
-diffs it: relations it no longer shows are removed (from whichever task holds them), new ones
-are made, one Undo for the change. `relate` focuses it (`focus: "related"`); the Relate dialog
-remains for narrow windows. In the drawer its `open` (`open-related`) follows a pill, and with
+are tasks as `#<id> <name>` (`relatedKeys`, `relatedEntries`, `relatedId`). In the drawer it is
+`addOnly`: only its Add button, with no pills (the relation sections below show them) and
+`value: []`. Each pick arrives on its own as `[{ key, value }]` and `addRelations` makes it (a
+relation the task already has stays; a new Parent replaces the old one), one Undo for the
+change; an agent setting the field adds each tag it names. In the New task dialog the field
+keeps its pills, as the dialog's draft. `relate` focuses it (`focus: "related"`); the Relate dialog
+remains for narrow windows. With
 `ui.tag-create` (optional; `View.createRelated`, added by `withNewRelated`) its `create`
 (`new-related`, "New task") starts a related task from a key's picker: the New task dialog opens
 named the typed search (`text`), its Related holding the drawer's task under the reversed key
@@ -161,9 +168,28 @@ the new task.
 (subtasks: `parentOf`, `setParent`, `forest`, the settled count, "All subtasks are settled"),
 `blocks`, read Needs / Needed for (`afterSettle`: "Ready" once everything a task needs is settled). A repeating task's occurrences aren't related: they name their
 series (see [Repeating tasks](#repeating-tasks)). `deleteRelationType` refuses them, Settings offers them
-only Edit, and `parseData` adds back one that's missing. The drawer's `familyCards` list them
-(Parent, Children and Needs, each with how many are settled, and Needed for) as `list`s whose items are `rel:<id>` with the task's
-state, id, labels, due date and dots; their `open` (`open-task`) and `open-related` both select
+only Edit, and `parseData` adds back one that's missing.
+
+The drawer's `relationCards` gives every relation the task has a section, by Related key
+(`sectionKeys`: `parent`, `~parent`, `~blocks`, `blocks`, then the other types in Settings order,
+each side of a two-sided type on its own). A section is a `collapsible` card (`relationSectionId`:
+`rel-parent`, `rel-children`, `rel-blocked-by`, `rel-blocks`, otherwise `rel-<key>`), closed
+until the person opens it; ToolBelt keeps that per task and card. Its tasks are grouped by
+`standingOf` (settled, with archived; moving: Working on, Scheduled, Watching; stalled; overdue;
+waiting: Inbox, To do), table order within each. The card's `segments` and each item's `railDot`
+are the same `SEGMENTS` mark per standing, in that order, so a row reads as its place in the
+bar. Its `description` and `descriptionTone` come from `relationSummary`: one task named,
+several counted, the most overdue (then stalled) one named after with "+n more", `warning`;
+all settled, `success`; Needs "Ready"; Needed for who waits, how many on nothing else, and
+when one is due before this task. The card's action (`add-related`) has `focus: "related"` and
+`focusKey` (the section's key), so ToolBelt opens the Related picker at that relation; sent
+instead (no Related field in reach), it opens the Relate dialog. Adding through the Related
+field sets `View.openedRelation` for that instance until its next event, and
+`withOpenedRelation` sends that section `open: true`, which opens it once. The section's `list`
+has items `rel:<id>@<key>` (`relatedItemId`, `relatedItemRef`; the Series list keeps `rel:<id>`)
+with the task's
+state, id, labels, due date and dots, and one action, `unrelate` (Remove relation, X; its event names the row as `item`), which
+removes that relation from whichever task holds it, with Undo. The list's `open` (`open-task`) selects
 the task's row (or a context row standing for it) with `navigate`, or say it's hidden by the
 search or filters. The row is looked up in the view of the instance that sent the event
 (`onEvent`'s `event.view`), so an agent's view decides for the agent. New task's dialog state carries `start` (`NewTaskStart`: the Workflow

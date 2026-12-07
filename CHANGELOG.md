@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **A task's relations each get a section of their own, and that's where you manage them.** Every relation a task has (Parent, Children, Needs, Needed for and your own types) is a section in its drawer, closed until you open it. Closed, it's one line that says how it stands: a small bar with a mark per task (green settled, gray being worked on, amber stalled, red overdue, an outline for not started) and a few words, such as `1 of 3 settled · #38 is 2d late`. Needs says `Ready` once everything is settled; Needed for says who is waiting, how many on nothing else, and warns when one is due before this task.
+- Open, a section lists its tasks in the bar's order, each one's dot on the section's line the color of its mark. A row's **Remove relation** button (or X) takes the relation off, with Undo; the section's **+** opens the Related picker already set to that relation, where **New task** makes one on the spot. A section opens by itself when you add to it.
+- **Related** in the drawer is now only its **+ Add** button: the relations no longer repeat there as pills.
+- Requires ToolBelt 0.17.0 (SDK 0.14.0).
 
 ## 0.20.2 — 2026-12-06
 - **Each occurrence of a repeating task names its period** in a gray ↻ pill, so two occurrences of one series no longer look the same: `2026` and `2027` for a yearly rule, `Dec 2026` for a monthly one, `Dec 7` for weekly and daily ones. It sits right after the name on table rows, in the quick view and in the drawer's Series and relation lists, and shows beside the id above the drawer's name and in the toast that says an occurrence was made. It replaces the repeat mark; its tooltip still gives the rule and the occurrence number.

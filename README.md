@@ -147,18 +147,15 @@ The details drawer edits the selected task in place; there's no dialog to open. 
   saves, Esc puts it back.
 - **Repeats**, after Due, with **Next one** and **Appears** once it repeats, and a **Series**
   section further down: see [Repeating tasks](#repeating-tasks).
-- **Workflow**, **Due**, **Labels** and **Related**, which read as text until you point at them:
-  pick a workflow state (Schedule asks until when), a due date, or add, change and remove label
-  pills. Related works like Labels: **+ Add**, pick the relation (Parent, Child, Needs…), then
-  search for the task; × removes one. Each change offers Undo. On a Related pill, click the
-  task (#12 Its name) to go to it, or the relation ("Needs:") to pick another task. When the
-  task doesn't exist yet, **New task** under the list (on ToolBelt 0.15.0 and later) opens the New
-  task dialog named what you typed, already related the other way round (Needs here reads
-  Needed for there); saving it adds the task and the relation, and this task stays selected.
-- The task's **Parent**, **Children** (with how many are settled), **Needs** (with how many
-  are settled) and **Needed for**,
-  when it has any, each as a list showing what the table shows: state, ID, name, labels, due date
-  and dots. Click one (or ↵ on it) to go to that task in the list; the drawer follows.
+- **Workflow**, **Due** and **Labels**, which read as text until you point at them: pick a
+  workflow state (Schedule asks until when), a due date, or add, change and remove label pills.
+- **Related**, an **+ Add** button: pick the relation (Parent, Child, Needs…), then search for
+  the task. Each change offers Undo. When the task doesn't exist yet, **New task** under the list
+  opens the New task dialog named what you typed, already related the other way round (Needs
+  here reads Needed for there); saving it adds the task and the relation, and this task stays
+  selected. What a task is related to shows further down, a section per relation.
+- A section for each relation the task has: its **Parent**, **Children**, **Needs** and
+  **Needed for**, then your own relation types. See [Relation sections](#relation-sections).
 - The **description**, formatted: click it or press ↵ on it to edit the Markdown; leaving it or
   ⌘↵ saves, Esc puts it back.
 - A quiet line when it's archived or has time worked.
@@ -453,6 +450,36 @@ A fresh install has Project and Status coloring each value, isPersonal, and Prio
 its values (Status: Todo, In progress, Blocked; done is Settled). Colors show on pills, filter
 dots, details and in the task editor's value picker. Deleting a label removes it from every
 task.
+
+### Relation sections
+
+In a task's drawer, each relation it has is a section of its own, closed until you open it
+(ToolBelt remembers which you opened, per task). Closed, a section is one line that says how it
+stands:
+
+- A **bar** with one mark per related task: green for settled (archived counts), gray for being
+  worked on (Working on, Scheduled, Watching), amber for stalled, red for overdue, and an outline
+  for not started. Past ten tasks, marks of a kind merge into stretches.
+- A **line of words**: the task itself when there's one (`#30 Q1 activation push`), otherwise a
+  count (`1 of 3 settled`, `All 3 settled`), followed by the task most in trouble (`#38 is 2d
+  late`, `+1 more` for the rest), in amber. **Needs** says `Ready` in green once everything is
+  settled. **Needed for** says who is held up: `2 waiting · 1 only on this` (the one that needs
+  nothing else), and in amber when one of them is due before this task is (`#51 is due Tomorrow,
+  before this`).
+
+Open, a section lists its tasks with what the table shows: state, ID, name, labels, due date and
+dots. They come in the bar's order (settled, being worked on, stalled, overdue, not started;
+your list's order within each), and each task's dot on the section's line has its mark's color,
+so a row reads as its place in the bar. On a row:
+
+- Click it (or ↵) to go to that task in the list; the drawer follows.
+- Its **Remove relation** button (or **X** on the selected row) takes the relation off both
+  tasks, with Undo.
+
+The section's **+** opens the Related picker already set to that relation (**Add to
+Children…**), where **New task** makes one on the spot. On Parent it reads **Change parent…**: a
+task has one parent, so picking another replaces it. A section opens by itself when you add to
+it, and goes away with its last relation.
 
 ### Relations
 
