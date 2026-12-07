@@ -26,7 +26,11 @@ plus the `quick` surface. Task row ids are the task id as a string on both the t
 list, so selection hands off between them. Label rows are `l<id>`, relation type rows `r<id>`.
 The Tasks table (id `tasks`) declares `appearance: "document"`, `selectEvents`, `paneButtons`
 and, while anything groups, `sections` and `reorder`; New task has key N. Its columns are the
-name (the task id as its `prefix` pill), Due and When. An overdue task's red dot is `Row.dot`. The sections come from the filter
+name (the task id as its `prefix` pill), Due and Idle (key `idle`: `idleCell`, the time since
+`touched`, else `created`, in words that keep for an hour; Working on and Stalled use the stall
+clock). The moment a state turns on (back, working since, stalled since, settled, the next
+check-in) is on the name cell's `sub` (`rowSub`), not a column. The plugin redraws on the hour,
+which also moves due groups on at midnight. An overdue task's red dot is `Row.dot`. The sections come from the filter
 row (see [Filters and grouping](#filters-and-grouping)): with the default Status grouping they
 are inbox, progressing (no rows of its own; sub-sections todo, working, stalled, snoozed, watching), settled and,
 when Archived is shown, archived, with the same ids as before. `snoozed` is shown as Scheduled; its
@@ -281,7 +285,7 @@ Saving moves it to Watching, which counts the check and logs it as an update. Fr
 shows in the main window. A drop into Watching of such a task opens the same dialog.
 
 The quick view is a `stack`: a one-line `quick-task` composer (N) that adds to the Inbox, then the
-`focus` list (Inbox, then To do, Working on and Stalled, in table order; each item's `icon` is its state's from `STATE_ICONS`, the one icon per state and group that headers, drop targets and the When column also use; and
+`focus` list (Inbox, then To do, Working on and Stalled, in table order; each item's `icon` is its state's from `STATE_ICONS`, the one icon per state and group that headers, drop targets and the Idle column's warning also use; and
 its only `dot` and its red `titleStyle` mark overdue), whose items offer `add-update` with `input` (U), `accept` (T, Inbox items), `snooze` (Z),
 `watch` (W, on tasks back from a check-in; opens the main window), Z also on tasks being worked
 on, and the lifecycle actions. A stalled task offers `add-update` (U, its next step), `unstall`

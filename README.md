@@ -59,6 +59,13 @@ keeps room for a real agent later.
   arrived, a check-in came due (spelled out: who it's waiting on, for how long, the last check and how
   often), it stalled or is still stalled, its due date is near or arrived, everything it needs was settled, or all its subtasks were settled. Keeping a
   task open for about two seconds marks it read. Nothing settles on its own.
+- **Columns.** Task, Due and **Idle**: how long since real work on the task (starting work, an
+  update, or a change to its name, description or due date), or since it was made: `3 days`,
+  `under an hour`. In the Inbox it's how long a task has waited for you. Working on and Stalled
+  count the way stalling does and turn amber; Scheduled and Watching are waiting on purpose, so
+  theirs is muted; Settled and Archived have none. The moment a state turns on is spelled out on
+  the row's second line, before the description's first line: `Back Mon, Dec 14, 9:00 AM`,
+  `Working since today, 10:20 AM`, `Stalled since Mon, Dec 7, 9:00 AM`, `Settled Nov 30, 4:00 PM`.
 - Search matches names, descriptions, updates and label values.
 - The **details drawer** is where you edit a task: see [Editing in the drawer](#editing-in-the-drawer).
 - **Settings** (⌘S) defines labels (with color swatches) and relation types, each table with its
@@ -375,8 +382,8 @@ has ended, the section says how. A long series lists ten around this one (the tw
 Some tasks you start, then stop touching: still yours, still chosen, but not happening. Working
 on should mean *now*, so those move to **Stalled**, under Progressing, where you can see them.
 
-- **Amber first.** A task in Working on without an update or edit for 2 days says so in its When
-  column, in amber (`Untouched 2 days`), and its drawer has a *Stalls soon* section saying when.
+- **Amber first.** A task in Working on without an update or edit for 2 days turns its Idle
+  column amber (`2 days`), and its drawer has a *Stalls soon* section saying when.
 - **Then it stalls.** After 3 days it moves to Stalled, unread, saying why: `Stalled · untouched
   3 days · stalled 2× before`. Its work session ends, so time worked stays honest. **⇧P** (Mark
   stalled, or a drag into Stalled) stalls a task yourself, read.
@@ -425,8 +432,8 @@ Settled included. The Watch dialog asks:
 - **First check-in** (or **Check in on**): a week from today at 9:00 by default, with quick picks.
   Repeats keep its day and time (monthly on the 31st falls on the last day of shorter months).
 
-A watched row reads `Waiting on Cobra team · 3 weeks · every week · checked 2×`, with its next
-check-in in the When column. When a check-in comes due, the task goes back to the top of To do,
+A watched row reads `Waiting on Cobra team · 3 weeks · next check Thu, Dec 10, 9:00 AM · every
+week · checked 2×`. When a check-in comes due, the task goes back to the top of To do,
 unread, saying why: `Time to check in · waiting on Cobra team for 3 weeks · last checked 7
 days ago · every week`. It stays watched, marked with an eye. Then:
 

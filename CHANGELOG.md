@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **The list's When column is now Idle**, with one meaning on every row: how long since real work on the task (`3 days`, `under an hour`). In the Inbox that's how long a task has waited for you; Working on and Stalled turn amber as before, Scheduled and Watching are muted, Settled and Archived leave it empty. When was a different moment per state (last edited, working since, back on, next check-in, settled), told apart only by an icon.
+- **The moment a state turns on is now spelled out on the row's second line**, ahead of the description: `Back Mon, Dec 14, 9:00 AM`, `Working since today, 10:20 AM`, `Stalled since Mon, Dec 7, 9:00 AM · stalled 2×`, `Settled Nov 30, 4:00 PM`, and a watched task's line names its next check-in.
 
 ## 0.22.0 — 2026-12-07
 - **A calmer, tidier task drawer.** The description now sits right under the task's name, set in beside a thin line, ahead of Workflow, Due and Labels. Every section (Series, Stalled, each relation, Updates and History) starts closed and sums itself up on the right of its title, so a closed drawer still says how things stand: Series names this occurrence and the next date (`No. 3 of 10 · next Mon, Dec 14`), Stalled how long it's been untouched, Updates how many there are and when the latest was written, History when the task was last updated.
