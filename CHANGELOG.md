@@ -2,6 +2,7 @@
 
 ## Unreleased
 - The list's **Idle** column is now headed **Idle for**, which says what its durations mean (`Idle for 3 days`).
+- **The drawer no longer loses why a task came back.** A task a check-in, a schedule ending or a reopen brought back to the Inbox or To do used to show its blue *New ·* line for under two seconds, until it was marked read. Now the line stays: once the task is read it turns muted and says how long ago it came back (`Time to check in · waiting on Cobra team for 6 days · … · 2 days ago`). It goes away when the task moves again.
 
 ## 0.23.0 — 2026-12-07
 - **The list's When column is now Idle**, with one meaning on every row: how long since real work on the task (`3 days`, `under an hour`). In the Inbox that's how long a task has waited for you; Working on and Stalled turn amber as before, Scheduled and Watching are muted, Settled and Archived leave it empty. When was a different moment per state (last edited, working since, back on, next check-in, settled), told apart only by an icon.
