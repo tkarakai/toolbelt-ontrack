@@ -22,7 +22,7 @@ afterEach(() => {
 	expect(invalid).toEqual([]);
 });
 
-const CAPS = ["ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate"];
+const CAPS = ["ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "move-on"];
 
 async function start(initial: Data = seed()) {
 	const saved: Data[] = [];
@@ -1818,4 +1818,24 @@ test("work and resume each do only their own job: resume only opens the next ste
 	expect(await agent("save", { dialog: "updates" })).toMatchObject({ handled: true });
 	expect(saved.length).toBe(writes + 1);
 	expect(state()).toBe("working");
+});
+
+test("sending a task out of the way moves the list on; moves you keep working with don't", async () => {
+	const { event } = await start(fixture());
+	// Into To do and back to the Inbox: still yours to look at.
+	expect((await event("accept", { rowId: "1" })).movedOn).toEqual([]);
+	expect((await event("inbox", { rowId: "1" })).movedOn).toEqual([]);
+	// Watch… and Schedule… move on once their dialog saves, not when it opens.
+	expect((await event("watch", { rowId: "1" })).movedOn).toEqual([]);
+	expect((await event("save", { dialog: "watch" })).movedOn).toEqual(["1"]);
+	await event("snooze", { rowId: "2" });
+	expect((await event("save", { dialog: "snooze" })).movedOn).toEqual(["2"]);
+	expect((await event("snooze:3h", { rowId: "3" })).movedOn).toEqual(["3"]);
+	// Keep watching a task a check-in brought back: the same dialog, the same move on.
+	await event("unwatch", { rowId: "1" });
+	await event("watch", { rowId: "1" });
+	expect((await event("save", { dialog: "watch" })).movedOn).toEqual(["1"]);
+	await event("wake", { rowId: "2" });
+	expect((await event("settle", { rowId: "2" })).movedOn).toEqual(["2"]);
+	expect((await event("archive", { rowId: "2" })).movedOn).toEqual(["2"]);
 });
