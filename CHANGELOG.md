@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.22.0 — 2026-12-07
 - **A calmer, tidier task drawer.** The description now sits right under the task's name, set in beside a thin line, ahead of Workflow, Due and Labels. Every section (Series, Stalled, each relation, Updates and History) starts closed and sums itself up on the right of its title, so a closed drawer still says how things stand: Series names this occurrence and the next date (`No. 3 of 10 · next Mon, Dec 14`), Stalled how long it's been untouched, Updates how many there are and when the latest was written, History when the task was last updated.
 - The **update box stays visible** under Updates even while the section is closed, so ↵ on a task can always write one.
 - **History ends with when the task was created**, in the same day-and-time style as its other entries. The separate *Created … · changed …* line is gone.
