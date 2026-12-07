@@ -7,7 +7,7 @@
 // mark tasks unread, and only a hidden task moves when time comes, to its home: To do once you
 // accepted it, else the Inbox. Time stalls a task left untouched; nothing settles a task but you.
 import { isRecurrence, type Recurrence } from "@toolbelt/sdk";
-import { addTask, addUpdate, CADENCE_UNITS, deleteTask as dropTask, dueAt, findTask, InvalidInput, parentOf, repeatingIn, ruleDateAfter, shiftDate, type Cadence, type Data, type Order, type Series, type StallSettings, type Task, type TaskState, type Watch } from "./model";
+import { addTask, addUpdate, CADENCE_UNITS, MAX_STALL_MINUTES, deleteTask as dropTask, dueAt, findTask, InvalidInput, parentOf, repeatingIn, ruleDateAfter, shiftDate, type Cadence, type Data, type Order, type Series, type StallSettings, type Task, type TaskState, type Watch } from "./model";
 
 export const ME = "me";
 
@@ -645,18 +645,70 @@ export function dueRemindsAt(data: Data, task: Task): number | undefined {
 	const s = data.dueSoon;
 	if (!s.on || !task.due || task.archived || (task.state !== "inbox" && task.state !== "todo")) return undefined;
 	const due = dueAt(task.due);
-	const start = due - s.before * MINUTE;
+	const start = dueWindowStart(task.due, warnWindow(data, task));
 	const last = task.dueRemindedAt;
 	const at = last === undefined || last < start ? start : s.remindEvery === null ? undefined : last + s.remindEvery * MINUTE;
 	return at !== undefined && at < due ? at : undefined;
 }
 
-/** A task not started yet whose due date is near (inside the reminder window): its Due cell turns amber. */
+/**
+ * When a due date's reminder window opens, `before` minutes ahead: of its time, or for a date
+ * without one, of the start of its day, counting whole days on the calendar (3 days before
+ * Dec 10 opens Dec 7 at midnight, as the row says "In 3 days").
+ */
+export function dueWindowStart(due: string, before: number): number {
+	const [day, time] = due.split("T") as [string, string?];
+	if (time) return dueAt(due) - before * MINUTE;
+	const [y, m, d] = day.split("-").map(Number);
+	const days = Math.floor(before / DAY_MINUTES);
+	return new Date(y!, m! - 1, d! - days).getTime() - (before - days * DAY_MINUTES) * MINUTE;
+}
+const DAY_MINUTES = 24 * 60;
+
+/**
+ * How long before its due date a task starts warning, in minutes: its own `warnBefore`, else
+ * halfway from when it got that date (`dueSince`, else `created`) to the date, but never less than
+ * Settings' Start warning nor more than 30 days. For a date without a time, whole days (rounded), counted to
+ * the start of its day. A task that's been in front of you 2 weeks warns for the last week.
+ */
+export function warnWindow(data: Data, task: Task): number {
+	if (task.warnBefore !== undefined) return task.warnBefore;
+	return autoWarnWindow(data, task);
+}
+
+/** The window `warnWindow` works out when the task sets none. */
+export function autoWarnWindow(data: Data, task: Task): number {
+	const min = data.dueSoon.before;
+	if (!task.due) return min;
+	const timed = task.due.includes("T");
+	const since = task.dueSince ?? task.created;
+	const target = timed ? dueAt(task.due) : dueWindowStart(task.due, 0);
+	let half = Math.floor((target - since) / 2 / MINUTE);
+	if (!timed) half = Math.round(half / DAY_MINUTES) * DAY_MINUTES;
+	return Math.min(MAX_STALL_MINUTES, Math.max(min, half));
+}
+
+/** When a task's warning starts (its title and Due cell turn amber), with reminders on and a due date. */
+export function warnsAt(data: Data, task: Task): number | undefined {
+	return data.dueSoon.on && task.due ? dueWindowStart(task.due, warnWindow(data, task)) : undefined;
+}
+
+/**
+ * An open task whose due date is near (inside the reminder window): its title and Due cell turn
+ * amber, in every workflow state, until it's settled (or archived) or overdue.
+ */
 export function dueWarning(data: Data, task: Task, now: number): boolean {
 	const s = data.dueSoon;
-	if (!s.on || !task.due || task.archived || (task.state !== "inbox" && task.state !== "todo")) return false;
-	const due = dueAt(task.due);
-	return now < due && now >= due - s.before * MINUTE;
+	if (!s.on || !task.due || task.archived || task.state === "settled") return false;
+	return now < dueAt(task.due) && now >= warnsAt(data, task)!;
+}
+
+/** Whether an open task's due date started nearing after `from`, up to `to`: its row needs drawing again. */
+export function warnsSince(data: Data, from: number, to: number): boolean {
+	return data.tasks.some((t) => {
+		const at = !t.archived && t.state !== "settled" ? warnsAt(data, t) : undefined;
+		return at !== undefined && at > from && at <= to;
+	});
 }
 
 // ── things that happen on their own ─────────────────────────────────────
@@ -675,6 +727,8 @@ export function tick(data: Data, now: number): boolean {
 		const due = task.due && task.dueAnnounced !== task.due && dueAt(task.due) <= now ? task.due : undefined;
 		if (task.state === "snoozed" && (task.snoozedUntil! <= now || due)) {
 			transition(data, task.id, homeOf(task), { reason: due ? "Due now" : startReason(task, now) }, now);
+			// Its reason already says how soon it's due: that counts as this reminder.
+			if (task.due) task.dueRemindedAt = now;
 			changed = true;
 		} else if (task.state === "watching" && ((task.watch?.next !== undefined && task.watch.next <= now) || due)) {
 			const reason = due ? `Due now · ${watchingFor(task.watch!, now)}` : checkInReason(task.watch!, now);
@@ -717,6 +771,8 @@ export function nextWake(data: Data, now: number): number | undefined {
 			t.state === "watching" ? t.watch?.next : undefined,
 			t.due && t.dueAnnounced !== t.due ? dueAt(t.due) : undefined,
 			dueRemindsAt(data, t),
+			// Its title and Due cell turn amber.
+			warnsAt(data, t),
 			stallsAt(data, t),
 			remindsAt(data, t),
 		];
@@ -822,6 +878,10 @@ function planNext(data: Data, s: Series, now: number) {
 /** A fresh task like `src` (name, description, labels), due `due`, in To do and unread for `reason`. */
 function freshCopy(data: Data, src: Task, due: string | undefined, reason: string, now: number): Task {
 	const t = addTask(data, { name: src.name, due: due ?? "", desc: src.desc, labels: { ...src.labels } }, now);
+	// Occurrences and their subtasks warn as early as the one they're copied from was set to.
+	if (src.warnBefore !== undefined) t.warnBefore = src.warnBefore;
+	// Its reason says how soon it's due: that counts as a reminder.
+	if (t.due) t.dueRemindedAt = now;
 	transition(data, t.id, "todo", { reason: [reason, t.due ? dueIn(t.due, now) : undefined].filter(Boolean).join(" · ") }, now);
 	return t;
 }

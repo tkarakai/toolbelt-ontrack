@@ -603,19 +603,23 @@ describe("due-date reminders", () => {
 		expect(life.dueWarning(d, t, at(18, 17))).toBe(false);
 	});
 
-	test("only the Inbox and To do remind; a new due date starts over; settings change or stop it", () => {
+	test("only the Inbox and To do remind, but every open task warns until it's settled; a new due date starts over; settings change or stop it", () => {
 		expect(life.dueRemindsAt(due("inbox").d, due("inbox").t)).toBe(at(15, 17));
-		for (const state of ["working", "snoozed", "settled"] as const) {
+		for (const state of ["working", "snoozed", "watching"] as const) {
 			const { d, t } = due(state);
 			expect(life.dueRemindsAt(d, t)).toBeUndefined();
-			expect(life.dueWarning(d, t, at(17))).toBe(false);
+			expect(life.dueWarning(d, t, at(17))).toBe(true);
 		}
+		const settled = due("settled");
+		expect(life.dueRemindsAt(settled.d, settled.t)).toBeUndefined();
+		expect(life.dueWarning(settled.d, settled.t, at(17))).toBe(false);
 		const { d, id, t } = due();
 		life.tick(d, at(16));
 		expect(t.dueRemindedAt).toBe(at(16));
 		m.updateTask(d, id, { name: "taxes", due: "2026-11-25", desc: "", labels: {} }, at(16));
 		expect(t.dueRemindedAt).toBeUndefined();
-		expect(life.dueRemindsAt(d, t)).toBe(new Date(2026, 10, 23).getTime() - 1);
+		// A date without a time, set 8½ days ahead: halfway, in whole days (4), before the start of its day.
+		expect(life.dueRemindsAt(d, t)).toBe(new Date(2026, 10, 21).getTime());
 		m.setDueSoon(d, { before: 7 * 24 * 60, remindEvery: null });
 		life.tick(d, at(19));
 		expect(t.unreadReason).toBe("Due in 6 days · not started");
@@ -623,5 +627,44 @@ describe("due-date reminders", () => {
 		m.setDueSoon(d, { on: false });
 		expect(life.dueWarning(d, t, at(24))).toBe(false);
 		expect(() => m.setDueSoon(d, { before: 30 })).toThrow("Reminders start 1 hour to 30 days before a task is due.");
+	});
+});
+
+describe("due-date warning window", () => {
+	test("a date without a time counts whole days back from the start of its day; a time, from that time", () => {
+		expect(life.dueWindowStart("2026-12-10", 3 * 24 * 60)).toBe(new Date(2026, 11, 7).getTime());
+		expect(life.dueWindowStart("2026-12-10", 14 * 24 * 60)).toBe(new Date(2026, 10, 26).getTime());
+		expect(life.dueWindowStart("2026-12-10", 4 * 60)).toBe(new Date(2026, 11, 9, 20).getTime());
+		expect(life.dueWindowStart("2026-12-10T17:00", 3 * 24 * 60)).toBe(new Date(2026, 11, 7, 17).getTime());
+		// Across the end of daylight saving time (Nov 1 2026), still midnight.
+		expect(life.dueWindowStart("2026-11-03", 3 * 24 * 60)).toBe(new Date(2026, 9, 31).getTime());
+	});
+
+	test("automatic: a task in front of you 2 weeks warns for the last week; its own Warn wins; the clock wakes for it", () => {
+		const { d, ids } = setup(["Dayton Property Tax"]);
+		const id = ids[0]!;
+		const day = (n: number, h = 0) => new Date(2026, 11, n, h).getTime();
+		// Appeared Nov 26, 14 days before it's due on Dec 10.
+		m.updateTask(d, id, { name: "Dayton Property Tax", due: "2026-12-10", desc: "", labels: {} }, new Date(2026, 10, 26, 9).getTime());
+		const t = m.findTask(d, id);
+		expect(life.warnWindow(d, t)).toBe(7 * 24 * 60);
+		expect(life.warnsAt(d, t)).toBe(day(3));
+		expect(life.dueWarning(d, t, day(3) - 1)).toBe(false);
+		expect(life.dueWarning(d, t, day(3))).toBe(true);
+		life.transition(d, id, "working", {}, day(5));
+		expect(life.dueWarning(d, t, day(8))).toBe(true);
+		expect(life.warnsSince(d, day(2, 23), day(3))).toBe(true);
+		expect(life.warnsSince(d, day(3), day(3, 1))).toBe(false);
+		// Its own: 3 days, from Dec 7 at midnight.
+		m.setWarnBefore(d, id, 3 * 24 * 60, day(1));
+		expect(life.warnsAt(d, t)).toBe(day(7));
+		m.setWarnBefore(d, id, null, day(1));
+		expect(life.warnsAt(d, t)).toBe(day(3));
+		expect(() => m.setWarnBefore(d, id, 30, day(1))).toThrow("A task warns 1 hour to 30 days before it's due.");
+		// Never less than Settings' Start warning, never more than 30 days.
+		m.updateTask(d, id, { name: "Dayton Property Tax", due: "2026-12-11", desc: "", labels: {} }, day(9));
+		expect(life.warnWindow(d, t)).toBe(3 * 24 * 60);
+		m.updateTask(d, id, { name: "Dayton Property Tax", due: "2027-12-10", desc: "", labels: {} }, day(9));
+		expect(life.warnWindow(d, t)).toBe(30 * 24 * 60);
 	});
 });

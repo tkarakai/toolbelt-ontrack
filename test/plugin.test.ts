@@ -239,11 +239,12 @@ test("due dates near: the Due cell turns amber and the task is reminded, as Sett
 	expect(rows().find((r) => r.id === "1").cells.due.tone).toBeUndefined();
 	clock = new Date(2026, 10, 14, 17, 0).getTime();
 	await event("search", { query: "" });
-	expect(rows().find((r) => r.id === "1")).toMatchObject({ unread: true, cells: { due: { tone: "warning" }, name: { sub: "Due in 3 days · not started" } } });
-	// Started: no amber, no reminders.
+	expect(rows().find((r) => r.id === "1")).toMatchObject({ unread: true, cells: { due: { tone: "warning", text: "In 3 days" }, name: { tone: "warning", sub: "Due in 3 days · not started" } } });
+	// Started, or moved anywhere else, it stays amber, title and Due together, until it's settled.
 	await event("work", { rowId: "1" });
-	expect(rows().find((r) => r.id === "1").cells.due.tone).toBeUndefined();
+	expect(rows().find((r) => r.id === "1").cells).toMatchObject({ due: { tone: "warning" }, name: { tone: "warning" } });
 	await event("done", { rowId: "1" });
+	expect(rows().find((r) => r.id === "1").cells).toMatchObject({ due: { tone: "warning" }, name: { tone: "warning" } });
 	// Settings change it at once; off, the rest of the section hides.
 	await event("field", { form: "dueSoon", field: "before", value: 7 * 1440 }, "screen:labels");
 	expect(saved.at(-1)!.dueSoon.before).toBe(7 * 1440);
@@ -254,6 +255,22 @@ test("due dates near: the Due cell turns amber and the task is reminded, as Sett
 	await event("field", { form: "dueSoon", field: "on", value: false }, "screen:labels");
 	expect(form().fields.map((f: any) => f.id)).toEqual(["on"]);
 	expect(rows().find((r) => r.id === "1").cells.due.tone).toBeUndefined();
+});
+
+test("the drawer's Warn field: automatic says when it turns amber; a task's own time wins and is recorded", async () => {
+	const { saved, event } = await start(fixture());
+	const warn = () => paneNode("1", "task").fields.find((f: any) => f.id === "warnBefore");
+	expect(warn()).toBeUndefined();
+	// Due Sat Nov 28, set two weeks ahead: amber for the last week.
+	await event("field", { form: "task", field: "due", value: "2026-11-28", rowId: "1" });
+	expect(warn()).toMatchObject({ type: "duration", label: "Warn", value: null, none: "Automatic (7 days before)" });
+	expect(warn().description).toBe("Amber from Sat, Nov 21 · halfway from when it got its date, at least 3 days");
+	await event("field", { form: "task", field: "warnBefore", value: 15 * 1440, rowId: "1" });
+	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)!.warnBefore).toBe(15 * 1440);
+	expect(rows().find((r) => r.id === "1").cells).toMatchObject({ name: { tone: "warning" }, due: { tone: "warning", text: "In 2 weeks" } });
+	await event("field", { form: "task", field: "warnBefore", value: null, rowId: "1" });
+	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)!.warnBefore).toBeUndefined();
+	expect(rows().find((r) => r.id === "1").cells.name.tone).toBeUndefined();
 });
 
 test("a repeating task: set in the drawer, its series shown on every occurrence, which are made when their date comes", async () => {
