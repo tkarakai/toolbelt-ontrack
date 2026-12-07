@@ -59,7 +59,7 @@ keeps room for a real agent later.
   arrived, a check-in came due (spelled out: who it's waiting on, for how long, the last check and how
   often), it stalled or is still stalled, its due date is near or arrived, everything it needs was settled, or all its subtasks were settled. Keeping a
   task open for about two seconds marks it read. Nothing settles on its own.
-- **Columns.** Task, Due and **Idle**: how long since real work on the task (starting work, an
+- **Columns.** Task, Due and **Idle for**: how long since real work on the task (starting work, an
   update, or a change to its name, description or due date), or since it was made: `3 days`,
   `under an hour`. In the Inbox it's how long a task has waited for you. Working on and Stalled
   count the way stalling does and turn amber; Scheduled and Watching are waiting on purpose, so
@@ -383,7 +383,7 @@ Some tasks you start, then stop touching: still yours, still chosen, but not hap
 on should mean *now*, so those move to **Stalled**, under Progressing, where you can see them.
 
 - **Amber first.** A task in Working on without an update or edit for 2 days turns its Idle
-  column amber (`2 days`), and its drawer has a *Stalls soon* section saying when.
+  for column amber (`2 days`), and its drawer has a *Stalls soon* section saying when.
 - **Then it stalls.** After 3 days it moves to Stalled, unread, saying why: `Stalled · untouched
   3 days · stalled 2× before`. Its work session ends, so time worked stays honest. **⇧P** (Mark
   stalled, or a drag into Stalled) stalls a task yourself, read.

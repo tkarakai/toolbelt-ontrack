@@ -754,7 +754,7 @@ export function stallLine(data: Data, task: Task, now: number) {
 export const idleText = (ms: number) => (ms < 3_600_000 ? "under an hour" : ms < 86_400_000 ? span(ms) : duration(ms));
 
 /**
- * The Idle column: how long since real work on the task (its `touched`, else when it was made),
+ * The Idle for column (key `idle`): how long since real work on the task (its `touched`, else when it was made),
  * one meaning on every open row. Working on and Stalled count the way stalling does (weekends
  * as set) and turn amber with the stalled icon once it's time to warn; Scheduled and Watching
  * are waiting on purpose, so theirs is muted. Settled and archived tasks have none.
@@ -1459,7 +1459,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 					// The first column titles the details drawer, so it's the name.
 					{ key: "name", title: "Task", grow: true },
 					{ key: "due", title: "Due", width: 176, priority: 2 },
-					{ key: "idle", title: "Idle", width: 120, priority: 3 },
+					{ key: "idle", title: "Idle for", width: 120, priority: 3 },
 				],
 				appearance: "document",
 				...(sections.length && { sections, reorder: true }),
