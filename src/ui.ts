@@ -193,20 +193,21 @@ export const TASK_CATALOG = "tasks";
 
 /**
  * Every task as the Related pickers draw it (`ui.rich-tag-picker`), sent once on the page: its
- * state icon, id and name, its due date (red when overdue), its state and labels on the second
+ * state icon, id and name, its due date (red when overdue, amber as it nears), its state and labels on the second
  * line, and its description for the search. Open tasks first, then settled, then archived.
  */
 export function taskCatalog(data: Data, now: number): TagCatalog {
 	const details = Object.fromEntries(
 		data.tasks.map((t) => {
 			const status = statusOf(t);
+			const dueColor = dueTone(data, t, now);
 			const tone = t.archived ? undefined : t.state === "working" ? ("info" as const) : t.state === "stalled" ? ("warning" as const) : t.state === "settled" ? ("success" as const) : undefined;
 			const detail: TagValueDetail = {
 				title: t.name,
 				prefix: { text: `#${t.id}` },
 				icon: status === "archived" ? "archive" : STATE_ICONS[t.state],
 				...(tone && { iconTone: tone }),
-				...(t.due && { meta: friendlyDue(t.due, now), ...(isOverdue(t, now) && { metaTone: "danger" as const }) }),
+				...(t.due && { meta: friendlyDue(t.due, now), ...(dueColor && dueColor !== "muted" && { metaTone: dueColor }) }),
 				sub: stateLabel(data, t, now),
 				...(tags(data, t).length && { tags: tags(data, t) }),
 				group: t.archived ? "archived" : t.state === "settled" ? "settled" : "open",
@@ -538,16 +539,75 @@ const overdueDot = (task: Task, now: number) => (isOverdue(task, now) ? { color:
 
 /** "Today", "Tomorrow", "Yesterday", "Fri, Nov 20" or "Fri, Nov 20, 2027", with the time after a dot. */
 export function friendlyDue(due: string, now: number): string {
+	const days = calendarDays(due, now);
+	return dueDate(due, now, days === 0 ? "Today" : days === 1 ? "Tomorrow" : days === -1 ? "Yesterday" : undefined);
+}
+
+/** A due date as a date, never Today or Tomorrow: "Thu, Dec 10", "Fri, Nov 20, 2027 · 5:00 PM". */
+export const absoluteDue = (due: string, now: number) => dueDate(due, now);
+
+function dueDate(due: string, now: number, name?: string): string {
 	const [day, time] = due.split("T") as [string, string?];
 	const [y, mo, d] = day.split("-").map(Number);
 	const date = new Date(y!, mo! - 1, d!);
-	const today = new Date(now);
-	const days = Math.round((date.getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86_400_000);
-	const name =
-		days === 0 ? "Today" : days === 1 ? "Tomorrow" : days === -1 ? "Yesterday" : date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", ...(date.getFullYear() !== today.getFullYear() && { year: "numeric" }) });
+	name ??= date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", ...(date.getFullYear() !== new Date(now).getFullYear() && { year: "numeric" }) });
 	if (!time) return name;
 	const [h, mi] = time.split(":").map(Number);
 	return `${name} · ${new Date(2000, 0, 1, h, mi).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+}
+
+/** Days on the calendar from today to a due date's day: 0 today, 1 tomorrow, -1 yesterday. */
+function calendarDays(due: string, now: number): number {
+	const [y, mo, d] = due.split("T")[0]!.split("-").map(Number);
+	const today = new Date(now);
+	return Math.round((new Date(y!, mo! - 1, d!).getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86_400_000);
+}
+
+const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+
+/**
+ * The time between today and a due date's day in the largest unit that reads well, never
+ * rounded up: "3 days" (to 13), "2 weeks" (to 8), "4 months" (whole months on the calendar, to
+ * 11), "1 year".
+ */
+function daysSpan(due: string, now: number): string {
+	const days = Math.abs(calendarDays(due, now));
+	if (days < 14) return plural(Math.max(1, days), "day");
+	const [y, mo, d] = due.split("T")[0]!.split("-").map(Number);
+	const t = new Date(now);
+	const [a, b] = calendarDays(due, now) > 0 ? [[t.getFullYear(), t.getMonth() + 1, t.getDate()], [y!, mo!, d!]] : [[y!, mo!, d!], [t.getFullYear(), t.getMonth() + 1, t.getDate()]];
+	const months = (b[0]! - a[0]!) * 12 + (b[1]! - a[1]!) - (b[2]! < a[2]! ? 1 : 0);
+	return months < 2 ? plural(Math.floor(days / 7), "week") : months < 12 ? plural(months, "month") : plural(Math.floor(months / 12), "year");
+}
+
+/**
+ * How far off a task's due date is, the Due cell's first line: "Today", "Tomorrow", "In 3 days",
+ * "In 2 weeks", "In 4 months"; within a day of a set time, "In 5 hours" or "Within the hour".
+ * Past it, "2 days overdue" while the task is open, "Yesterday" or "3 weeks ago" once it's done with.
+ */
+export function dueDistance(task: Task, now: number): string {
+	const due = task.due!;
+	const timed = due.includes("T");
+	const ms = dueAt(due) - now;
+	const days = calendarDays(due, now);
+	const hours = Math.floor(Math.abs(ms) / 3_600_000);
+	if (ms >= 0) {
+		if (timed && ms < 86_400_000 && days === 0) return hours >= 1 ? `In ${plural(hours, "hour")}` : "Within the hour";
+		return days <= 0 ? "Today" : days === 1 ? "Tomorrow" : `In ${daysSpan(due, now)}`;
+	}
+	if (isOverdue(task, now)) return timed && -ms < 86_400_000 ? (hours >= 1 ? `${plural(hours, "hour")} overdue` : "Just overdue") : `${daysSpan(due, now)} overdue`;
+	return days === 0 ? "Earlier today" : days === -1 ? "Yesterday" : `${daysSpan(due, now)} ago`;
+}
+
+/**
+ * The one color a task's title and Due cell share, always together: red once it's overdue, amber
+ * while its due date nears (in any workflow state, until it's settled), dimmed when archived.
+ */
+export function dueTone(data: Data, task: Task, now: number): "danger" | "warning" | "muted" | undefined {
+	if (task.archived) return "muted";
+	if (isOverdue(task, now)) return "danger";
+	if (dueWarning(data, task, now)) return "warning";
+	return undefined;
 }
 
 /** An update's moment: "Nov 14, 9:30 AM", with the year when it isn't this year's. */
@@ -740,12 +800,14 @@ return { label: name, ...(pill && { pill }), order: "fixed", dropLabel: none ? `
 const HOME_ORDER: SectionId[] = ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled"];
 export const tableOrder = (data: Data) => [...HOME_ORDER.flatMap((id) => inSection(data, id)), ...data.tasks.filter((t) => t.archived).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0) || b.id - a.id)];
 
-/** The due date: red once overdue, amber while a task not started yet is in its reminder window. */
+/**
+ * The due date: how far off it is ("In 3 days"), the date and time under it, in the title's color
+ * (`dueTone`): red once overdue, amber while it nears, until the task is settled.
+ */
 function dueCell(data: Data, task: Task, now: number): Cell {
 	if (!task.due) return null;
-	const overdue = isOverdue(task, now);
-	const soon = !overdue && dueWarning(data, task, now);
-	return { text: friendlyDue(task.due, now), tone: overdue ? "danger" : soon ? "warning" : undefined, icon: overdue ? "alarm-clock" : soon ? "calendar-clock" : undefined };
+	const tone = dueTone(data, task, now);
+	return { text: dueDistance(task, now), sub: absoluteDue(task.due, now), tone, icon: tone === "danger" ? "alarm-clock" : tone === "warning" ? "calendar-clock" : undefined };
 }
 
 /** "Waiting on Cobra team · 3 weeks · next check Thu, Dec 10, 9:00 AM · every week · checked 2×": a watched task's second line. */
@@ -836,7 +898,8 @@ function taskRow(data: Data, task: Task, now: number, group?: string, tree?: Row
 				text: task.name,
 				// Its id, as a quiet pill in front of the title.
 				prefix: { text: `#${task.id}` },
-				tone: isOverdue(task, now) ? "danger" : task.archived ? "muted" : undefined,
+				// The Due cell's color, always both together.
+				tone: dueTone(data, task, now),
 				// A repeating task's period, right after its name.
 				...periodSuffix(data, task, now),
 				tags: [
@@ -1144,7 +1207,7 @@ function relatedItem(data: Data, t: Task, now: number) {
 		tags: [stateTag(t), ...tags(data, t)],
 		dot: overdueDot(t, now),
 		unread: t.unread || undefined,
-		...(isOverdue(t, now) ? { titleStyle: { color: "danger" as const } } : done ? { titleStyle: { color: "muted" as const } } : {}),
+		...(dueTone(data, t, now) ? { titleStyle: { color: dueTone(data, t, now)! } } : done ? { titleStyle: { color: "muted" as const } } : {}),
 		...(t.due ? { meta: friendlyDue(t.due, now) } : {}),
 	};
 }
@@ -1578,10 +1641,10 @@ const DUE_SOON_PRESETS = [60, 4 * 60, DAY, 2 * DAY, 3 * DAY, 7 * DAY, 14 * DAY];
 export function dueSoonForm(data: Data): Node {
 	const s = data.dueSoon;
 	const fields: Field[] = [
-		{ type: "switch", id: "on", label: "Remind me before due dates", value: s.on, description: "A task in the Inbox or To do is marked unread as its due date nears, saying how soon, and its due date turns amber." },
+		{ type: "switch", id: "on", label: "Remind me before due dates", value: s.on, description: "As its due date nears, an open task's title and due date turn amber until it's settled, and one in the Inbox or To do is marked unread, saying how soon." },
 		...(s.on
 			? ([
-					{ type: "duration", id: "before", label: "Start reminding", value: s.before, min: 60, max: MAX_STALL_MINUTES, presets: DUE_SOON_PRESETS.map((value) => ({ value })), description: "This long before it's due." },
+					{ type: "duration", id: "before", label: "Start reminding", value: s.before, min: 60, max: MAX_STALL_MINUTES, presets: DUE_SOON_PRESETS.map((value) => ({ value })), description: "This long before it's due. For a date without a time, counted in days from the start of that day." },
 					{
 						type: "duration",
 						id: "remindEvery",

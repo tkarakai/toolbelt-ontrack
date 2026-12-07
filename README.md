@@ -300,11 +300,20 @@ date arriving brings a scheduled task back early.
 
 ### Due-date reminders
 
-A task in the Inbox or To do (not started yet) with a due date is marked unread as the date nears,
-saying how soon (`Due in 3 days · not started`, `Due tomorrow at 5:00 PM · not started`), and its
-Due date turns amber. It's reminded again every day until it's due, when `Due now` and the red
-overdue dot take over. Starting work, scheduling or watching it stops the reminders; changing the
-due date starts them over.
+The Due column says how far off each due date is (`Today`, `Tomorrow`, `In 3 days`, `In 2 weeks`,
+`In 4 months`, `In 5 hours`; once past, `2 days overdue` while the task is open or `3 weeks ago`
+once it's done with), with the date and time under it.
+
+As a due date nears, an open task's title and Due date turn amber, together, in every workflow
+state, until it's settled; once it's overdue they turn red, with the red dot. Title and due date
+always share one color (archived tasks are dimmed, both). A task in the Inbox or To do (not started
+yet) is also marked unread, saying how soon (`Due in 3 days · not started`, `Due tomorrow at 5:00 PM
+· not started`), and again every day until it's due, when `Due now` takes over. Starting work,
+scheduling or watching it stops the reminders but not the color; changing the due date starts them
+over.
+
+For a date without a time the window counts whole days from the start of that day: with 3 days, a
+task due Dec 10 turns amber on Dec 7 at midnight, when its row first says `In 3 days`.
 
 **Settings** (⌘S) has a Due dates section after Stalling, each change saved at once:
 

@@ -80,6 +80,8 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	/** The hour the list was last drawn for: due groups move on at midnight, the Idle column's words ("5 hours") by the hour. */
 	const hourOf = (ms: number) => Math.floor(ms / 3_600_000);
 	let drawnHour = hourOf(now());
+	/** When the clock last looked: a due date nearing since then turns its task amber. */
+	let drawnAt = now();
 
 	/** The lines last sent, to send them again only when they change. */
 	let sentLines = "";
@@ -127,11 +129,12 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 			save(data);
 			badge(context);
 			context.invalidate();
-		} else if (context && hourOf(now()) !== drawnHour) {
+		} else if (context && (hourOf(now()) !== drawnHour || life.warnsSince(data, drawnAt, now()))) {
 			badge(context);
 			context.invalidate();
 		}
 		drawnHour = hourOf(now());
+		drawnAt = now();
 		schedule();
 	}
 	/**

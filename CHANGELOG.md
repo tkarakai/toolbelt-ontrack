@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **The Due column says how far off each due date is**: `In 3 days`, `In 2 weeks`, `In 4 months`, `In 5 hours`, or once it's past, `2 days overdue` (or `3 weeks ago` for a finished task), with the date and time on the line under it.
+- **A task's title and due date are always colored together**: amber as the due date nears, red once it's overdue, dimmed when archived, never one without the other.
+- **A nearing due date stays amber until the task is settled.** Starting work on it, scheduling it, watching it or moving it back keeps the color; only the unread reminders stop once you've started.
+- **Due-date warnings for a date without a time start on the right day**: 3 days before Dec 10 is now Dec 7 at midnight, when the row first says `In 3 days`, not the evening of Dec 7. Reminders start then too.
 
 ## 0.25.0 — 2026-12-07
 - **Tasks that need a look show as lines in ToolBelt's menu bar popover**, among your other tools', replacing OnTrack's quick view: overdue tasks first (*Due yesterday*), then tasks due later today with their time, then the other unread tasks, each saying why it came back (a schedule ending, a check-in, a task it needed being settled, a stall or a reminder). Only tasks in the Inbox, To do, Working on and Stalled show, 20 at most. A line carries the task's first label; opened, it shows the first line of the description, the due date, status, labels, who it waits on and the latest update.

@@ -450,11 +450,16 @@ all but the edited row's, which ToolBelt records.
 section is the `dueSoon` form after Stalling, each field saved alone through `setDueSoon` (`before`
 1 hour to 30 days, `remindEvery` 1 minute to 30 days or `null`); `parseData` repairs it
 (`DEFAULT_DUE_SOON`: on, 3 days, a day). `dueRemindsAt` is when a task in the Inbox or To do with
-a due date is next reminded: `before` ahead of `dueAt`, then `remindEvery` past `dueRemindedAt`,
+a due date is next reminded: from `dueWindowStart` (`before` ahead of `dueAt` with a time; without
+one, `before` ahead of the start of the day, whole days counted on the calendar), then `remindEvery` past `dueRemindedAt`,
 never at or after the due moment, whose arrival `tick` announces instead (`Due now`). `tick` marks
 it unread (`dueReason`: `Due in 3 days · not started`, worded by `dueIn`) and sets
 `dueRemindedAt`; `updateTask` deletes it when the due date changes. `dueWarning` (inside the window,
-not yet due) turns the Due cell amber. `nextWake` includes reminder times.
+not yet due, any state but settled or archived) is amber. `dueTone` is the one color a row's title
+and Due cell share: muted when archived, `danger` overdue, `warning` for `dueWarning`. The Due cell
+reads `dueDistance` ("In 3 days", "2 days overdue", "3 weeks ago") over `absoluteDue` (the date and
+time). `nextWake` includes reminder times and window starts; the plugin redraws when `warnsSince`
+finds a window opened since it last looked.
 
 The drawer's stall section (`stallCard`) is a `collapsible` `card` titled *Stalled* or *Stalls
 soon*, summed up in the warning tone ("Untouched 3 days · stalled 2×", "Stalls Dec 8 at 9:00 AM"), with
