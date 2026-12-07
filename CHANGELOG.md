@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.23.0 — 2026-12-07
 - **The list's When column is now Idle**, with one meaning on every row: how long since real work on the task (`3 days`, `under an hour`). In the Inbox that's how long a task has waited for you; Working on and Stalled turn amber as before, Scheduled and Watching are muted, Settled and Archived leave it empty. When was a different moment per state (last edited, working since, back on, next check-in, settled), told apart only by an icon.
 - **The moment a state turns on is now spelled out on the row's second line**, ahead of the description: `Back Mon, Dec 14, 9:00 AM`, `Working since today, 10:20 AM`, `Stalled since Mon, Dec 7, 9:00 AM · stalled 2×`, `Settled Nov 30, 4:00 PM`, and a watched task's line names its next check-in.
 
