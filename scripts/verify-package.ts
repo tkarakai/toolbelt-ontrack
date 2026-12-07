@@ -30,7 +30,7 @@ try {
 	const send = (msg: unknown) => proc.stdin.write(JSON.stringify(msg) + "\n");
 	send({ type: "hello", protocol: m.protocol, capabilities: m.capabilities.required, plugin: { id: m.id }, host: { name: "verify", version: HOST_VERSION } });
 	const event = (id: string, name: string, payload?: unknown) => send({ type: "event", id, surface: "screen:tasks", instance: "person", name, ...(payload !== undefined && { payload }), origin: "person" });
-	const surfaces = [...m.screens.map((s) => `screen:${s.id}`), "quick"];
+	const surfaces = m.screens.map((s) => `screen:${s.id}`);
 	const rendered = new Set<string>();
 	let buffer = "";
 	let step = "ready";

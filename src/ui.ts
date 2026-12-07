@@ -1,6 +1,6 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
-import { asset, describeRecurrence, HUES, search, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
+import { asset, describeRecurrence, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
 import { appearsAt, arranged, freesItsDate, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, sectionOf, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, YES, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, colorOf, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
@@ -533,7 +533,7 @@ const taskName = (data: Data, id: number) => {
 /** Overdue: past due and still open (not settled or archived). */
 export const isOverdue = (task: Task, now: number) => !!task.due && task.state !== "settled" && !task.archived && dueAt(task.due) < now;
 
-/** The red dot an overdue task carries before its title (red too in the table), in the table and the quick view. */
+/** The red dot an overdue task carries before its title (red too in the table), in the table. */
 const overdueDot = (task: Task, now: number) => (isOverdue(task, now) ? { color: "danger" as const, label: "Overdue" } : undefined);
 
 /** "Today", "Tomorrow", "Yesterday", "Fri, Nov 20" or "Fri, Nov 20, 2027", with the time after a dot. */
@@ -687,7 +687,7 @@ export function actionsFor(task: Task, stallOn = true, offers: Offers = {}): str
 /**
  * OnTrack's own icon per state and group (`assets/state-*.svg`, the Hairline set: thin, quiet
  * strokes), used wherever a state shows: section and group headers, drop
- * targets, the Idle column's warning, the watch mark and the quick view. Actions keep lucide icons.
+ * targets, the Idle column's warning, and the watch mark. Actions keep lucide icons.
  */
 export const STATE_ICONS = {
 	inbox: asset("state-inbox"),
@@ -1993,92 +1993,92 @@ function updatesDialog(data: Data, dialog: Extract<Dialog, { kind: "updates" }>)
 	};
 }
 
-// ── quick view ──────────────────────────────────────────────────────────
+// ── lines ───────────────────────────────────────────────────────────────
 
-/** The update's first line, for a list's second line. */
+/** The update's first line, for a line's facts. */
 const latestUpdate = (t: Task) => {
 	const u = updatesOf(t)[0];
 	return u ? snippet(u.text) : undefined;
 };
 
+/** "Due yesterday", "Due today · 5:00 PM", "Due Fri, Nov 20": a due date as a line's reason. */
+const dueLine = (due: string, now: number) => `Due ${friendlyDue(due, now).replace(/^(Today|Tomorrow|Yesterday)/, (w) => w.toLowerCase())}`;
+
+/** `now`'s local day, as due dates write it (`YYYY-MM-DD`). */
+const localDay = (now: number) => {
+	const d = new Date(now);
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
 /**
- * The menu-bar quick view: a line to jot a new task into the Inbox (N), then the Inbox, To do,
- * what you're working on and what stalled, in the table's order. T accepts an Inbox task into To
- * do. A stalled task's update (U) is its
- * next step, which brings it back to Working on. Every task carries one icon, its state's (the table's
- * section or group icon). Each task can be started, stopped, settled, scheduled or given an update
- * (U) without opening the window; ↵ opens it there. Unread tasks are bold; overdue ones get a red dot
- * and a red title.
+ * A line's buttons, by the task's state: its main move first, then Settle and Until tomorrow.
+ * Each is a move that happens in place and offers Undo, but the two that ask something first
+ * (`leaves`): a stalled task's next step and watching a task again after its check-in, which
+ * open their box on the Tasks screen.
  */
-export function quickView(data: Data, now: number): Node {
-	const waiting = inSection(data, "inbox");
-	const todo = inSection(data, "todo");
-	const working = inSection(data, "working");
-	const stalled = inSection(data, "stalled");
-	const later = {
-		update: { id: "add-update", label: "Add update", icon: "message-square-plus", key: "u", input: { placeholder: "What changed? ↵ adds it" } },
-		snooze: { id: "snooze", label: "Schedule…", icon: "calendar-clock", key: "z" },
-		watch: { id: "watch", label: "Watch…", icon: "eye", key: "w" },
-		settle: { id: "settle", label: "Settle", icon: "check", key: "s" },
-	};
-	const item = (t: Task) => {
-		if (t.state === "stalled")
-			return {
+function lineActions(t: Task): LineAction[] {
+	const settle = { id: "settle", label: "Settle" };
+	const tomorrow = { id: "snooze:tomorrow", label: "Until tomorrow" };
+	if (t.state === "working") return [{ id: "done", label: "Done for now" }, settle, tomorrow];
+	if (t.state === "stalled") return [{ id: "resume", label: "Write the next step", leaves: true }, settle, tomorrow];
+	const work = { id: "work", label: "Work" };
+	// Back from Watching for its check-in: watching it again says you're still waiting.
+	return t.watch ? [work, { id: "watch", label: "Keep watching", leaves: true }, settle] : [work, settle, tomorrow];
+}
+
+/**
+ * OnTrack's lines in ToolBelt's menu bar popover: the tasks in the Inbox, To do, Working on and
+ * Stalled that need a look, most pressing first, `LINE_LIMITS.lines` at most. Overdue tasks are
+ * `late` since their due time, longest overdue first; tasks due later today are `soon`, at
+ * their time when they have one; the other unread tasks say why they came back (`later`, or
+ * `late` when that is "Due now"), in the table's order. Scheduled and Watching tasks have no
+ * line, though the badge counts them: they're out of the way until their time, which is what a
+ * line's Until tomorrow asks for. A line's id is its task's row id on the Tasks screen.
+ */
+export function taskLines(data: Data, now: number): Line[] {
+	const today = localDay(now);
+	const open = (["inbox", "todo", "working", "stalled"] as const).flatMap((s) => inSection(data, s));
+	const ranks = { waiting: 0, late: 0, soon: 1, later: 2 } as const;
+	return open
+		.flatMap((t, index) => {
+			const overdue = isOverdue(t, now);
+			const dueToday = !overdue && !!t.due && t.due.slice(0, 10) === today;
+			if (!overdue && !dueToday && !t.unread) return [];
+			const why = t.unread ? t.unreadReason : undefined;
+			const due = overdue || dueToday ? dueLine(t.due!, now) : undefined;
+			// "Due now": its time came this minute, before it counts as overdue.
+			const dueNow = !overdue && !!why?.startsWith("Due now");
+			const urgency: Line["urgency"] = overdue || dueNow ? "late" : dueToday ? "soon" : "later";
+			const at = overdue || (dueToday && t.due!.includes("T")) ? dueAt(t.due!) : undefined;
+			const labels = tags(data, t).map((tag) => tag.text);
+			const since = workingSince(t);
+			const note = snippet(t.desc);
+			const update = latestUpdate(t);
+			const period = occurrencePeriod(data, t, now);
+			const facts = [
+				...(t.due ? [{ label: "Due", value: friendlyDue(t.due, now) }] : []),
+				{ label: "Status", value: since ? `${STATUS_LABELS.working} · ${spent(now - since)}` : STATUS_LABELS[t.state] },
+				...(labels.length ? [{ label: "Labels", value: labels.join(" · ") }] : []),
+				...(t.watch?.on ? [{ label: "Waiting on", value: t.watch.on }] : []),
+				...(period ? [{ label: "Repeats", value: period }] : []),
+				...(update ? [{ label: "Latest update", value: update }] : []),
+			];
+			const line: Line = {
 				id: String(t.id),
 				title: t.name,
-				subtitle: (t.unread && t.unreadReason) || `Stalled · ${stallLine(data, t, now).toLowerCase()}`,
-				...periodSuffix(data, t, now),
-				icon: STATE_ICONS.stalled,
-				dot: overdueDot(t, now),
-				titleStyle: isOverdue(t, now) ? { color: "danger" as const } : undefined,
-				...(t.due ? { metaAt: dueAt(t.due) } : {}),
-				unread: t.unread || undefined,
-				actions: [
-					{ ...later.update, label: "Write the next step", input: { placeholder: "Next step… ↵ moves it back to Working on" } },
-					{ id: "unstall", label: "Back to To do", icon: "list-todo", key: "p" },
-					later.snooze,
-					later.settle,
-				],
+				// The due date first; what else brought it back after it, unless that is the due date too.
+				reason: dueNow ? why : [due, why && !(due && why.startsWith("Due")) ? why : undefined].filter(Boolean).join(" · ") || "Unread",
+				urgency,
+				...(at !== undefined && { at }),
+				...(labels[0] && { tag: labels[0] }),
+				detail: { ...(note && { note }), facts },
+				actions: lineActions(t),
 			};
-		const since = workingSince(t);
-		const labels = tags(data, t).map((tag) => tag.text).join(" · ");
-		const note = latestUpdate(t);
-		const subtitle = since ?[`Working on · ${spent(now - since)}`, note ?? labels].filter(Boolean).join(" · ") : (t.unread && t.unreadReason) || note || labels || undefined;
-		return {
-			id: String(t.id),
-			title: t.name,
-			subtitle,
-			...periodSuffix(data, t, now),
-			icon: since ? STATE_ICONS.working : STATE_ICONS[t.state === "todo" ? "todo" : "inbox"],
-			dot: overdueDot(t, now),
-			titleStyle: isOverdue(t, now) ? { color: "danger" as const } : undefined,
-			...(t.due ? { metaAt: dueAt(t.due) } : {}),
-			unread: t.unread || undefined,
-			actions: since
-				? [{ id: "done", label: "Done for now", icon: "list-todo", key: "p" }, later.update, later.snooze, later.settle]
-				: [
-						{ id: "work", label: "Start working on it", icon: "play", key: "p" },
-						...(t.state === "inbox" ? [{ id: "accept", label: "Accept", icon: "list-todo", key: "t" }] : []),
-						...(t.watch ? [later.watch] : []),
-						later.update,
-						later.snooze,
-						later.settle,
-					],
-		};
-	};
-	return {
-		type: "stack",
-		gap: 2,
-		children: [
-			{ type: "composer", id: "quick-task", single: true, key: "n", placeholder: "New task… ↵ adds it to the Inbox", action: { id: "quick-task", label: "New task", icon: "plus" } },
-			{
-				type: "list",
-				id: "focus",
-				items: [...waiting, ...todo, ...working, ...stalled].slice(0, 15).map(item),
-				empty: { title: "Inbox zero", description: "Nothing waiting for you.", icon: STATE_ICONS.inbox },
-			},
-		],
-	};
+			return [{ line, rank: ranks[urgency], when: t.due && (overdue || dueToday) ? dueAt(t.due) : Infinity, index }];
+		})
+		.sort((a, b) => a.rank - b.rank || a.when - b.when || a.index - b.index)
+		.slice(0, LINE_LIMITS.lines)
+		.map((x) => x.line);
 }
 
 /**

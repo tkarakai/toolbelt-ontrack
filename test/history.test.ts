@@ -35,7 +35,7 @@ async function start(caps = [...CAPS, "ui.history"], initial: Data = fixture()) 
 	const saved: Data[] = [];
 	host = fakeHost(ontrack({ load: () => structuredClone(initial), save: (d) => saved.push(structuredClone(d)), now: () => clock }));
 	await host.hello(caps);
-	for (const surface of ["screen:tasks", "screen:labels", "quick"]) await host.open(surface);
+	for (const surface of ["screen:tasks", "screen:labels"]) await host.open(surface);
 	return { task: (id: number) => saved.at(-1)!.tasks.find((t) => t.id === id), data: () => saved.at(-1)! };
 }
 
@@ -191,7 +191,6 @@ test("writes that can't be reverted report records without a way back", async ()
 	const update = await event("add-update", { rowId: "1", text: "Sent the draft\n\nto Anna" });
 	expect(update.records).toEqual([{ row: "1", field: "Update", from: "—", to: "Sent the draft to Anna" }]);
 	expect((await event("up", { rowId: "1" })).records).toEqual([{ row: "1", field: "Position", from: "3 of 3 in Inbox", to: "2 of 3 in Inbox" }]);
-	expect((await event("quick-task", { text: "Call the bank" }, "quick")).records).toEqual([{ row: "4", kind: "add", to: "#4 Call the bank" }]);
 	// Undo is a change too, recorded as what it put back.
 	const snooze = await event("snooze:tomorrow", { rowId: "3" });
 	const undo = await event("undo", { token: (snooze.toasts.at(-1) as any).action.payload.token });

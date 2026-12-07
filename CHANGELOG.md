@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Tasks that need a look show as lines in ToolBelt's menu bar popover**, among your other tools', replacing OnTrack's quick view: overdue tasks first (*Due yesterday*), then tasks due later today with their time, then the other unread tasks, each saying why it came back (a schedule ending, a check-in, a task it needed being settled, a stall or a reminder). Only tasks in the Inbox, To do, Working on and Stalled show, 20 at most. A line carries the task's first label; opened, it shows the first line of the description, the due date, status, labels, who it waits on and the latest update.
+- **A line's buttons act without opening the window**: **Work** (**Done for now** on a task you're working on), **Settle** and **Until tomorrow**, each with Undo on the line. **Write the next step** on a stalled task and **Keep watching** on a task back from a check-in open the main window on the task, in their box.
+- The quick view's New task line, Add update prompt and custom Schedule… are gone with it; they stay in the main window (N, the drawer's update box, Z). The `quick-task` action is removed.
+- Requires ToolBelt 0.20.0 (SDK 0.17.0).
 
 ## 0.24.0 — 2026-12-07
 - **Done with a task, the list moves on.** After Watch… or Keep watching, Schedule… (or a Schedule menu pick), Settle or Archive, the next task is selected, so the drawer shows it. On a phone, the details sheet closes instead of staying open on a task you're finished with. Moving a task between the Inbox, To do and Working on keeps it selected. This needs ToolBelt 0.19.0; on older versions the selection stays where it was.

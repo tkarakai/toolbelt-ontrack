@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Recurrence } from "@toolbelt/sdk";
 import * as m from "../src/model";
-import { occurrencePeriod, periodSuffix, quickView, seriesCard, taskPane } from "../src/ui";
+import { occurrencePeriod, periodSuffix, seriesCard, taskLines, taskPane } from "../src/ui";
 
 // Thu Dec 3 2026, noon. Dates are worded as in this machine's locale (en-US, as elsewhere).
 const NOW = new Date(2026, 11, 3, 12, 0).getTime();
@@ -73,10 +73,12 @@ describe("where the period shows", () => {
 	plain.state = "todo";
 	plain.accepted = true;
 
-	test("the quick view: right after the name; a plain task gets none", () => {
-		const focus = (quickView(d, NOW) as any).children[1].items;
-		expect(focus.find((i: any) => i.id === String(a.id)).suffix).toEqual({ text: "2026", icon: "repeat", tooltip: "Yearly on December 10 · occurrence 1" });
-		expect(focus.find((i: any) => i.id === String(plain.id)).suffix).toBeUndefined();
+	test("a line in the popover: among its facts; a plain task has none", () => {
+		const unread = structuredClone(d);
+		for (const t of unread.tasks) t.unread = true;
+		const repeats = (id: number) => taskLines(unread, NOW).find((l) => l.id === String(id))!.detail!.facts!.find((x) => x.label === "Repeats")?.value;
+		expect(repeats(a.id)).toBe("2026");
+		expect(repeats(plain.id)).toBeUndefined();
 	});
 
 	test("the drawer: beside the id above the name, and on each item of the Series section", () => {
