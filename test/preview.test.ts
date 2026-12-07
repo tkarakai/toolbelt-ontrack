@@ -64,7 +64,7 @@ test("the previewed actions and the person-only Workflow field are declared", as
 	await start();
 	const { actions, forms } = host!.declarations;
 	const previewed = Object.entries(actions).filter(([, a]) => (a as any).preview).map(([id]) => id).sort();
-	expect(previewed).toEqual(["accept", "add-update", "delete", "delete-early", "done", "inbox", "reopen", "save", "series-hide", "settle", "settle-stop", "snooze:3h", "snooze:evening", "snooze:monday", "snooze:tomorrow", "stall", "unstall", "unwatch", "wake", "work"]);
+	expect(previewed).toEqual(["accept", "add-update", "delete", "delete-early", "done", "inbox", "reopen", "save", "schedule-to-appear", "settle", "settle-stop", "snooze:3h", "snooze:evening", "snooze:monday", "snooze:tomorrow", "stall", "unstall", "unwatch", "wake", "work"]);
 	// The drawer's Workflow field is the person's: ToolBelt refuses agents filling it and points them to the moves.
 	expect(forms.task).toEqual({ effect: "write", fields: { state: { agent: false, describe: WORKFLOW_ACTIONS } } });
 	// Every action the describe names is one OnTrack declares, not a view-only opener disguised as a move.
@@ -333,7 +333,7 @@ test("previews of a repeating task: settling makes nothing ahead of time; stoppi
 	expect(await preview("settle-stop", { rowId: "3" })).toEqual({ unavailable: "It isn't repeating." });
 });
 
-test("previews of an occurrence made ahead of its time: hiding schedules it until then; deleting says its date comes round", async () => {
+test("previews of an occurrence made ahead of its time: Schedule to appear schedules it until then; deleting says its date comes round", async () => {
 	const d = fixture();
 	d.series = [{ id: 1, rule: { freq: "yearly", interval: 1, byMonth: [12], byMonthDay: [10] }, from: "schedule", due: true, lead: 7 * 1440, anchor: "2026-12-10", last: 2, next: "2028-12-10" }];
 	d.nextSeriesId = 2;
@@ -343,10 +343,10 @@ test("previews of an occurrence made ahead of its time: hiding schedules it unti
 	d.order.inbox = d.order.inbox.filter((x) => x !== 2);
 	d.order.todo.unshift(2);
 	const saved = await start(d);
-	const hide = await preview("series-hide", { rowId: "2" });
-	expect(hide.text).toMatch(/^Schedules \*\*#2 Reply to Anna\*\* until \*.+\*: it moves from \*To do\* to \*Scheduled\*\./);
-	expect(await preview("series-hide", { rowId: "1" })).toEqual({ unavailable: "Its time has come already, or it can't be scheduled from here." });
-	expect(await preview("series-hide", { rowId: "3" })).toEqual({ unavailable: "It isn't repeating." });
+	const scheduled = await preview("schedule-to-appear", { rowId: "2" });
+	expect(scheduled.text).toMatch(/^Schedules \*\*#2 Reply to Anna\*\* until \*.+\*: it moves from \*To do\* to \*Scheduled\*\./);
+	expect(await preview("schedule-to-appear", { rowId: "1" })).toEqual({ unavailable: "Its time has come already, or it can't be scheduled from here." });
+	expect(await preview("schedule-to-appear", { rowId: "3" })).toEqual({ unavailable: "It isn't repeating." });
 	const del = await preview("delete-early", { rowId: "2" });
 	expect(del.text).toContain("It was made ahead of its time, so its date comes round again: a fresh occurrence 2, copied from **#1 Write spec**, appears *");
 	expect(saved).toEqual([]);

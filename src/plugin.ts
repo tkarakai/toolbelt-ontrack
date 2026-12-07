@@ -630,9 +630,9 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				return true;
 			}
 			// An occurrence made ahead of its time: Scheduled until it would have appeared, as it is.
-			case "series-hide": {
-				const until = life.hideUntilItsTime(data, rowId(), t);
-				offerUndo(c, `Hid ${name2(rowId())} until its time, ${stamp(until, t)}`, before);
+			case "schedule-to-appear": {
+				const until = life.scheduleToAppear(data, rowId(), t);
+				offerUndo(c, `Scheduled ${name2(rowId())} to appear ${stamp(until, t)}`, before);
 				return true;
 			}
 			// A long Series section, whole or around the task shown (this instance's view only).

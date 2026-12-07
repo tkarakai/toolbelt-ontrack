@@ -903,10 +903,10 @@ export function itsTime(data: Data, task: Task, now: number): number | undefined
 }
 
 /**
- * Hide until its time: an occurrence made ahead of its time goes to Scheduled until it would have
+ * Schedule to appear: an occurrence made ahead of its time goes to Scheduled until it would have
  * appeared, keeping its number, date and everything added to it. Refused when `itsTime` has none.
  */
-export function hideUntilItsTime(data: Data, id: number, now: number): number {
+export function scheduleToAppear(data: Data, id: number, now: number): number {
 	const task = findTask(data, id);
 	const at = itsTime(data, task, now);
 	if (at === undefined) fail(seriesOf(data, task) ? "Its time has come already, or it can't be scheduled from here." : "It isn't repeating.");

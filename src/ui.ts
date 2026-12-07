@@ -591,7 +591,7 @@ export function taskActions(now: number): Action[] {
 		// A repeating task's newest copy: settled, with no next copy.
 		{ id: "settle-stop", label: "Settle and stop repeating", icon: "check-check", group: "flow" },
 		// An occurrence made ahead of its time: Scheduled until it would have appeared.
-		{ id: "series-hide", label: "Hide until its time", icon: "eye-off", group: "flow" },
+		{ id: "schedule-to-appear", label: "Schedule to appear", icon: "calendar-clock", group: "flow" },
 		{
 			id: "snooze",
 			label: "Schedule…",
@@ -626,15 +626,15 @@ export function taskActions(now: number): Action[] {
 
 /** Delete's question on an occurrence whose date frees (`freesItsDate`): what comes back, and what doesn't. */
 export const DELETE_EARLY =
-	"Delete this occurrence? Its date hasn't come yet, so a fresh one, copied from the one before, comes then, with this number. What you added to this one goes. To keep it out of sight until then, use Hide until its time.";
+	"Delete this occurrence? Its date hasn't come yet, so a fresh one, copied from the one before, comes then, with this number. What you added to this one goes. To keep it instead, Schedule to appear moves it to Scheduled until then.";
 
 /** What a task's actions depend on beyond itself (`taskOffers`). */
-export type Offers = { settleStop?: boolean; hide?: boolean; freesDate?: boolean };
+export type Offers = { settleStop?: boolean; scheduleToAppear?: boolean; freesDate?: boolean };
 
-/** What `actionsFor` offers a task in `data`: Settle and stop repeating, Hide until its time, and which Delete. */
+/** What `actionsFor` offers a task in `data`: Settle and stop repeating, Schedule to appear, and which Delete. */
 export const taskOffers = (data: Data, task: Task, now: number): Offers => ({
 	settleStop: canSettleStop(data, task, now),
-	hide: itsTime(data, task, now) !== undefined,
+	scheduleToAppear: itsTime(data, task, now) !== undefined,
 	freesDate: freesItsDate(data, task, now),
 });
 
@@ -674,7 +674,7 @@ export function actionsFor(task: Task, stallOn = true, offers: Offers = {}): str
 	// P's move first (start, or one step back), then the rest in the table's order.
 	const ids = [...moves.filter((id) => P_MOVES.has(id)), ...moves.filter((id) => !P_MOVES.has(id))];
 	if (offers.settleStop) ids.push("settle-stop");
-	if (offers.hide) ids.push("series-hide");
+	if (offers.scheduleToAppear) ids.push("schedule-to-appear");
 	ids.push("edit", "write-update", "relate");
 	if (task.state !== "settled") ids.push(task.unread ? "mark-read" : "mark-unread");
 	if (arranged(section)) ids.push("up", "down");
