@@ -35,7 +35,7 @@ keeps room for a real agent later.
 - **Keys** follow the [state machine](#states-and-keys): P starts work, or goes one step back
   (to To do, or to where the task came from); T accepts an Inbox task into To do; ⇧P marks a task
   you're working on stalled; Z, W and S schedule, watch and settle. **A** archives and unarchives. **E** edits,
-  **↵** or **⇧U** adds an update, **R** goes to the drawer's Related field, **U** marks read/unread, **⌥↑/⌥↓** move (Inbox,
+  **↵** or **⇧U** adds an update, **R** goes to the drawer's Add relationship, **U** marks read/unread, **⌥↑/⌥↓** move (Inbox,
   To do and Working on), **⌥→/⌥←** make a subtask or move it out (with [subtasks](#subtasks) on), and
   **Back to Inbox** and **Delete** are in the ⋯ menu.
 - **Undo** follows every move between states (by key, drag, the drawer's Workflow or the quick
@@ -145,26 +145,36 @@ The details drawer edits the selected task in place; there's no dialog to open. 
 
 - The task's **ID**, then its **name**, large: click it (or press E on the task) to rename it; ↵
   saves, Esc puts it back.
-- **Repeats**, after Due, with **Next one** and **Appears** once it repeats, and a **Series**
-  section further down: see [Repeating tasks](#repeating-tasks).
+- The **description**, right under the name and set in beside a thin line, formatted: click it
+  or press ↵ on it to edit the Markdown; leaving it or ⌘↵ saves, Esc puts it back.
 - **Workflow**, **Due** and **Labels**, which read as text until you point at them: pick a
   workflow state (Schedule asks until when), a due date, or add, change and remove label pills.
-- **Related**, an **+ Add** button: pick the relation (Parent, Child, Needs…), then search for
-  the task. Each change offers Undo. When the task doesn't exist yet, **New task** under the list
-  opens the New task dialog named what you typed, already related the other way round (Needs
-  here reads Needed for there); saving it adds the task and the relation, and this task stays
-  selected. What a task is related to shows further down, a section per relation.
-- A section for each relation the task has: its **Parent**, **Children**, **Needs** and
-  **Needed for**, then your own relation types. See [Relation sections](#relation-sections).
-- The **description**, formatted: click it or press ↵ on it to edit the Markdown; leaving it or
-  ⌘↵ saves, Esc puts it back.
+- **Repeats**, after Due, with **Next one** and **Appears** once it repeats, and a **Series**
+  section further down: see [Repeating tasks](#repeating-tasks).
 - A quiet line when it's archived or has time worked.
-- When it was created and last changed, on its own line.
-- **Updates**: ↵ on a task in the list lands in the update box (or ⇧U). Write, press ⌘↵, and the
-  box is ready for the next one. Below, every update, newest first: Tab into them, move with
-  ↑/↓, press E (or ↵, or double-click) to edit an update's text in place, or ⌫ to delete it.
-  Change times… adjusts when it was added or last updated.
-
+- Then the sections. Every one is closed until you open it (ToolBelt remembers which you opened,
+  per task) and sums itself up on the right of its title, so a closed drawer still tells you how
+  things stand:
+  - **Series**, on a repeating task: which occurrence this is and when the next one comes
+    (`No. 3 of 10 · next Mon, Dec 14`).
+  - **Stalled** or **Stalls soon**, in amber: how long it's been untouched, or when it will stall.
+    See [Stalling](#stalling).
+  - **Add relationship**, a button of its own: pick the relation (Parent, Child, Needs…), then
+    search for the task. Each change offers Undo. When the task doesn't exist yet, **New task**
+    under the list opens the New task dialog named what you typed, already related the other way
+    round (Needs here reads Needed for there); saving it adds the task and the relation, and this
+    task stays selected.
+  - A section for each relation the task has: its **Parent**, **Children**, **Needs** and
+    **Needed for**, then your own relation types. See [Relation sections](#relation-sections).
+  - **Updates**, with how many there are and when the latest was written. The update box stays
+    under its title even while it's closed: ↵ on a task in the list lands there (or ⇧U). Write,
+    press ⌘↵, and the box is ready for the next one. Open, it lists every update, newest first:
+    Tab into them, move with ↑/↓, press E (or ↵, or double-click) to edit an update's text in
+    place, or ⌫ to delete it. Change times… adjusts when it was added or last updated.
+  - **History**, with when the task was last updated: every change to it, newest first, ending
+    with when it was created.
+- A selected row in a section shows only while the keyboard is in that section: move away and
+  the selection goes.
 - The task's actions as buttons at the bottom: the workflow moves (Start, Accept, Settle, Schedule, Watch)
   first, then quieter rows for editing, ordering and archiving, with Delete apart at the end.
   Every action is in the row's ⋯ menu in the list, too.
@@ -476,8 +486,8 @@ so a row reads as its place in the bar. On a row:
 - Its **Remove relation** button (or **X** on the selected row) takes the relation off both
   tasks, with Undo.
 
-The section's **+** opens the Related picker already set to that relation (**Add to
-Children…**), where **New task** makes one on the spot. On Parent it reads **Change parent…**: a
+The section's **+** opens the Add relationship picker right there, already set to that relation
+(**Add to Children…**), where **New task** makes one on the spot. On Parent it reads **Change parent…**: a
 task has one parent, so picking another replaces it. A section opens by itself when you add to
 it, and goes away with its last relation.
 

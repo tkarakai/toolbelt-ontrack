@@ -214,7 +214,16 @@ test("the drawer has a History section only where ToolBelt offers the history el
 	expect(pane("1").some((n) => n.id === "history")).toBe(false);
 	host!.close();
 	await start();
-	expect(pane("1").at(-1)).toEqual({ type: "card", id: "history", title: "History", children: [{ type: "history", row: "1", empty: "No changes recorded yet." }] });
+	// Closed, it says when the task last changed; the timeline ends where the task was created.
+	expect(pane("1").at(-1)).toEqual({
+		type: "card",
+		id: "history",
+		title: "History",
+		collapsible: true,
+		description: "Last updated",
+		descriptionAt: START,
+		children: [{ type: "history", row: "1", empty: "No changes recorded yet.", created: START }],
+	});
 });
 
 test("a relation is recorded on both tasks, as each reads it", async () => {
@@ -224,6 +233,16 @@ test("a relation is recorded on both tasks, as each reads it", async () => {
 	expect(r.records).toEqual([
 		{ row: "1", field: "Parent", from: "—", to: "#2 Reply to Anna" },
 		{ row: "2", field: "Child", from: "—", to: "#1 Write spec" },
+	]);
+});
+
+test("a relation added with the drawer's Add relationship is recorded on both tasks", async () => {
+	await start();
+	// ToolBelt records a field only when the plugin reports nothing: the other task's record means this task's is ours too.
+	const r = await event("field", { form: "task-related", field: "related", value: [{ key: "blocks", value: "#3 Fix login bug" }], rowId: "1" });
+	expect(r.records).toEqual([
+		{ row: "1", field: "Needed for", from: "—", to: "#3 Fix login bug" },
+		{ row: "3", field: "Needs", from: "—", to: "#1 Write spec" },
 	]);
 });
 

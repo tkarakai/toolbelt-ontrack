@@ -792,6 +792,9 @@ function stallCard(data: Data, task: Task, now: number): Node | undefined {
 			type: "card",
 			id: "stall",
 			title: "Stalled",
+			collapsible: true,
+			description: `Untouched ${idle.value}${n > 1 ? ` · stalled ${n}×` : ""}`,
+			descriptionTone: "warning",
 			children: [
 				{
 					type: "details",
@@ -812,6 +815,9 @@ function stallCard(data: Data, task: Task, now: number): Node | undefined {
 		type: "card",
 		id: "stall",
 		title: "Stalls soon",
+		collapsible: true,
+		description: `Stalls ${at(stalls)}`,
+		descriptionTone: "warning",
 		children: [{ type: "details", items: [idle, { label: "Stalls", value: at(stalls) }] }, hint("Add an update or edit it to keep it in Working on.")],
 	};
 }
@@ -954,7 +960,8 @@ export function relationCards(data: Data, task: Task, now: number): Node[] {
 				segments: tasks.map((t) => SEGMENTS[standingOf(t, now)]),
 				collapsible: true,
 				// A task has one parent: adding another replaces it.
-				actions: [{ id: "add-related", label: key === "parent" ? `Change ${title.toLowerCase()}…` : `Add to ${title}…`, icon: key === "parent" ? "replace" : "plus", focus: "related", focusKey: key }],
+				// Filled (`primary`), so it can't pass for the section's chevron; its picker opens right here.
+				actions: [{ id: "add-related", label: key === "parent" ? `Change ${title.toLowerCase()}…` : `Add to ${title}…`, icon: key === "parent" ? "replace" : "plus", primary: true, focus: "related", focusKey: key }],
 				// No icons (the state pill says it); the section's line sets the rows in.
 				children: [{ type: "list", id, open: GO_TO_TASK, items: tasks.map((t) => ({ ...relatedItem(data, t, now), id: relatedItemId(t.id, key), railDot: SEGMENTS[standingOf(t, now)], actions: [UNRELATE] })) }],
 			},
@@ -1048,11 +1055,25 @@ export function seriesCard(data: Data, task: Task, now: number, whole = false): 
 	return {
 		type: "card",
 		id: "series",
-		title: `Series · ${all.length}${s.rule.count ? ` of ${s.rule.count}` : ""} occurrence${(s.rule.count ?? all.length) === 1 ? "" : "s"}`,
-		...(shown.length < all.length && { description: `No. ${shown[0]!.series!.n} to ${shown.at(-1)!.series!.n}` }),
+		title: "Series",
+		collapsible: true,
+		description: seriesSummary(data, s, task, now),
 		...(long && { actions: [whole ? SHOW_FEWER_SERIES : SHOW_ALL_SERIES(all.length)] }),
 		children: [{ type: "list", id: "series", open: GO_TO_TASK, items: next ? [...items, next] : items }, ...(ended ? [{ type: "text" as const, text: ended, tone: "muted" as const }] : [])],
 	};
+}
+
+/**
+ * A Series section in one line, for when it's closed: which one this is (out of the rule's
+ * count, when it has one), then what comes next: "No. 3 of 10 · next Mon, Dec 14", "No. 4 · next
+ * when #9 is settled", "No. 5 of 5 · ended".
+ */
+export function seriesSummary(data: Data, s: Series, task: Task, now: number): string {
+	const n = task.series!.n;
+	const which = s.rule.count ? `No. ${n} of ${s.rule.count}` : `No. ${n}`;
+	const u = upcoming(data, s, now);
+	const next = "ended" in u ? "ended" : "waiting" in u ? `next when ${u.waiting.id === task.id ? "this one" : `#${u.waiting.id}`} is settled` : `next ${friendlyDue(u.next, now).replace(/^(Today|Tomorrow|Yesterday)/, (w) => w.toLowerCase())}`;
+	return `${which} · ${next}`;
 }
 
 /** Whether the task dialog's repeat makes occurrences with due dates: its series' choice, else whether it has a due date. */
@@ -1072,16 +1093,65 @@ function factsLine(task: Task, now: number) {
 	);
 }
 
-/** When the task was made and last changed. */
-const madeLine = (task: Task, now: number) => [`Created ${stamp(task.created, now)}`, task.updated - task.created > 60_000 ? `changed ${stamp(task.updated, now)}` : undefined].filter(Boolean).join(" · ");
+/** The drawer's Add relationship form: only the Related field's button, above the relation sections. */
+export const RELATED_FORM = "task-related";
 
 /**
- * The task's details drawer, edited in place: its name, status, due date, labels and description
- * as a property sheet, then relations, then updates with a composer on top (↵ on the task lands
- * there). Each field saves on its own; nothing is repeated from elsewhere in the drawer.
+ * Add relationship: the Related field as one filled button of its own (`addOnly`, `add`), left
+ * on its line just above the relation sections. Picking a relation, then a task, relates them;
+ * the relation shows in its section below. A section's own + opens the same picker there.
+ */
+function relatedForm(data: Data, task: Task): Node[] {
+	if (!data.relationTypes.length) return [];
+	return [
+		{
+			type: "form",
+			id: RELATED_FORM,
+			appearance: "inline",
+			fields: [{ type: "tags", id: "related", label: "", value: [], keys: relatedKeys(data, task.id), addOnly: true, add: { label: "Add relationship", primary: true } }],
+		},
+	];
+}
+
+/**
+ * The Updates section: the composer stays on top whether it's open or closed (`pinned`), so ↵ on
+ * a task can always write one; the timeline opens and closes under it. Closed, it says how many
+ * there are and when the latest was written.
+ */
+function updatesCard(task: Task): Node {
+	const updates = updatesOf(task);
+	return {
+		type: "card",
+		id: "updates",
+		title: "Updates",
+		collapsible: true,
+		description: updates.length ? `${updates.length} update${updates.length === 1 ? "" : "s"} · latest` : "None yet",
+		...(updates.length && { descriptionAt: updates[0]!.added }),
+		pinned: [{ type: "composer", id: "update", placeholder: "Add an update… Markdown works", action: { id: "add-update", label: "Add update", icon: "send-horizontal" } }],
+		children: [
+			{
+				type: "timeline",
+				id: "updates",
+				entries: updates.map((u) => ({ id: String(u.id), at: u.added, edited: u.updated, text: u.text })),
+				edit: { id: "edit-update-text", label: "Edit", icon: "pencil", key: "e" },
+				actions: [
+					{ id: "edit-update", label: "Change times…", icon: "clock" },
+					{ id: "delete-update", label: "Delete", icon: "trash-2", tone: "destructive", confirm: "Delete this update?" },
+				],
+				empty: { title: "No updates yet", description: "Press ↵ on a task to write one.", icon: "history" },
+			},
+		],
+	};
+}
+
+/**
+ * The task's details drawer, edited in place: its name with the description set in under it,
+ * then the rest of its properties as a sheet, then its sections, each closed until opened and
+ * summed up in its header: the series, stalling, the relations (under Add relationship), and
+ * the updates, whose composer stays open (↵ on the task lands there). Each field saves on its
+ * own; nothing is repeated from elsewhere in the drawer.
  */
 export function taskPane(data: Data, task: Task, now: number): Node[] {
-	const updates = updatesOf(task);
 	return [
 		// A stalled task's card says it all; others say what's new.
 		...(task.unread && task.unreadReason && task.state !== "stalled" ? [{ type: "text" as const, text: `New · ${task.unreadReason}`, tone: "info" as const }] : []),
@@ -1091,53 +1161,41 @@ export function taskPane(data: Data, task: Task, now: number): Node[] {
 			appearance: "inline",
 			fields: [
 				{ type: "text", id: "name", label: "Name", value: task.name, heading: true, note: [`#${task.id}`, occurrencePeriod(data, task, now)].filter(Boolean).join(" · ↻ "), placeholder: "What needs doing" },
+				// Right under the name, set in (`indent`): what the task is about.
+				{ type: "textarea", id: "description", label: "", value: task.desc, markdown: true, rows: 6, placeholder: "Add a description…", indent: true },
 				...(task.archived ? [] : [{ type: "select" as const, id: "state", label: "Workflow", value: task.state, options: statusOptions(data, task, now) }]),
 				{ type: "datetime", id: "due", label: isOverdue(task, now) ? "Overdue" : "Due", value: task.due ?? "", placeholder: "No due date", ...(dueNote(data, task) && { description: dueNote(data, task) }) },
 				// Its series' rule (or none yet): the same on every occurrence, edited from any of them.
 				...repeatFields(repeatDraft(data, task), repeatAnchor(data, task), !!(seriesOf(data, task)?.due ?? task.due), sharedNote(data, task)),
 				{ type: "tags", id: "labels", label: "Labels", value: toTagValues(task.labels), keys: tagKeys(data) },
-				// Relations are added like labels: + Add, the relation, then the task. The field is only
-				// its Add button (`addOnly`): the relations themselves show in their sections below.
-				...(data.relationTypes.length ? [{ type: "tags" as const, id: "related", label: "Related", value: [], keys: relatedKeys(data, task.id), addOnly: true }] : []),
-				{ type: "textarea", id: "description", label: "", value: task.desc, markdown: true, rows: 6, placeholder: "Add a description…" },
 			],
 		},
 		...(task.watch && task.state !== "settled" ? [{ type: "text" as const, text: watchFacts(task, now), tone: "muted" as const }] : []),
+		...(factsLine(task, now) ? [{ type: "text" as const, text: factsLine(task, now)!, tone: "muted" as const }] : []),
 		...(seriesCard(data, task, now) ? [seriesCard(data, task, now)!] : []),
 		// Stalled, or about to: a section of its own, before the relations.
 		...(stallCard(data, task, now) ? [stallCard(data, task, now)!] : []),
-		// Its relations, a section each: closed, a bar and a line say how it stands.
+		// Add relationship, then a section per relation: closed, a bar and a line say how it stands.
+		...relatedForm(data, task),
 		...relationCards(data, task, now),
-...(factsLine(task, now) ? [{ type: "text" as const, text: factsLine(task, now)!, tone: "muted" as const }] : []),
-		// When it was made and changed, just above its history.
-		{ type: "text", text: madeLine(task, now), tone: "muted" },
-		{
-			type: "card",
-			id: "updates",
-			title: updates.length ? `Updates · ${updates.length}` : "Updates",
-			children: [
-				{ type: "composer", id: "update", placeholder: "Add an update… Markdown works", action: { id: "add-update", label: "Add update", icon: "send-horizontal" } },
-				{
-					type: "timeline",
-					id: "updates",
-					entries: updates.map((u) => ({ id: String(u.id), at: u.added, edited: u.updated, text: u.text })),
-					edit: { id: "edit-update-text", label: "Edit", icon: "pencil", key: "e" },
-					actions: [
-						{ id: "edit-update", label: "Change times…", icon: "clock" },
-						{ id: "delete-update", label: "Delete", icon: "trash-2", tone: "destructive", confirm: "Delete this update?" },
-					],
-					empty: { title: "No updates yet", description: "Press ↵ on a task to write one.", icon: "history" },
-				},
-			],
-		},
+		updatesCard(task),
 	];
 }
 
 /**
  * The drawer's History section, last: the task's changes, newest first, which ToolBelt fills
- * (and offers Revert on) from its per-record history. Rows are named by the task id, as records are.
+ * (and offers Revert on) from its per-record history, ending where the task was created. Closed,
+ * it says when the task last changed. Rows are named by the task id, as records are.
  */
-export const historyCard = (id: number): Node => ({ type: "card", id: "history", title: "History", children: [{ type: "history", row: String(id), empty: "No changes recorded yet." }] });
+export const historyCard = (task: Task): Node => ({
+	type: "card",
+	id: "history",
+	title: "History",
+	collapsible: true,
+	description: "Last updated",
+	descriptionAt: task.updated,
+	children: [{ type: "history", row: String(task.id), empty: "No changes recorded yet.", created: task.created }],
+});
 
 /** New task, under the drawer's Related picker (`ui.tag-create`): a task related to this one, from what was typed. */
 export const NEW_RELATED: Action = { id: "new-related", label: "New task", icon: "plus" };
@@ -1147,7 +1205,7 @@ const withNewRelated = (rows: Row[]): Row[] =>
 	rows.map((r) => ({
 		...r,
 		...(r.pane && {
-			pane: r.pane.map((n) => (n.type === "form" && n.id === "task" ? { ...n, fields: n.fields.map((f) => (f.type === "tags" && f.id === "related" ? { ...f, create: NEW_RELATED } : f)) } : n)),
+			pane: r.pane.map((n) => (n.type === "form" && n.id === RELATED_FORM ? { ...n, fields: n.fields.map((f) => (f.type === "tags" && f.id === "related" ? { ...f, create: NEW_RELATED } : f)) } : n)),
 		}),
 		...(r.children && { children: withNewRelated(r.children) }),
 	}));
@@ -1173,12 +1231,15 @@ const withOpenedRelation = (rows: Row[], opened: OpenedRelation): Row[] =>
 	}));
 
 /** Rows with their task's History section in the drawer (a context row's is its task's). */
-const withHistory = (rows: Row[]): Row[] =>
-	rows.map((r) => ({
-		...r,
-		...(r.pane && { pane: [...r.pane, historyCard(Number(r.context ?? r.id))] }),
-		...(r.children && { children: withHistory(r.children) }),
-	}));
+const withHistory = (data: Data, rows: Row[]): Row[] =>
+	rows.map((r) => {
+		const task = r.pane && data.tasks.find((t) => t.id === Number(r.context ?? r.id));
+		return {
+			...r,
+			...(task && { pane: [...r.pane!, historyCard(task)] }),
+			...(r.children && { children: withHistory(data, r.children) }),
+		};
+	});
 
 /** "Grouping goes 10 levels deep at most": why a filter can't start grouping now. */
 const DEPTH_LIMIT = `Grouping goes ${MAX_LEVELS} levels deep at most`;
@@ -1235,7 +1296,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 		rows = [...groups].flatMap(([key, tasks]) => treeRows(data, forest(data, tasks), key || undefined, now));
 	}
 	if (view.createRelated) rows = withNewRelated(rows);
-	if (view.history) rows = withHistory(rows);
+	if (view.history) rows = withHistory(data, rows);
 	if (view.allSeries?.length) rows = withAllSeries(data, rows, new Set(view.allSeries), now);
 	if (view.openedRelation) rows = withOpenedRelation(rows, view.openedRelation);
 	const filters = data.filters.map((f) => filterNode(data, f, pool, now));

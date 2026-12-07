@@ -116,6 +116,8 @@ export const FORMS: Record<string, FormDeclaration> = {
 		effect: "write",
 		fields: { state: { agent: false, describe: WORKFLOW_ACTIONS } },
 	},
+	// The drawer's Add relationship: the Related field on its own, saved as it changes.
+	"task-related": { effect: "write" },
 	"task-draft": { effect: "view" },
 	relate: { effect: "view" },
 	snooze: { effect: "view" },

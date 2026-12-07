@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **A calmer, tidier task drawer.** The description now sits right under the task's name, set in beside a thin line, ahead of Workflow, Due and Labels. Every section (Series, Stalled, each relation, Updates and History) starts closed and sums itself up on the right of its title, so a closed drawer still says how things stand: Series names this occurrence and the next date (`No. 3 of 10 · next Mon, Dec 14`), Stalled how long it's been untouched, Updates how many there are and when the latest was written, History when the task was last updated.
+- The **update box stays visible** under Updates even while the section is closed, so ↵ on a task can always write one.
+- **History ends with when the task was created**, in the same day-and-time style as its other entries. The separate *Created … · changed …* line is gone.
+- **Add relationship** is a button of its own, just above the relation sections, instead of a Related property. A section's **+** is now a filled button, so it can't be mistaken for the section's arrow, and it opens the picker right where you clicked.
+- A drawer section's rail now runs under its title, and a selected row in a section shows only while the keyboard is there.
+- Fixed: a relation added from the drawer wasn't recorded in the task's own history (only in the other task's).
+- Requires ToolBelt 0.18.0 (SDK 0.15.0).
 
 ## 0.21.0 — 2026-12-07
 - **A task's relations each get a section of their own, and that's where you manage them.** Every relation a task has (Parent, Children, Needs, Needed for and your own types) is a section in its drawer, closed until you open it. Closed, it's one line that says how it stands: a small bar with a mark per task (green settled, gray being worked on, amber stalled, red overdue, an outline for not started) and a few words, such as `1 of 3 settled · #38 is 2d late`. Needs says `Ready` once everything is settled; Needed for says who is waiting, how many on nothing else, and warns when one is due before this task.

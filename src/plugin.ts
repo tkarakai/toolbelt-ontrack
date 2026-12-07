@@ -15,7 +15,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelInput, newTaskStart, occurrencePeriod, quickView, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelInput, newTaskStart, occurrencePeriod, quickView, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
@@ -453,7 +453,7 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 			case "field": {
 				const value = fieldValue(p?.value);
 				// The details drawer edits the task in place: each field saves on its own.
-				if (p?.form === "task" && p?.rowId !== undefined) return editInPlace(model.findTask(data, rowId()), String(p.field), value, c, instance, before);
+				if ((p?.form === "task" || p?.form === RELATED_FORM) && p?.rowId !== undefined) return editInPlace(model.findTask(data, rowId()), String(p.field), value, c, instance, before);
 				// Settings' Stalling card: each setting saves on its own.
 				if (p?.form === "stall") {
 					model.setStall(data, { [String(p.field)]: value });
@@ -874,11 +874,14 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				data.filters = display.normalizeFilters(data);
 				// What it changed, row by row. ToolBelt records form fields itself.
 				// A form field's own change is ToolBelt's to record; what it did elsewhere is ours (a
-				// series' rule changed from one occurrence shows on the others, an occurrence it made).
+				// series' rule changed from one occurrence shows on the others, an occurrence it made,
+				// a relation's other task). ToolBelt records the field only when we report nothing, so
+				// once something elsewhere is reported, the field's own row is ours to report too.
 				if (changed) {
 					const list = records.changes(base, data, now(), payload?.rowId !== undefined ? rowTask(payload) : undefined);
-					const own = name === "field" && payload?.form === "task" && payload?.rowId !== undefined ? String(rowTask(payload)) : undefined;
-					record(c, name === "field" ? list.filter((r) => r.kind === "add" || r.kind === "remove" || (own !== undefined && r.row !== own)) : list, ACTIONS[name]?.revert === true);
+					const own = name === "field" && (payload?.form === "task" || payload?.form === RELATED_FORM) && payload?.rowId !== undefined ? String(rowTask(payload)) : undefined;
+					const elsewhere = name === "field" ? list.filter((r) => r.kind === "add" || r.kind === "remove" || (own !== undefined && r.row !== own)) : list;
+					record(c, own !== undefined && elsewhere.length ? list : elsewhere, ACTIONS[name]?.revert === true);
 				}
 				// A later change withdraws the standing Undo, which would discard it.
 				if (undo && undo === offered && (changed || timed)) undo = undefined;

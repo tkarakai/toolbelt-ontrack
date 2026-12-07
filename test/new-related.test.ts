@@ -38,7 +38,7 @@ async function start(caps = [...CAPS, "ui.tag-create"], initial: Data = fixture(
 const event = (name: string, payload?: unknown) => host!.event("screen:tasks", name, payload);
 const tree = (): any => (host!.messages.filter((m): m is Extract<PluginMessage, { type: "render" }> => m.type === "render" && m.surface === "screen:tasks" && m.instance === PERSON).at(-1) as any)?.tree;
 const pane = (rowId: string): any[] => tree().children[0].rows.find((r: any) => r.id === rowId).pane;
-const related = (rowId: string): any => pane(rowId).find((n: any) => n.id === "task").fields.find((f: any) => f.id === "related");
+const related = (rowId: string): any => pane(rowId).find((n: any) => n.id === "task-related").fields.find((f: any) => f.id === "related");
 /** The items of a task's relation section. */
 const listed = (rowId: string, section: string): string[] => pane(rowId).find((n: any) => n.id === section).children[0].items.map((i: any) => i.id);
 const navigations = () => host!.messages.filter((m: any) => m.type === "navigate");
@@ -66,7 +66,7 @@ test("only hosts with ui.tag-create get New task in the Related picker", async (
 test("New task starts related to the drawer's task, named what was typed; Save keeps that task selected", async () => {
 	const { data } = await start();
 	// On #3, + Add → Blocks → New task, after typing "Deploy the fix".
-	await event("new-related", { form: "task", field: "related", key: "blocks", text: "  Deploy the fix ", rowId: "3" });
+	await event("new-related", { form: "task-related", field: "related", key: "blocks", text: "  Deploy the fix ", rowId: "3" });
 	const dialog = tree().dialog;
 	expect(dialog).toMatchObject({ id: "task" });
 	const fields = dialog.children[0].fields;
@@ -90,7 +90,7 @@ test("New task starts related to the drawer's task, named what was typed; Save k
 test("without typing, the name starts empty; the inverse key gives the forward relation", async () => {
 	const { data } = await start();
 	// On #2, + Add → Child → New task: the new task is #2's parent.
-	await event("new-related", { form: "task", field: "related", key: "~parent", rowId: "2" });
+	await event("new-related", { form: "task-related", field: "related", key: "~parent", rowId: "2" });
 	const fields = tree().dialog.children[0].fields;
 	expect(fields.find((f: any) => f.id === "name").value).toBe("");
 	expect(fields.find((f: any) => f.id === "related").value).toEqual([{ key: "parent", value: "#2 Reply to Anna" }]);
@@ -102,7 +102,7 @@ test("without typing, the name starts empty; the inverse key gives the forward r
 
 test("a relation type deleted meanwhile is refused with a message", async () => {
 	await start();
-	await event("new-related", { form: "task", field: "related", key: "gone", rowId: "3" });
+	await event("new-related", { form: "task-related", field: "related", key: "gone", rowId: "3" });
 	expect(host!.messages.filter((m: any) => m.type === "toast").at(-1)).toMatchObject({ text: "That relation type no longer exists.", tone: "error" });
 	expect(tree().dialog).toBeUndefined();
 });

@@ -4,7 +4,7 @@ import { fakeHost } from "@toolbelt/sdk/testing";
 import { normalizeFilters } from "../src/display";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
-import { occurrenceDate, STATE_ICONS } from "../src/ui";
+import { friendlyDue, occurrenceDate, STATE_ICONS } from "../src/ui";
 
 /** The tests' wait before a selected task reads (the real one is READ_AFTER_MS). */
 const READ_MS = 100;
@@ -291,7 +291,7 @@ test("a repeating task: set in the drawer, its series shown on every occurrence,
 	// The Series card, worded as the drawer words dates, in this machine's locale.
 	const card = () => paneNode("1", "series");
 	const lines = () => card().children.filter((n: any) => n.type === "text").map((n: any) => n.text);
-	expect(card().title).toBe("Series · 1 occurrence");
+	expect(card()).toMatchObject({ title: "Series", collapsible: true, description: `No. 1 · next ${friendlyDue("2027-12-10", clock)}` });
 	// Its occurrences, numbered, then the next one, planned (dashed), with Make now.
 	expect(card().children.map((n: any) => n.type)).toEqual(["list"]);
 	expect(card().children[0].items.map((i: any) => [i.id, i.number, i.planned, i.meta, i.actions?.map((a: any) => a.id)])).toEqual([
@@ -323,10 +323,14 @@ test("a repeating task: set in the drawer, its series shown on every occurrence,
 	const complaints = toasts().length;
 	await event("open-task", { list: "series", item: "rel:4", rowId: "4" });
 	expect([host!.messages.filter((m) => m.type === "navigate").length, toasts().length]).toEqual([navigations, complaints]);
-	// Changed from the first occurrence, the rule changes on the second too: recorded there by us.
+	// Changed from the first occurrence, the rule changes on the second too: recorded there by us,
+	// and so on the first too (ToolBelt records a field only when we report nothing).
 	const rule15 = { ...rule, byMonthDay: [15] };
 	const changed = await event("field", { form: "task", field: "repeat", value: rule15, rowId: "1" });
-	expect(changed.records).toEqual([expect.objectContaining({ row: "4", field: "Repeats", to: "Yearly on December 15 · appears 7 days early" })]);
+	expect(changed.records).toEqual([
+		expect.objectContaining({ row: "1", field: "Repeats", to: "Yearly on December 15 · appears 7 days early" }),
+		expect.objectContaining({ row: "4", field: "Repeats", to: "Yearly on December 15 · appears 7 days early" }),
+	]);
 	expect(series()).toMatchObject({ rule: rule15, anchor: "2027-12-10", next: "2027-12-15" });
 	// Settle and stop repeating: settled, and the series ends with its newest occurrence.
 	await event("settle-stop", { rowId: "4" });
@@ -359,7 +363,7 @@ test("a long series lists a window around the occurrence shown; Show all lists e
 	const card = (row: string) => paneNode(row, "series");
 	// Occurrence 1: it and the nine after it.
 	expect(listed("1")).toEqual(["No. 1", "No. 2", "No. 3", "No. 4", "No. 5", "No. 6", "No. 7", "No. 8", "No. 9", "No. 10"]);
-	expect(card("1").description).toBe("No. 1 to 10");
+	expect(card("1").description).toMatch(/^No\. 1 · next /);
 	expect(card("1").actions).toEqual([{ id: "series-all", label: "Show all 15", icon: "chevrons-up-down" }]);
 	// Occurrence 8: the two before it, it, and those after, to the newest.
 	const eighth = String(saved.at(-1)!.tasks.find((t) => t.series?.n === 8)!.id);
@@ -621,10 +625,11 @@ test("updates: add several from the dialog, edit one with its times, delete with
 	await event("update-back", { dialog: "updates" });
 	expect(composer().id).toBe("update-new");
 
-	// The drawer shows the updates newest first, under a composer.
-	const drawerUpdates = paneNode("2", "updates").children[1];
+	// The drawer shows the updates newest first, under a composer that stays while the section is closed.
+	const drawerUpdates = paneNode("2", "updates").children[0];
 	expect(drawerUpdates.entries.map((e: any) => [e.id, e.text])).toEqual([["2", "Sent the draft"], ["1", "Called Anna twice"]]);
-	expect(paneNode("2", "updates").title).toBe("Updates · 2");
+	expect(paneNode("2", "updates")).toMatchObject({ title: "Updates", collapsible: true, description: "2 updates · latest", descriptionAt: saved.at(-1)!.tasks.find((t) => t.id === 2)!.updates.find((u) => u.id === 2)!.added });
+	expect(paneNode("2", "updates").pinned.map((n: any) => [n.type, n.id])).toEqual([["composer", "update"]]);
 	await event("dialog-close", { dialog: "updates" });
 	// Editing from the drawer closes when saved.
 	await event("edit-update", { rowId: "2", target: "2" });
@@ -670,15 +675,18 @@ test("the drawer edits a task in place: name, status, due, labels, description, 
 	const { event, saved } = await start(fixture());
 	const form = () => paneNode("1", "task");
 	expect(form()).toMatchObject({ type: "form", appearance: "inline" });
-	expect(form().fields.map((f: any) => f.id)).toEqual(["name", "state", "due", "repeat", "labels", "related", "description"]);
-	// The id sits above the title (and before it in the table); when it was made, just above the updates.
+	// The description right under the name, set in; Related is a form of its own (Add relationship).
+	expect(form().fields.map((f: any) => f.id)).toEqual(["name", "description", "state", "due", "repeat", "labels"]);
+	expect(form().fields[1]).toMatchObject({ label: "", indent: true });
+	// The id sits above the title (and before it in the table).
 	expect(form().fields[0].note).toBe("#1");
 	expect(rows().find((r) => r.id === "1").cells.name.prefix).toEqual({ text: "#1" });
 	expect(table().columns.map((c: any) => c.key)).toEqual(["name", "due", "when"]);
+	// No created/changed line: History says when it was created and last updated.
 	const pane = rows().find((r) => r.id === "1").pane;
-	const updatesAt = pane.findIndex((n: any) => n.id === "updates");
-	expect(pane[updatesAt - 1]).toMatchObject({ type: "text", tone: "muted" });
-	expect(pane[updatesAt - 1].text).toStartWith("Created ");
+	expect(pane.some((n: any) => n.type === "text" && /^Created /.test(n.text))).toBe(false);
+	// Every section with items opens and closes, and starts closed.
+	expect(pane.filter((n: any) => n.type === "card").map((n: any) => [n.id, n.collapsible, n.open])).toEqual([["updates", true, undefined]]);
 	expect(table().enter).toBe("write-update");
 	expect(table().actions.find((a: any) => a.id === "write-update").focus).toBe("update");
 
@@ -786,7 +794,7 @@ test("watch a task, see it come back for its check-in with why, and watch it aga
 	expect(dialog.children[0].fields.map((f: any) => f.id)).toEqual(["on", "repeat", "next"]);
 	await event("dialog-close", { dialog: "watch" });
 	expect(tree("screen:tasks").summary).toBeUndefined();
-	expect(paneNode("1", "task").fields[1].options.find((o: any) => o.value === "watching").label).toMatch(/^Watching · next check-in Nov 20/);
+	expect(paneNode("1", "task").fields.find((f: any) => f.id === "state").options.find((o: any) => o.value === "watching").label).toMatch(/^Watching · next check-in Nov 20/);
 
 	// The check-in comes due: back on top of To do (it was taken on), unread, saying why.
 	clock = nov(20);
@@ -1158,23 +1166,26 @@ test("a drag into a label's group sets the value, into Status groups moves too, 
 
 test("the drawer's Related field only adds relations; a section's row removes one, with Undo", async () => {
 	const { event, saved } = await start(fixture());
-	const related = () => paneNode("2", "task").fields.find((f: any) => f.id === "related");
+	const related = () => paneNode("2", "task-related").fields.find((f: any) => f.id === "related");
 	const section = (rowId: string, id: string) => rows().find((r) => r.id === rowId).pane.find((n: any) => n.id === id);
-	// Only its Add button: no pills, whatever the task is related to.
-	expect(related()).toMatchObject({ addOnly: true, value: [] });
+	// Only its Add button, a filled one of its own: no pills, whatever the task is related to.
+	expect(related()).toMatchObject({ addOnly: true, value: [], label: "", add: { label: "Add relationship", primary: true } });
 	expect(related().open).toBeUndefined();
 	expect(related().keys.find((k: any) => k.key === "parent").values).not.toContain("#2 Reply to Anna");
 	// Each pick arrives on its own and adds to what's there.
-	await event("field", { form: "task", field: "related", value: [{ key: "parent", value: "#1 Write spec" }], rowId: "2" });
-	await event("field", { form: "task", field: "related", value: [{ key: "relatedTo", value: "#3 Fix login bug" }], rowId: "2" });
+	await event("field", { form: "task-related", field: "related", value: [{ key: "parent", value: "#1 Write spec" }], rowId: "2" });
+	await event("field", { form: "task-related", field: "related", value: [{ key: "relatedTo", value: "#3 Fix login bug" }], rowId: "2" });
 	expect(saved.at(-1)!.tasks.find((t) => t.id === 2)!.relations).toEqual([{ task: 1, type: "parent" }, { task: 3, type: "relatedTo" }]);
 	expect(related().value).toEqual([]);
+	// Add relationship sits just above the first relation section.
+	const pane = rows().find((r) => r.id === "2").pane;
+	expect(pane.findIndex((n: any) => n.id === "task-related")).toBe(pane.findIndex((n: any) => String(n.id).startsWith("rel-")) - 1);
 	// The section just added to opens, until the next event.
 	expect(section("2", "rel-relatedTo").open).toBe(true);
 	expect(section("2", "rel-parent").open).toBeUndefined();
 	// One it already has changes nothing.
 	const writes = saved.length;
-	await event("field", { form: "task", field: "related", value: [{ key: "parent", value: "#1 Write spec" }], rowId: "2" });
+	await event("field", { form: "task-related", field: "related", value: [{ key: "parent", value: "#1 Write spec" }], rowId: "2" });
 	expect(saved.length).toBe(writes);
 	expect(section("2", "rel-parent").open).toBe(true);
 	expect(section("2", "rel-relatedTo").open).toBeUndefined();
@@ -1204,7 +1215,7 @@ test("the drawer has a section per relation, summarized while closed, and follow
 	expect(children).toMatchObject({ id: "rel-children", title: "Children", description: "0 of 2 settled", collapsible: true, segments: [{}, { hollow: true }] });
 	expect(children.open).toBeUndefined();
 	expect(children.descriptionTone).toBeUndefined();
-	expect(children.actions).toEqual([{ id: "add-related", label: "Add to Children…", icon: "plus", focus: "related", focusKey: "~parent" }]);
+	expect(children.actions).toEqual([{ id: "add-related", label: "Add to Children…", icon: "plus", primary: true, focus: "related", focusKey: "~parent" }]);
 	const kids = children.children[0];
 	expect(kids).toMatchObject({ type: "list", open: { id: "open-task" } });
 	expect(kids.inset).toBeUndefined();
