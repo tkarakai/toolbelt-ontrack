@@ -308,3 +308,82 @@ describe("loading", () => {
 		expect(() => m.upgrade10to11(data)).toThrow(m.InvalidInput);
 	});
 });
+
+describe("occurrences made ahead of their time", () => {
+	/** A yearly series due Dec 10, appearing a week early, with occurrences for 2027-2029 made now (Make now). */
+	function ahead() {
+		const { d, ids, task } = setup();
+		const [a] = ids as [number];
+		due(d, a, "2026-12-10");
+		life.setTaskRepeat(d, a, { rule: { ...YEARLY_DEC_10 }, lead: 7 * 1440 }, NOW);
+		const made = [life.makeNextNow(d, a, NOW), life.makeNextNow(d, a, NOW), life.makeNextNow(d, a, NOW)];
+		return { d, a, task, made: made.map((t) => t.id) as [number, number, number] };
+	}
+
+	test("Hide until its time schedules one until it would have appeared, keeping it as it is", () => {
+		const { d, a, task, made } = ahead();
+		const [y27, y28] = made;
+		m.addUpdate(d, y28, "Ask the accountant early", NOW);
+		expect(life.itsTime(d, task(y28), NOW)).toBe(at(2028, 12, 3));
+		expect(life.hideUntilItsTime(d, y28, NOW)).toBe(at(2028, 12, 3));
+		expect(task(y28)).toMatchObject({ state: "snoozed", snoozedUntil: at(2028, 12, 3), series: { n: 3, date: "2028-12-10" } });
+		expect(task(y28).updates).toHaveLength(1);
+		// Hidden already; occurrence 1's time has come; a plain task doesn't repeat.
+		expect(life.itsTime(d, task(y28), NOW)).toBeUndefined();
+		expect(life.itsTime(d, task(a), NOW)).toBeUndefined();
+		expect(() => life.hideUntilItsTime(d, y28, NOW)).toThrow(m.InvalidInput);
+		// A settled one isn't offered; once its time comes, it's back in To do with its update.
+		life.transition(d, y27, "settled", {}, NOW);
+		expect(life.itsTime(d, task(y27), NOW)).toBeUndefined();
+		life.tick(d, at(2028, 12, 3));
+		expect(task(y28)).toMatchObject({ state: "todo", series: { n: 3 } });
+		expect(task(y28).updates).toHaveLength(1);
+	});
+
+	test("deleting the newest frees its date: the number comes back, and its time makes a fresh one", () => {
+		const { d, a, task, made } = ahead();
+		const [y27, y28, y29] = made;
+		expect(seriesOf(d, a)).toMatchObject({ last: 4, next: "2030-12-10" });
+		// Not the newest: deleting it is a skip, as long as a later one stands.
+		expect(life.freesItsDate(d, task(y28), NOW)).toBe(false);
+		expect(life.freesItsDate(d, task(y29), NOW)).toBe(true);
+		expect(life.deleteTask(d, y28, NOW)).toBeUndefined();
+		expect(seriesOf(d, a)).toMatchObject({ last: 4, next: "2030-12-10" });
+		// The newest: the series takes back every number after the newest one left, and dates from it.
+		expect(life.deleteTask(d, y29, NOW)).toEqual({ n: 3, date: "2028-12-10" });
+		expect(seriesOf(d, a)).toMatchObject({ last: 2, next: "2028-12-10" });
+		// Dec 3, 2028: a fresh occurrence 3, copied from 2027's.
+		m.findTask(d, y27).desc = "Bring the letter";
+		life.tick(d, at(2028, 12, 3));
+		expect(occurrences(d, 1).map((o) => o.slice(0, 1).concat(o.slice(3)))).toEqual([
+			[1, "2026-12-10"],
+			[2, "2027-12-10"],
+			[3, "2028-12-10"],
+		]);
+		expect(life.newestOf(d, 1).desc).toBe("Bring the letter");
+		expect(() => m.parseData(structuredClone(d))).not.toThrow();
+	});
+
+	test("a date whose time has come doesn't free, nor does the series' only occurrence", () => {
+		const { d, task, made } = ahead();
+		expect(life.freesItsDate(d, task(made[2]), at(2029, 12, 3))).toBe(false);
+		const { d: d2, ids } = setup(["Alone"]);
+		life.setTaskRepeat(d2, ids[0]!, { rule: { ...YEARLY_DEC_10 } }, NOW);
+		expect(life.freesItsDate(d2, m.findTask(d2, ids[0]!), NOW)).toBe(false);
+		expect(life.deleteTask(d2, ids[0]!, NOW)).toBeUndefined();
+		expect(d2.series).toEqual([]);
+	});
+
+	test("dates whose time came while a later occurrence stood aren't made at once", () => {
+		const { d, ids } = setup(["Water the plants"]);
+		const [a] = ids as [number];
+		// Daily from Dec 1; Dec 2, 3 and 4 made now.
+		life.setTaskRepeat(d, a, { rule: { freq: "daily", interval: 1 } }, NOW);
+		const [, y3, y4] = [life.makeNextNow(d, a, NOW), life.makeNextNow(d, a, NOW), life.makeNextNow(d, a, NOW)];
+		// Dec 3 at noon: Dec 3's is deleted (a skip: its time came), then Dec 4's (made early).
+		const now = at(2026, 12, 3, 12);
+		expect(life.deleteTask(d, y3!.id, now)).toBeUndefined();
+		expect(life.deleteTask(d, y4!.id, now)).toEqual({ n: 3, date: "2026-12-04" });
+		expect(life.extendSeries(d, now)).toEqual([]);
+	});
+});

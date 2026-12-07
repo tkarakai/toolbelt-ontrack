@@ -7,7 +7,7 @@
 // mark tasks unread, and only a hidden task moves when time comes, to its home: To do once you
 // accepted it, else the Inbox. Time stalls a task left untouched; nothing settles a task but you.
 import { isRecurrence, type Recurrence } from "@toolbelt/sdk";
-import { addTask, addUpdate, CADENCE_UNITS, dueAt, findTask, InvalidInput, parentOf, repeatingIn, ruleDateAfter, shiftDate, type Cadence, type Data, type Order, type Series, type StallSettings, type Task, type TaskState, type Watch } from "./model";
+import { addTask, addUpdate, CADENCE_UNITS, deleteTask as dropTask, dueAt, findTask, InvalidInput, parentOf, repeatingIn, ruleDateAfter, shiftDate, type Cadence, type Data, type Order, type Series, type StallSettings, type Task, type TaskState, type Watch } from "./model";
 
 export const ME = "me";
 
@@ -887,6 +887,64 @@ export function makeNextNow(data: Data, id: number, now: number): Task {
 	const made = makeOccurrence(data, s, now);
 	markRead(made);
 	return made;
+}
+
+/**
+ * When an occurrence made ahead of its time (Make now, or a long lead) would have appeared:
+ * `appearsAt` its date, while that's still ahead and the occurrence can be scheduled until then
+ * (not archived, settled or watched, nor scheduled until then already). Undefined otherwise, and
+ * for occurrence 1, the task the series started from, which wasn't made.
+ */
+export function itsTime(data: Data, task: Task, now: number): number | undefined {
+	const s = seriesOf(data, task);
+	if (!s || task.series!.n === 1 || refusal(task, "snoozed")) return undefined;
+	const at = appearsAt(s, task.series!.date);
+	return at > now && !(task.state === "snoozed" && task.snoozedUntil === at) ? at : undefined;
+}
+
+/**
+ * Hide until its time: an occurrence made ahead of its time goes to Scheduled until it would have
+ * appeared, keeping its number, date and everything added to it. Refused when `itsTime` has none.
+ */
+export function hideUntilItsTime(data: Data, id: number, now: number): number {
+	const task = findTask(data, id);
+	const at = itsTime(data, task, now);
+	if (at === undefined) fail(seriesOf(data, task) ? "Its time has come already, or it can't be scheduled from here." : "It isn't repeating.");
+	transition(data, id, "snoozed", { until: at }, now);
+	return at!;
+}
+
+/**
+ * Whether deleting `task` frees its date: it's the newest occurrence of a series that has others,
+ * and its time hasn't come (it was made ahead). Then the date comes round again (`deleteTask`).
+ */
+export function freesItsDate(data: Data, task: Task, now: number): boolean {
+	const s = seriesOf(data, task);
+	if (!s) return false;
+	const all = occurrencesOf(data, s.id);
+	return all.length > 1 && all.at(-1) === task && appearsAt(s, task.series!.date) > now;
+}
+
+/**
+ * Deletes a task (`model.deleteTask`). When that frees an occurrence's date (`freesItsDate`), the
+ * series takes its number back (`last` is the newest remaining one's) and works its next date out
+ * afresh, so that date makes a fresh occurrence, copied from the newest remaining one, when it
+ * comes; a date whose time came while a later occurrence stood isn't made at once. Returns the
+ * occurrence to come then, `{ n, date }`.
+ */
+export function deleteTask(data: Data, id: number, now: number): { n: number; date: string } | undefined {
+	const task = findTask(data, id);
+	const s = freesItsDate(data, task, now) ? seriesOf(data, task) : undefined;
+	dropTask(data, id, now);
+	if (!s) return undefined;
+	s.last = newestOf(data, s.id).series!.n;
+	planNext(data, s, now);
+	for (let i = 0; s.from === "schedule" && s.next && appearsAt(s, s.next) <= now && i < 1_000; i++) {
+		const next = ruleDateAfter(s.rule, s.anchor, s.last, s.next);
+		if (next) s.next = next;
+		else delete s.next;
+	}
+	return s.next ? { n: s.last + 1, date: s.next } : undefined;
 }
 
 /** What the repeat fields change: the rule (null stops it), what it counts from, how early occurrences appear. */

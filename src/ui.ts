@@ -1,7 +1,7 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
 import { asset, describeRecurrence, HUES, search, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
-import { appearsAt, arranged, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, sectionOf, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
+import { appearsAt, arranged, freesItsDate, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, sectionOf, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, YES, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, colorOf, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
 
@@ -590,6 +590,8 @@ export function taskActions(now: number): Action[] {
 		{ id: "settle", label: "Settle", icon: "check", key: "s", group: "flow" },
 		// A repeating task's newest copy: settled, with no next copy.
 		{ id: "settle-stop", label: "Settle and stop repeating", icon: "check-check", group: "flow" },
+		// An occurrence made ahead of its time: Scheduled until it would have appeared.
+		{ id: "series-hide", label: "Hide until its time", icon: "eye-off", group: "flow" },
 		{
 			id: "snooze",
 			label: "Schedule…",
@@ -617,8 +619,24 @@ export function taskActions(now: number): Action[] {
 		{ id: "archive", label: "Archive", icon: "archive", key: "a", group: "other" },
 		{ id: "unarchive", label: "Unarchive", icon: "archive-restore", key: "a", group: "other" },
 		{ id: "delete", label: "Delete", icon: "trash-2", tone: "destructive", confirm: "Delete this task and its relations?", group: "danger" },
+		// Delete on the newest occurrence of a series, made ahead of its time: its date comes round again.
+		{ id: "delete-early", label: "Delete", icon: "trash-2", tone: "destructive", confirm: DELETE_EARLY, group: "danger" },
 	];
 }
+
+/** Delete's question on an occurrence whose date frees (`freesItsDate`): what comes back, and what doesn't. */
+export const DELETE_EARLY =
+	"Delete this occurrence? Its date hasn't come yet, so a fresh one, copied from the one before, comes then, with this number. What you added to this one goes. To keep it out of sight until then, use Hide until its time.";
+
+/** What a task's actions depend on beyond itself (`taskOffers`). */
+export type Offers = { settleStop?: boolean; hide?: boolean; freesDate?: boolean };
+
+/** What `actionsFor` offers a task in `data`: Settle and stop repeating, Hide until its time, and which Delete. */
+export const taskOffers = (data: Data, task: Task, now: number): Offers => ({
+	settleStop: canSettleStop(data, task, now),
+	hide: itsTime(data, task, now) !== undefined,
+	freesDate: freesItsDate(data, task, now),
+});
 
 /** The action that moves a task into each of these states, from anywhere. */
 const MOVE: Record<"stalled" | "snoozed" | "watching" | "settled", string> = { stalled: "stall", snoozed: "snooze", watching: "watch", settled: "settle" };
@@ -648,17 +666,19 @@ const P_MOVES = new Set(["work", "resume", "done", "unstall", "wake", "unwatch",
  * The action ids a task offers: its moves from `TRANSITIONS` (P, ⇧P, Z, W, S), then the rest.
  * Without stalling (`stallOn` false), a task can't be marked stalled.
  */
-export function actionsFor(task: Task, stallOn = true, settleStop = false): string[] {
-	if (task.archived) return ["unarchive", "edit", "write-update", "delete"];
+export function actionsFor(task: Task, stallOn = true, offers: Offers = {}): string[] {
+	const del = offers.freesDate ? "delete-early" : "delete";
+	if (task.archived) return ["unarchive", "edit", "write-update", del];
 	const section = sectionOf(task);
 	const moves = TRANSITIONS[task.state].filter((to) => to !== "stalled" || stallOn).map((to) => actionFor(task, to));
 	// P's move first (start, or one step back), then the rest in the table's order.
 	const ids = [...moves.filter((id) => P_MOVES.has(id)), ...moves.filter((id) => !P_MOVES.has(id))];
-	if (settleStop) ids.push("settle-stop");
+	if (offers.settleStop) ids.push("settle-stop");
+	if (offers.hide) ids.push("series-hide");
 	ids.push("edit", "write-update", "relate");
 	if (task.state !== "settled") ids.push(task.unread ? "mark-read" : "mark-unread");
 	if (arranged(section)) ids.push("up", "down");
-	ids.push("archive", "delete");
+	ids.push("archive", del);
 	return ids;
 }
 
@@ -831,7 +851,7 @@ function taskRow(data: Data, task: Task, now: number, group?: string, tree?: Row
 			idle: idleCell(data, task, now),
 		},
 		pane: taskPane(data, task, now),
-		actions: [...actionsFor(task, data.stall.on, canSettleStop(data, task, now)), ...(tree?.under ? ["indent"] : []), ...(tree && parentOf(data, task.id) !== undefined ? ["outdent"] : [])],
+		actions: [...actionsFor(task, data.stall.on, taskOffers(data, task, now)), ...(tree?.under ? ["indent"] : []), ...(tree && parentOf(data, task.id) !== undefined ? ["outdent"] : [])],
 		// Relations are removed from the Related field (its pills' ×).
 		...(tree?.under && { targets: { indent: [{ id: String(tree.under.id), label: `Under ${taskName(data, tree.under.id)}`, icon: "indent-increase" }] } }),
 		...(tree?.children.length && { children: tree.children, open: true }),
@@ -1150,11 +1170,15 @@ const SHOW_FEWER_SERIES: Action = { id: "series-fewer", label: "Show fewer", ico
 /** The planned next occurrence's button: makes it now, ahead of its date. */
 const MAKE_NEXT: Action = { id: "series-make-next", label: "Make now", icon: "plus" };
 
-/** The date an occurrence was made for, with its due date when that moved apart: "Dec 15, 2026 · due Dec 17, 2026". */
+/**
+ * The date an occurrence was made for, with its due date when that moved apart, and when a
+ * scheduled one comes back: "Dec 15, 2026 · due Dec 17, 2026", "Dec 20, 2028 · back Dec 20, 2027".
+ */
 function occurrenceMeta(s: Series, t: Task): string {
 	const { date } = t.series!;
 	const moved = s.due && t.due !== date ? (t.due ? ` · due ${occurrenceDate(t.due, true)}` : " · no due date") : "";
-	return `${occurrenceDate(date, true)}${moved}`;
+	const back = t.state === "snoozed" && t.snoozedUntil !== undefined && !t.archived ? ` · back ${occurrenceDate(localStamp(t.snoozedUntil, false), true)}` : "";
+	return `${occurrenceDate(date, true)}${moved}${back}`;
 }
 
 /**

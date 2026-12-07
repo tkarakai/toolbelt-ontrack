@@ -344,7 +344,8 @@ of time. With *After I settle the last one*, settling the newest occurrence date
   and you can change them from any of them; a change applies to occurrences still to come, never to
   the ones already there. A new pattern counts from the newest occurrence.
 - **Numbers and dates stay.** Each occurrence has a number (1, 2, 3…) and the date it was made
-  for, and neither ever changes. Moving an occurrence's due date moves only that one, even past its
+  for, and neither ever changes (an occurrence deleted ahead of its time gives its number back; see
+  below). Moving an occurrence's due date moves only that one, even past its
   neighbors; the schedule stays. While a series has only occurrence 1, its due date is where the
   schedule starts.
 - **Stopping is ending.** Settle and stop repeating (⋯ menu), or Repeats set to Doesn't repeat,
@@ -352,8 +353,17 @@ of time. With *After I settle the last one*, settling the newest occurrence date
   an end date later, or remove it, and it goes on from today, with nothing made for the time it
   was stopped. A series of one that stops is a plain task again. A rule's end can't come before an
   occurrence that already exists.
-- **Deleting** an occurrence takes only that one; the series goes on, and its number isn't given
-  out again. Deleting the last one takes the series with it (Undo brings both back).
+- **Hide until its time** (⋯ menu) is for an occurrence made ahead of its time, with Make now or a
+  long Appears: it goes to Scheduled until the moment it would have appeared, keeping its number,
+  date and everything you added to it, and comes back by itself (the Series section says `back Dec
+  3, 2027`). Use it when you don't want next year's already in sight.
+- **Deleting** an occurrence takes only that one; the series goes on. If it's the newest one and
+  its time hasn't come (it was made ahead), its date comes round again: the series takes its
+  number back, and when its time comes a fresh occurrence with that number is made, copied from the
+  one before. What you added to the deleted one doesn't come back, so Delete asks first and points
+  to Hide until its time; the toast says when the fresh one appears. Otherwise its date is skipped
+  and its number isn't given out again. Deleting the last one takes the series with it (Undo
+  brings both back).
 - **Repeats don't nest.** Subtasks are copied with each occurrence of their parent, so a task under
   a repeating task (or above one) can't repeat itself.
 

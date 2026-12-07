@@ -390,6 +390,47 @@ test("a long series lists a window around the occurrence shown; Show all lists e
 	expect(saved.at(-1)!.tasks.some((t) => t.series?.n === 16)).toBe(false);
 });
 
+test("an occurrence made ahead of its time can hide until then; deleting it frees its date, and says so", async () => {
+	// START is Sat Nov 14 2026, 12:00.
+	const { saved, event } = await start(fixture());
+	await event("field", { form: "task", field: "due", value: "2026-12-10", rowId: "1" });
+	await event("field", { form: "task", field: "repeat", value: { freq: "yearly", interval: 1, byMonth: [12], byMonthDay: [10] }, rowId: "1" });
+	// 2027's and 2028's, made now: #4 and #5.
+	await event("series-make-next", { row: "next", rowId: "1" });
+	await event("series-make-next", { row: "next", rowId: "1" });
+	const series = () => saved.at(-1)!.series[0]!;
+	const task = (id: number) => saved.at(-1)!.tasks.find((t) => t.id === id);
+	const row = (id: string) => rows().find((r) => r.id === id);
+	expect(series()).toMatchObject({ last: 3, next: "2029-12-10" });
+	// Hide is offered on those made early, not on occurrence 1; only the newest's Delete asks differently.
+	expect(row("1").actions).not.toContain("series-hide");
+	expect(row("4").actions).toEqual(expect.arrayContaining(["series-hide", "delete"]));
+	expect(row("5").actions).toEqual(expect.arrayContaining(["series-hide", "delete-early"]));
+	expect(row("5").actions).not.toContain("delete");
+	expect(table().actions.find((a: any) => a.id === "delete-early")).toMatchObject({ label: "Delete", tone: "destructive", confirm: expect.stringContaining("Hide until its time") });
+	// Hide until its time: Scheduled until Dec 10, 2028 at 9:00, with Undo; the Series card says when it's back.
+	await event("series-hide", { rowId: "5" });
+	expect(task(5)).toMatchObject({ state: "snoozed", snoozedUntil: new Date(2028, 11, 10, 9).getTime(), series: { n: 3, date: "2028-12-10" } });
+	expect(toasts().at(-1)).toMatchObject({ text: expect.stringMatching(/^Hid #5 until its time, /), action: { id: "undo" } });
+	expect(row("5").actions).not.toContain("series-hide");
+	const item = paneNode("1", "series").children[0].items.find((i: any) => i.id === "rel:5");
+	expect(item.meta).toBe(`${occurrenceDate("2028-12-10", true)} · back ${occurrenceDate("2028-12-10", true)}`);
+	// Deleting it instead: the series takes its number back, and the toast says when a fresh one comes.
+	await event("delete-early", { rowId: "5" });
+	expect(task(5)).toBeUndefined();
+	expect(series()).toMatchObject({ last: 2, next: "2028-12-10" });
+	expect(toasts().at(-1)).toMatchObject({ text: expect.stringMatching(/^Deleted #5 · its date comes round: a fresh occurrence 3 appears /), action: { id: "undo" } });
+	expect(paneNode("1", "series").children[0].items.at(-1)).toMatchObject({ id: "next", number: "3.", planned: true });
+	// Undo puts it back, as it was.
+	await event("undo", undoPayload(), "toast");
+	expect(task(5)).toMatchObject({ state: "snoozed", series: { n: 3 } });
+	expect(series()).toMatchObject({ last: 3, next: "2029-12-10" });
+	// Deleting one that isn't the newest is still a plain delete: its date is skipped.
+	await event("delete", { rowId: "4" });
+	expect(series()).toMatchObject({ last: 3, next: "2029-12-10" });
+	expect(toasts().at(-1).text).toBe("Deleted #4");
+});
+
 test("New task can repeat from the start; the Edit dialog changes or stops its series' rule", async () => {
 	const { saved, event } = await start(fixture());
 	await event("new-task");
