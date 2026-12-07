@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as life from "../src/lifecycle";
 import * as m from "../src/model";
+import { whyHere } from "../src/ui";
 
 const NOW = new Date(2026, 10, 14, 12, 0).getTime();
 const H = 3_600_000;
@@ -246,6 +247,31 @@ describe("watching", () => {
 		// Still watched, so Still waiting can send it back.
 		expect(t.watch?.on).toBe("Cobra team");
 		expect(life.nextWake(d, at(21))).toBeUndefined();
+	});
+
+	test("why a check-in brought it back outlasts reading, until it moves again", () => {
+		const { d, ids } = setup();
+		const [a] = ids as [number];
+		life.transition(d, a, "watching", { watch: { on: "Cobra team", every: life.WEEKLY, next: at(21) } }, NOW);
+		life.tick(d, at(21));
+		const t = m.findTask(d, a);
+		const reason = "Time to check in · waiting on Cobra team for 6 days · not checked yet · every week";
+		expect(t.cameBack).toEqual({ reason, at: at(21) });
+		life.markRead(t);
+		expect(t).toMatchObject({ unread: false, cameBack: { reason } });
+		expect(whyHere(t, at(21, 10))).toEqual([{ type: "text", text: `${reason} · today`, tone: "muted" }]);
+		expect(whyHere(t, at(23))).toEqual([{ type: "text", text: `${reason} · 2 days ago`, tone: "muted" }]);
+		// A due reminder says what's new while unread, then the reason it came back shows again.
+		life.markUnread(t, "Due now");
+		expect(whyHere(t, at(23))).toEqual([{ type: "text", text: "New · Due now", tone: "info" }]);
+		life.markRead(t);
+		expect(whyHere(t, at(23))[0]).toMatchObject({ text: `${reason} · 2 days ago` });
+		// Watched again: gone, and it doesn't come back with a later move into To do from the Inbox.
+		life.transition(d, a, "watching", { watch: { every: life.WEEKLY, next: at(28) } }, at(23));
+		expect(t.cameBack).toBeUndefined();
+		expect(whyHere(t, at(23))).toEqual([]);
+		life.transition(d, a, "settled", {}, at(23));
+		expect(t.cameBack).toBeUndefined();
 	});
 
 	test("watching a task a check-in brought back logs the check and keeps the schedule's day and time", () => {

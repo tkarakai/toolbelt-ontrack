@@ -155,6 +155,12 @@ export type TransitionOptions = {
 	by?: string;
 };
 
+/** Back in the Inbox or To do: unread, saying why, and why it came back kept after it's read. */
+function cameBack(task: Task, reason: string, now: number) {
+	markUnread(task, reason);
+	task.cameBack = { reason, at: now };
+}
+
 /** The unread reason of a move back to the Inbox or To do, by where it came from. */
 const BACK: Record<TaskState, string> = {
 	inbox: "",
@@ -185,6 +191,8 @@ export function transition(data: Data, id: number, to: TaskState, opts: Transiti
 	if (to === "snoozed" && !(opts.until !== undefined && opts.until > now)) fail("Choose a time in the future.");
 	const watching = to === "watching" ? checkWatch(opts.watch ?? {}, now) : undefined;
 	const from = task.state;
+	// Why it came back holds until it moves again.
+	delete task.cameBack;
 	endSession(task, now);
 	if (from === "settled") delete task.settledAt;
 	if (from === "snoozed") delete task.snoozedUntil;
@@ -213,14 +221,14 @@ export function transition(data: Data, id: number, to: TaskState, opts: Transiti
 			delete task.accepted;
 			task.state = "inbox";
 			placeAt("inbox");
-			markUnread(task, opts.reason ?? BACK[from]);
+			cameBack(task, opts.reason ?? BACK[from], now);
 			break;
 		case "todo":
 			if (from === "watching" && !opts.keepWatch) delete task.watch;
 			task.state = "todo";
 			placeAt("todo");
 			if (from === "inbox" && !opts.reason) markRead(task);
-			else markUnread(task, opts.reason ?? BACK[from]);
+			else cameBack(task, opts.reason ?? BACK[from], now);
 			break;
 		case "snoozed":
 			task.state = "snoozed";
@@ -259,6 +267,7 @@ export function archive(data: Data, id: number, now: number) {
 	delete task.remindedAt;
 	task.archived = true;
 	task.archivedAt = now;
+	delete task.cameBack;
 	markRead(task);
 	touch(task, now);
 }

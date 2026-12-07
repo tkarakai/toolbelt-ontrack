@@ -1289,6 +1289,19 @@ function updatesCard(task: Task): Node {
 }
 
 /**
+ * The drawer's first line: what's new while the task is unread, then, once read, why its last
+ * move brought it back (and how long ago) until it moves again. A stalled task's card says it all.
+ */
+export function whyHere(task: Task, now: number): Node[] {
+	if (task.state === "stalled") return [];
+	if (task.unread && task.unreadReason) return [{ type: "text", text: `New · ${task.unreadReason}`, tone: "info" }];
+	const back = task.cameBack;
+	if (!back || task.archived || (task.state !== "inbox" && task.state !== "todo")) return [];
+	const ago = now - back.at < 86_400_000 ? "today" : `${duration(now - back.at)} ago`;
+	return [{ type: "text", text: `${back.reason} · ${ago}`, tone: "muted" }];
+}
+
+/**
  * The task's details drawer, edited in place: its name with the description set in under it,
  * then the rest of its properties as a sheet, then its sections, each closed until opened and
  * summed up in its header: the series, stalling, the relations (under Add relationship), and
@@ -1297,8 +1310,8 @@ function updatesCard(task: Task): Node {
  */
 export function taskPane(data: Data, task: Task, now: number): Node[] {
 	return [
-		// A stalled task's card says it all; others say what's new.
-		...(task.unread && task.unreadReason && task.state !== "stalled" ? [{ type: "text" as const, text: `New · ${task.unreadReason}`, tone: "info" as const }] : []),
+		// A stalled task's card says it all; others say what's new, else why the task is back.
+		...whyHere(task, now),
 		{
 			type: "form",
 			id: "task",

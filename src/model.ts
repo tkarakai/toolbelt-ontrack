@@ -190,6 +190,12 @@ export type Task = {
 	unread: boolean;
 	unreadReason?: string;
 	/**
+	 * Why the last move brought it back to the Inbox or To do (a check-in, a schedule ending, a
+	 * reopen), and when. Unlike `unreadReason` it outlasts reading: it says why the task is here
+	 * until it moves again, so the drawer can keep showing it.
+	 */
+	cameBack?: { reason: string; at: number };
+	/**
 	 * Accepted: reviewed and taken on. Set by moving into To do, Working on, Stalled or Watching,
 	 * cleared by moving into the Inbox, kept through Scheduled and Settled. Its home (where a
 	 * schedule ending or reopening brings it) is To do when accepted, else the Inbox.

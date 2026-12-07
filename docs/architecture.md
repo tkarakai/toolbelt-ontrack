@@ -413,6 +413,11 @@ The drawer's stall section (`stallCard`) is a `collapsible` `card` titled *Stall
 soon*, summed up in the warning tone ("Untouched 3 days · stalled 2×", "Stalls Dec 8 at 9:00 AM"), with
 `details` rows (the untouched time in the warning tone) and one muted line on what to do; the
 other moves are the drawer's buttons. A stalled task's unread line isn't repeated above it.
+Above the name, the drawer's first line (`whyHere`) says what's new while the task is unread
+(`New · …`, info tone). Once it's read, it shows `cameBack` instead, muted with how long ago
+(`Time to check in · waiting on Cobra team for 6 days · … · 2 days ago`). That line stays while
+the task is in the Inbox or To do and the move that put it there was its latest. Reading a task
+right after selecting it only changes the line's tone, so it never just disappears.
 The Workflow filter's Progressing options carry `section: "Progressing"`
 (`ui.filter-sections`, optional), so its menu groups the way the list does.
 
@@ -573,6 +578,8 @@ and `inverse`.
 
 Each task has `state` (`inbox`, `todo`, `working`, `stalled`, `snoozed`, `watching`, `settled`),
 `accepted` (`true` or absent, above), `archived` with `archivedAt`, `unread` with `unreadReason`,
+`cameBack` (`{reason, at}`: why the last move brought it back to the Inbox or To do; it outlasts
+reading, `transition` and archiving clear it),
 `snoozedUntil` (its start date while Scheduled), `watch`, `settledAt`,
 `touched`, `stalledAt` and `remindedAt` (while stalled), `stalls` (how many times it stalled,
 kept), `dueAnnounced` (the due value already
