@@ -683,7 +683,7 @@ test("the drawer edits a task in place: name, status, due, labels, description, 
 	// The id sits above the title (and before it in the table).
 	expect(form().fields[0].note).toBe("#1");
 	expect(rows().find((r) => r.id === "1").cells.name.prefix).toEqual({ text: "#1" });
-	expect(table().columns.map((c: any) => [c.key, c.title])).toEqual([["name", "Task"], ["due", "Due"], ["idle", "Idle"]]);
+	expect(table().columns.map((c: any) => [c.key, c.title])).toEqual([["name", "Task"], ["due", "Due"], ["idle", "Idle for"]]);
 	// No created/changed line: History says when it was created and last updated.
 	const pane = rows().find((r) => r.id === "1").pane;
 	expect(pane.some((n: any) => n.type === "text" && /^Created /.test(n.text))).toBe(false);

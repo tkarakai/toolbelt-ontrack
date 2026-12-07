@@ -26,7 +26,7 @@ plus the `quick` surface. Task row ids are the task id as a string on both the t
 list, so selection hands off between them. Label rows are `l<id>`, relation type rows `r<id>`.
 The Tasks table (id `tasks`) declares `appearance: "document"`, `selectEvents`, `paneButtons`
 and, while anything groups, `sections` and `reorder`; New task has key N. Its columns are the
-name (the task id as its `prefix` pill), Due and Idle (key `idle`: `idleCell`, the time since
+name (the task id as its `prefix` pill), Due and Idle for (key `idle`: `idleCell`, the time since
 `touched`, else `created`, in words that keep for an hour; Working on and Stalled use the stall
 clock). The moment a state turns on (back, working since, stalled since, settled, the next
 check-in) is on the name cell's `sub` (`rowSub`), not a column. The plugin redraws on the hour,
