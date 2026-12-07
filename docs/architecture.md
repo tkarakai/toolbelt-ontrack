@@ -53,14 +53,17 @@ lists), `ui.duration-field` (the Stalling settings), `ui.recurrence-field`
 (the Repeats field), `ui.cell-suffix` (an occurrence's period after its name),
 `ui.collapsible-cards`, `ui.card-segments` and `ui.list-rail-dot` (the drawer's relation
 sections: closed until opened, a bar in the header, each row's dot its mark's color),
-`ui.tag-add-only` (the drawer's Related field is only its Add button) and `ui.focus-tag-key` (a
-section's Add opens the Related picker at its relation). Optional
+`ui.tag-add-only` (the drawer's Related field is only its Add button), `ui.focus-tag-key` (a
+section's Add opens the Related picker at its relation, there), `ui.tag-add-button` (that button
+reads Add relationship, filled), `ui.card-pinned` (the Updates composer stays while its section
+is closed), `ui.card-description-at` (the times in the Updates and History summaries) and
+`ui.rich-tag-picker` (the Related pickers' rich rows and suggestions). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), and `ui.tag-create` adds New task to the drawer's Related picker. The package is portable JavaScript, uses SDK 0.14.0 (plugin
+[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker. The package is portable JavaScript, uses SDK 0.15.0 (plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
 the `recurrence` field and its rule helpers, `ui.cell-suffix`, card `segments`, list `railDot`,
-tags `addOnly`, `focusKey`) and needs Toolbelt 0.17.0 or newer (`requires.host`; the release tooling probes
+tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`) and needs Toolbelt 0.18.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Subtasks
@@ -137,10 +140,16 @@ read back through `dropTarget`; nested rows use their top row's group): its stat
 group names that state, and a label's pill unless the group names that value.
 
 Each task row carries a `pane` (`taskPane` in `src/ui.ts`): an inline form `task` (name as the
-heading with the id as its `note`, status, due, labels, related, description), a facts line when
-archived or worked, the created/changed line and an Updates section with the `update` composer
-and an editable `updates` timeline. The row's actions show as buttons below (`paneButtons`), in
-their groups: flow, edit, order, other, then danger (Delete). Pane events carry
+heading with the id as its `note`, the description right under it, unlabeled and `indent`ed,
+then status, due, the repeat fields and labels), a facts line when archived or worked, then the
+sections: the Series and stall cards, the `task-related` form (`RELATED_FORM`, below), a card
+per relation and Updates (`updatesCard`). Every section is a `collapsible` card, closed until the
+person opens it, whose `description` sums it up (Updates: how many and, as `descriptionAt`, when
+the latest was added). The Updates card's `update` composer is `pinned`, so it shows while the
+card is closed; its children are the editable `updates` timeline. The row's actions show in ToolBelt's dock over the drawer's
+bottom, in their groups: flow, edit, order, other, then danger (Delete); the first flow action
+is the main one, so `actionsFor` puts the likeliest move first. `paneButtons` stays for older
+hosts and changes nothing on 0.18. Pane events carry
 `rowId`; `editInPlace` in `src/plugin.ts` applies form fields (status runs the lifecycle; Schedule
 opens the Schedule dialog; `related` goes to `addRelations`), `add-update` with `text` adds an update, and `edit-update-text` edits
 one. The row's Add update and the table's `enter` are `write-update` (a `view`), whose `focus` is
@@ -148,11 +157,22 @@ the composer; the composer's own action is `add-update` (a `write`, with `text`)
 an update directly is asked once. `edit` focuses the name.
 Both open their dialogs when the host sends them instead (the window too narrow for the drawer).
 
-The Related field (`related`, in the drawer and the New task dialog) is a `tags` field whose keys
+The Related field (`related`, in the drawer's `task-related` form and the New task dialog) is a `tags` field whose keys
 are the relation types and their inverses (`~<type>`), `multiple` except Parent, and whose values
 are tasks as `#<id> <name>` (`relatedKeys`, `relatedEntries`, `relatedId`). In the drawer it is
-`addOnly`: only its Add button, with no pills (the relation sections below show them) and
-`value: []`. Each pick arrives on its own as `[{ key, value }]` and `addRelations` makes it (a
+`addOnly`: only its Add button, labeled *Add relationship* and filled (`add`), alone on its line
+(the field's `label` is empty) just above the relation sections, with no pills (the sections show
+them) and `value: []`. Its form is `task-related`, a `write` form like `task`, and `editInPlace`
+takes both. Its keys draw their values from the page's task catalog (`ui.rich-tag-picker`:
+`tagCatalogs[TASK_CATALOG]`, `taskCatalog`, sent once per render instead of on every row's
+field): state icon, id, name, due date, state and labels, grouped Open, Settled, Archived, with
+the description as search text. In the drawer each key also carries `suggested`
+(`relationSuggestions`: every open task the key can take is scored, named in this task's
+description or an update 5, the same parent or, for Parent, the grandparent 3, due before (Needs)
+or after (Needed for) 2, already having subtasks (Parent) or in the Inbox with no parent (Child)
+2, made within ten minutes 2, each shared label value 1; the best five scoring 3 or more, the
+reason being the top one or two) and `unavailable` (`unavailableFor`: what the key holds already,
+and Parent/Child loops). The New task dialog's keys name the catalog only. Each pick arrives on its own as `[{ key, value }]` and `addRelations` makes it (a
 relation the task already has stays; a new Parent replaces the old one), one Undo for the
 change; an agent setting the field adds each tag it names. In the New task dialog the field
 keeps its pills, as the dialog's draft. `relate` focuses it (`focus: "related"`); the Relate dialog
@@ -355,10 +375,12 @@ on an occurrence saying it's the series' rule), then `repeatFrom` and, with `due
 for this one), then `nextItem`: the next one as a `planned` item (id `next`, drawn dashed) with `series-make-next` (Make now: `makeNextNow` makes that occurrence now, read, and the next
 date moves on; it offers Undo), or, waiting on settling, saying so without a button. An ended
 series gets `seriesNext`'s line instead. Over `SERIES_LISTED` (10), `seriesWindow` lists the two before this one and on to the
-newest (the card's description says which numbers), and the card offers `series-all` /
+newest, and the card offers `series-all` /
 `series-fewer`; the plugin keeps which series each screen instance shows whole
 (`wholeSeries`, `View.allSeries`, applied by `withAllSeries`). `repeatFrom` and `repeatLead` are
-`indent`ed under `repeat`. The New task and Edit dialogs keep a `RepeatDraft` (`repeat` on the dialog state)
+`indent`ed under `repeat`. The card is `collapsible`, titled *Series*, and its description is
+`seriesSummary`: this occurrence's number (of the rule's count, when it has one) and what comes
+next ("No. 3 of 10 · next Mon, Dec 14", "next when #9 is settled", "ended"). The New task and Edit dialogs keep a `RepeatDraft` (`repeat` on the dialog state)
 with the same fields; Save calls `setTaskRepeat` when it changed. An occurrence's period
 (`occurrencePeriod`, from `series.date` and the rule's `freq`: the year, `Dec 2026` or the day,
 one step finer when the rule gives several dates a period, the full date when two occurrences of
@@ -383,7 +405,8 @@ it unread (`dueReason`: `Due in 3 days · not started`, worded by `dueIn`) and s
 `dueRemindedAt`; `updateTask` deletes it when the due date changes. `dueWarning` (inside the window,
 not yet due) turns the Due cell amber. `nextWake` includes reminder times.
 
-The drawer's stall section (`stallCard`) is a `card` titled *Stalled* or *Stalls soon* with
+The drawer's stall section (`stallCard`) is a `collapsible` `card` titled *Stalled* or *Stalls
+soon*, summed up in the warning tone ("Untouched 3 days · stalled 2×", "Stalls Dec 8 at 9:00 AM"), with
 `details` rows (the untouched time in the warning tone) and one muted line on what to do; the
 other moves are the drawer's buttons. A stalled task's unread line isn't repeated above it.
 The Workflow filter's Progressing options carry `section: "Progressing"`
@@ -459,10 +482,12 @@ types are `add`/`remove` records. When nothing else changed on the task the even
 Unread or Position ("2 of 5 in Working on") is recorded. Clock-driven fields (touched, reminders)
 and other tasks merely marked unread aren't recorded.
 
-**Form fields are Toolbelt's.** Field events of the `write` forms (the drawer's `task`, Settings'
-`stall`, `dueSoon`) report no records of their own row: Toolbelt records them itself, with their
-labels and option text, and reverts them by setting the field back. Tasks such an event adds (a
-repeat's copies) are reported as `add` records. Choosing Scheduled or Watching in the drawer's Workflow (or
+**Form fields are Toolbelt's.** Field events of the `write` forms (the drawer's `task` and
+`task-related`, Settings' `stall`, `dueSoon`) report no records of their own row: Toolbelt records
+them itself, with their labels and option text, and reverts them by setting the field back. Tasks
+such an event adds (a repeat's copies) are reported as `add` records. Toolbelt records a field
+only when the plugin reports nothing for the event, so once an event changes other rows too (a
+relation's other task, a series' other occurrences), OnTrack reports the field's own row as well. Choosing Scheduled or Watching in the drawer's Workflow (or
 Working on for a stalled task) only opens a dialog, so that field event isn't handled (`false`):
 nothing changed, and Toolbelt keeps no record of it; the dialog's Save records the move. When
 Toolbelt reverts a Workflow field edit back to one of those (in its `toolbelt:revert:` instance),
@@ -491,7 +516,9 @@ in turn, and withdraws a standing Undo like any change.
 **The history element.** With `ui.history` (optional), each task row's drawer ends with a History
 card holding a `history` node for the task's id (`historyCard` in `src/ui.ts`; a context row's
 drawer shows its task's). Toolbelt fills it with the task's records, newest first, with Revert on
-the Mac. Without the capability the drawer has no History section, and records and revert still
+the Mac, ending with a *Created* entry at the node's `created` (the task's `created`;
+`ui.history-created`). The card is `collapsible` and its summary is "Last updated" with the task's
+`updated` as `descriptionAt`. Without the capability the drawer has no History section, and records and revert still
 work from Toolbelt's History screen.
 
 **Snapshots.** OnTrack declares no `history`: its one data file, `ontrack.json`, is all data and
