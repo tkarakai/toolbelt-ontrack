@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.26.0 — 2026-12-08
 - **The Due column says how far off each due date is**: `In 3 days`, `In 2 weeks`, `In 4 months`, `In 5 hours`, or once it's past, `2 days overdue` (or `3 weeks ago` for a finished task), with the date and time on the line under it.
 - **A task's title and due date are always colored together**: amber as the due date nears, red once it's overdue, dimmed when archived, never one without the other.
 - **A nearing due date stays amber until the task is settled.** Starting work on it, scheduling it, watching it or moving it back keeps the color; only the unread reminders stop once you've started.
