@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- An empty description's hint says **Markdown works**, like the Add an update box.
 
 ## 0.26.0 — 2026-12-08
 - **The Due column says how far off each due date is**: `In 3 days`, `In 2 weeks`, `In 4 months`, `In 5 hours`, or once it's past, `2 days overdue` (or `3 weeks ago` for a finished task), with the date and time on the line under it.
