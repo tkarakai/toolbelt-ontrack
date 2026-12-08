@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.27.0 — 2026-12-08
 - **Stalled is the last section under Progressing**, after Scheduled and Watching, in the task list, the Workflow filter and the drawer's and new task's Workflow choices.
 - An empty description's hint says **Markdown works**, like the Add an update box.
 
