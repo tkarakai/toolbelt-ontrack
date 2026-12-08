@@ -4,7 +4,7 @@
   "name": "OnTrack",
   "description": "Tasks you manage yourself: an Inbox to review, To do, Working on, Stalled, Scheduled, Watching and Settled, repeating tasks, colored labels, due dates and related tasks.",
   "icon": "list-checks",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "protocol": 3,
   "agent": {
     "access": "act"
