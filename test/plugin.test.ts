@@ -84,9 +84,9 @@ test("creates a task with the rich fields and saves it on top of the Inbox", asy
 	expect(table().sections[1].sections.map((s: any) => [s.id, s.label, s.order])).toEqual([
 		["todo", "To do", undefined],
 		["working", "Working on", undefined],
-		["stalled", "Stalled", "fixed"],
 		["snoozed", "Scheduled", "fixed"],
 		["watching", "Watching", "fixed"],
+		["stalled", "Stalled", "fixed"],
 	]);
 	expect(table()).toMatchObject({ reorder: true, selectEvents: true, appearance: "document" });
 	expect(tree("screen:tasks").actions).toEqual([expect.objectContaining({ id: "new-task", key: "n" })]);
@@ -909,8 +909,8 @@ test("every entry point goes through the state machine: keys, drags, Status and 
 	expect(saved.at(-1)!.tasks[0]).toMatchObject({ state: "inbox", unread: true, unreadReason: "Back from Scheduled" });
 	await event("work", { rowId: "1" });
 	expect(saved.at(-1)!.tasks[0]).toMatchObject({ state: "working", unread: false, accepted: true });
-	// Working on: P done for now (to To do), Back to Inbox, ⇧P, Z, W, S.
-	expect(actions("1").slice(0, 6)).toEqual(["done", "inbox", "stall", "snooze", "watch", "settle"]);
+	// Working on: P done for now (to To do), Back to Inbox, Z, W, ⇧P, S.
+	expect(actions("1").slice(0, 6)).toEqual(["done", "inbox", "snooze", "watch", "stall", "settle"]);
 	// Settled after it was taken on: P reopens it into To do; Back to Inbox; W watch; nothing else.
 	await event("settle", { rowId: "1" });
 	expect(actions("1").slice(0, 3)).toEqual(["reopen", "inbox", "watch"]);
@@ -1177,8 +1177,8 @@ test("a task the person searches or filters away before it reads stays unread", 
 test("Workflow offers Archived and resets to Ongoing; Due and labels offer their buckets and No value", async () => {
 	await start(fixture());
 	const [status, due, project, personal] = tree("screen:tasks").filters;
-	expect(status).toMatchObject({ id: "workflow-state", label: "Workflow", group: true, selected: ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled"], default: { label: "Ongoing" } });
-	expect(status.options.map((o: any) => [o.label, o.count])).toEqual([["Inbox", 3], ["To do", 0], ["Working on", 0], ["Stalled", 0], ["Scheduled", 0], ["Watching", 0], ["Settled", 0], ["Archived", 0]]);
+	expect(status).toMatchObject({ id: "workflow-state", label: "Workflow", group: true, selected: ["inbox", "todo", "working", "snoozed", "watching", "stalled", "settled"], default: { label: "Ongoing" } });
+	expect(status.options.map((o: any) => [o.label, o.count])).toEqual([["Inbox", 3], ["To do", 0], ["Working on", 0], ["Scheduled", 0], ["Watching", 0], ["Stalled", 0], ["Settled", 0], ["Archived", 0]]);
 	expect(due.options.map((o: any) => o.label)).toEqual(["Overdue", "Today", "Next 6 days", "Later", "Past", "No date"]);
 	expect(project.options.at(-1)).toMatchObject({ value: "__none", label: "No Project", count: 3 });
 	expect(personal.options.map((o: any) => o.label)).toEqual(["Yes", "No"]);
@@ -1565,7 +1565,7 @@ test("Settings' Stalling section changes when tasks stall, in minutes; amber alw
 test("the Workflow menu follows the list: Progressing's states under their heading", async () => {
 	await start(fixture());
 	const status = tree("screen:tasks").filters[0];
-	expect(status.options.map((o: any) => [o.value, o.section])).toEqual([["inbox", undefined], ["todo", "Progressing"], ["working", "Progressing"], ["stalled", "Progressing"], ["snoozed", "Progressing"], ["watching", "Progressing"], ["settled", undefined], ["archived", undefined]]);
+	expect(status.options.map((o: any) => [o.value, o.section])).toEqual([["inbox", undefined], ["todo", "Progressing"], ["working", "Progressing"], ["snoozed", "Progressing"], ["watching", "Progressing"], ["stalled", "Progressing"], ["settled", undefined], ["archived", undefined]]);
 });
 
 // ── agents (protocol 3) ─────────────────────────────────────────────────

@@ -262,7 +262,7 @@ scheduled), and **W** always asks when to check in, whether from the key, a drag
 Workflow. Scheduling a task in Watching or Settled needs P first.
 
 The drawer's Workflow lists the same states, in the same order (Inbox, To do, Working on,
-Stalled, Scheduled, Watching, Settled), but only those the task can move to from where it is. An
+Scheduled, Watching, Stalled, Settled), but only those the task can move to from where it is. An
 archived task doesn't move until it's unarchived (A); archiving a task in Working on or Stalled
 leaves it in To do underneath.
 

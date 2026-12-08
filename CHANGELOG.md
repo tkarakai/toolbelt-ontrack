@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Stalled is the last section under Progressing**, after Scheduled and Watching, in the task list, the Workflow filter and the drawer's and new task's Workflow choices.
 
 ## 0.26.0 — 2026-12-08
 - **The Due column says how far off each due date is**: `In 3 days`, `In 2 weeks`, `In 4 months`, `In 5 hours`, or once it's past, `2 days overdue` (or `3 weeks ago` for a finished task), with the date and time on the line under it.

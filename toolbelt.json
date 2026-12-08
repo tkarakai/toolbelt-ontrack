@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "ontrack",
   "name": "OnTrack",
-  "description": "Tasks you manage yourself: an Inbox to review, To do, Working on, Stalled, Scheduled, Watching and Settled, repeating tasks, colored labels, due dates and related tasks.",
+  "description": "Tasks you manage yourself: an Inbox to review, To do, Working on, Scheduled, Watching, Stalled and Settled, repeating tasks, colored labels, due dates and related tasks.",
   "icon": "list-checks",
   "version": "0.26.0",
   "protocol": 3,

@@ -80,7 +80,7 @@ test("migration seeds once and keeps existing data", async () => {
 		writeFileSync(join(dir, FILE), JSON.stringify({ ...five, schema: 5, tasks: [{ ...five.tasks[0], archived: true, updated: 42 }] }));
 		expect((await migrate(5)).map((m) => m.text).filter(Boolean)).toEqual(["Filters and grouping are now saved", "Subtasks can now nest under their parent", "Tasks you're working on now stall when left untouched", "Tasks you've taken on now come back to To do, not the Inbox", "Tasks can now repeat"]);
 		expect(load(dir).tasks[0]).toMatchObject({ archived: true, archivedAt: 42 });
-		expect(load(dir).filters.slice(0, 2)).toEqual([{ id: "workflow-state", group: true, selected: ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled"] }, { id: "due", group: false, selected: [] }]);
+		expect(load(dir).filters.slice(0, 2)).toEqual([{ id: "workflow-state", group: true, selected: ["inbox", "todo", "working", "snoozed", "watching", "stalled", "settled"] }, { id: "due", group: false, selected: [] }]);
 		expect(load(dir).subtasks).toBe("off");
 		// Schema 7 data: stalling starts on, and a task you're working on was last touched at its latest work.
 		const { stall: _st, dueSoon: _ds, ...seven } = load(dir);

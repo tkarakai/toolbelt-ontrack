@@ -32,7 +32,7 @@ clock). The moment a state turns on (back, working since, stalled since, settled
 check-in) is on the name cell's `sub` (`rowSub`), not a column. The plugin redraws on the hour,
 which also moves due groups on at midnight. An overdue task's red dot is `Row.dot`. The sections come from the filter
 row (see [Filters and grouping](#filters-and-grouping)): with the default Status grouping they
-are inbox, progressing (no rows of its own; sub-sections todo, working, stalled, snoozed, watching), settled and,
+are inbox, progressing (no rows of its own; sub-sections todo, working, snoozed, watching, stalled), settled and,
 when Archived is shown, archived, with the same ids as before. `snoozed` is shown as Scheduled; its
 ids (state, section, filter value, the `snooze` and `wake` actions, the `state-snoozed` icon) keep
 the old name so saved views and agents' ids stay valid. Each row's `group` is its innermost
