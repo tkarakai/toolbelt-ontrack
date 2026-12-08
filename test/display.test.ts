@@ -25,7 +25,7 @@ function fixture(): Data {
 
 test("a fresh row groups by Status showing Ongoing; Due and each label follow", () => {
 	expect(seed().filters).toEqual([
-		{ id: "workflow-state", group: true, selected: ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled"] },
+		{ id: "workflow-state", group: true, selected: ["inbox", "todo", "working", "snoozed", "watching", "stalled", "settled"] },
 		{ id: "due", group: false, selected: [] },
 		{ id: "label:1", group: false, selected: [] },
 		{ id: "label:2", group: false, selected: [] },
@@ -61,7 +61,7 @@ test("views start from the stored row: its selections and arrangement", () => {
 		options: {
 			filters: {
 				"label:3": ["High", "Medium", "Low", "__none"],
-				"workflow-state": ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled", "archived"],
+				"workflow-state": ["inbox", "todo", "working", "snoozed", "watching", "stalled", "settled", "archived"],
 				due: ["overdue", "today", "next6", "later", "past", "none"],
 				"label:1": d.filterValues(data, "label:1"),
 				"label:2": ["yes", "__none"],
@@ -128,7 +128,7 @@ test("Status at the top shows each selected state even when empty, Archived last
 	data.filters[0]!.selected = [];
 	const { sections } = d.groupTasks(data, tableOrder(data), NOW, LOOKS);
 	expect(sections.map((s) => s.id)).toEqual(["inbox", "progressing", "settled", "archived"]);
-	expect(sections[1]!.sections!.map((s) => s.id)).toEqual(["todo", "working", "stalled", "snoozed", "watching"]);
+	expect(sections[1]!.sections!.map((s) => s.id)).toEqual(["todo", "working", "snoozed", "watching", "stalled"]);
 	expect(sections.at(-1)).toMatchObject({ label: "Archived", collapsed: true, muted: true });
 	// Without stalling, an empty Stalled stays out of the way.
 	data.stall.on = false;

@@ -54,7 +54,7 @@ export type Relation = { task: number; type: string };
  * while), scheduled (`snoozed`: out of sight until a date), watched (out of your hands for now,
  * checked on from time to time) or settled (done). Archiving is a separate flag on top.
  */
-export type TaskState = "inbox" | "todo" | "working" | "stalled" | "snoozed" | "watching" | "settled";
+export type TaskState = "inbox" | "todo" | "working" | "snoozed" | "watching" | "stalled" | "settled";
 
 /**
  * When a task you're working on stalls, in minutes of time that counts: all of it, or without

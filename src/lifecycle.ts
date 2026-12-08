@@ -1,7 +1,7 @@
 // Where tasks are and how they move: one state machine, modeled on T3 Code's thread list. A task
 // is in one state, which is also its section: Inbox (not reviewed yet), To do, Working on,
-// Stalled, Scheduled (`snoozed`), Watching or Settled (the middle five shown together under
-// Progressing). Archived is a flag on top. Every change of state goes through `transition`, which
+// Scheduled (`snoozed`), Watching, Stalled or Settled (the middle five shown together under
+// Progressing, Stalled last). Archived is a flag on top. Every change of state goes through `transition`, which
 // allows only the moves in `TRANSITIONS`. You play the agent's part today: starting work is
 // sending the agent a message, Done for now is the agent finishing its turn. Time and relations
 // mark tasks unread, and only a hidden task moves when time comes, to its home: To do once you
@@ -11,7 +11,7 @@ import { addTask, addUpdate, CADENCE_UNITS, MAX_STALL_MINUTES, deleteTask as dro
 
 export const ME = "me";
 
-export type SectionId = "inbox" | "todo" | "working" | "stalled" | "watching" | "snoozed" | "settled";
+export type SectionId = "inbox" | "todo" | "working" | "snoozed" | "watching" | "stalled" | "settled";
 
 /** Where a task comes back to: To do once it's accepted, else the Inbox. */
 export const homeOf = (task: Pick<Task, "accepted">): "todo" | "inbox" => (task.accepted ? "todo" : "inbox");
@@ -110,7 +110,7 @@ export function markRead(task: Task) {
 export const TRANSITIONS: Record<TaskState, readonly TaskState[]> = {
 	inbox: ["working", "todo", "snoozed", "watching", "settled"],
 	todo: ["working", "inbox", "snoozed", "watching", "settled"],
-	working: ["todo", "inbox", "stalled", "snoozed", "watching", "settled"],
+	working: ["todo", "inbox", "snoozed", "watching", "stalled", "settled"],
 	stalled: ["working", "todo", "inbox", "snoozed", "watching", "settled"],
 	snoozed: ["todo", "inbox", "snoozed", "watching", "settled"],
 	watching: ["todo", "watching", "settled"],
@@ -118,7 +118,7 @@ export const TRANSITIONS: Record<TaskState, readonly TaskState[]> = {
 };
 
 /** The states in the order the list and the drawer's Workflow show them. */
-export const STATES: readonly TaskState[] = ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled"];
+export const STATES: readonly TaskState[] = ["inbox", "todo", "working", "snoozed", "watching", "stalled", "settled"];
 
 export const canTransition = (from: TaskState, to: TaskState) => TRANSITIONS[from].includes(to);
 

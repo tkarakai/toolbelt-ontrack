@@ -788,7 +788,7 @@ export const STATE_ICONS = {
 
 /**
  * How each group looks and takes drops. Status groups are the states' sections, as before:
- * Progressing holds To do, Working on, Stalled, Scheduled and Watching (a drop on it starts work), Settled starts
+ * Progressing holds To do, Working on, Scheduled, Watching and Stalled (a drop on it starts work), Settled starts
  * collapsed, and Archived, the last, starts collapsed and dimmed. A drop into a label's group sets
  * that value (into its No group clears it); into Today or No date sets or clears the due date.
  */
@@ -823,7 +823,7 @@ return { label: name, ...(pill && { pill }), order: "fixed", dropLabel: none ? `
 };
 
 /** Every task in table order: each state's in its own order, then archived ones, newest first. */
-const HOME_ORDER: SectionId[] = ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled"];
+const HOME_ORDER: SectionId[] = ["inbox", "todo", "working", "snoozed", "watching", "stalled", "settled"];
 export const tableOrder = (data: Data) => [...HOME_ORDER.flatMap((id) => inSection(data, id)), ...data.tasks.filter((t) => t.archived).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0) || b.id - a.id)];
 
 /**
@@ -1014,12 +1014,12 @@ function statusOptions(data: Data, task: Task, now: number) {
 		{ value: "inbox", label: "Inbox" },
 		{ value: "todo", label: "To do" },
 		{ value: "working", label: task.state === "working" && since ? `Working on · since ${at(since)}` : task.state === "stalled" ? "Working on · write the next step…" : "Working on" },
-		{ value: "stalled", label: task.state === "stalled" && task.stalledAt ? `Stalled since ${at(task.stalledAt)}` : "Stalled" },
 		{ value: "snoozed", label: task.state === "snoozed" && task.snoozedUntil ? `Scheduled until ${at(task.snoozedUntil)}` : "Schedule…" },
 		{
 			value: "watching",
 			label: task.state === "watching" ? (task.watch?.next !== undefined ? `Watching · next check-in ${at(task.watch.next)}` : "Watching · no reminders") : "Watching…",
 		},
+		{ value: "stalled", label: task.state === "stalled" && task.stalledAt ? `Stalled since ${at(task.stalledAt)}` : "Stalled" },
 		{ value: "settled", label: task.state === "settled" && task.settledAt ? `Settled ${at(task.settledAt)}` : "Settled" },
 	] satisfies { value: (typeof STATES)[number]; label: string }[]).filter((o) => reachable(o.value));
 }

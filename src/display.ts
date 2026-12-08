@@ -19,15 +19,15 @@ export const DUE = "due";
 export const labelFilterId = (label: Pick<Label, "id">) => `label:${label.id}`;
 
 /** The Status filter's values, in list order: the seven states, then Archived. */
-export const STATUS_VALUES = ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled", "archived"] as const;
+export const STATUS_VALUES = ["inbox", "todo", "working", "snoozed", "watching", "stalled", "settled", "archived"] as const;
 export type StatusValue = (typeof STATUS_VALUES)[number];
 /** Status starts on everything but Archived: "Ongoing". */
-export const ONGOING: StatusValue[] = ["inbox", "todo", "working", "stalled", "snoozed", "watching", "settled"];
+export const ONGOING: StatusValue[] = ["inbox", "todo", "working", "snoozed", "watching", "stalled", "settled"];
 /** Ongoing before To do existed (0.18 and earlier): a view saved with exactly these reads as Ongoing. */
 const OLD_ONGOING = ["inbox", "working", "stalled", "snoozed", "watching", "settled"];
 export const STATUS_LABELS: Record<StatusValue, string> = { inbox: "Inbox", todo: "To do", working: "Working on", stalled: "Stalled", snoozed: "Scheduled", watching: "Watching", settled: "Settled", archived: "Archived" };
-/** The states shown together under Progressing. */
-export const PROGRESSING_STATES: StatusValue[] = ["todo", "working", "stalled", "snoozed", "watching"];
+/** The states shown together under Progressing, Stalled last. */
+export const PROGRESSING_STATES: StatusValue[] = ["todo", "working", "snoozed", "watching", "stalled"];
 
 /** Due buckets, in list order. Overdue is for open tasks; a finished task's past date is Past. */
 export const DUE_BUCKETS = [
