@@ -1432,7 +1432,7 @@ export function taskPane(data: Data, task: Task, now: number): Node[] {
 			fields: [
 				{ type: "text", id: "name", label: "Name", value: task.name, heading: true, note: [`#${task.id}`, occurrencePeriod(data, task, now)].filter(Boolean).join(" · ↻ "), placeholder: "What needs doing" },
 				// Right under the name, set in (`indent`): what the task is about.
-				{ type: "textarea", id: "description", label: "", value: task.desc, markdown: true, rows: 6, placeholder: "Add a description…", indent: true },
+				{ type: "textarea", id: "description", label: "", value: task.desc, markdown: true, rows: 6, placeholder: "Add a description… Markdown works", indent: true },
 				...(task.archived ? [] : [{ type: "select" as const, id: "state", label: "Workflow", value: task.state, options: statusOptions(data, task, now) }]),
 				{ type: "datetime", id: "due", label: isOverdue(task, now) ? "Overdue" : "Due", value: task.due ?? "", placeholder: "No due date", ...(dueNote(data, task) && { description: dueNote(data, task) }) },
 				// How early it turns amber: automatic, or the task's own.
