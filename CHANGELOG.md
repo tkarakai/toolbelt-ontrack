@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.28.0 — 2026-12-09
 - **OnTrack stays quick with a thousand tasks or more.** A task's details are sent only when you look at it, so a long list no longer fails with "Protocol complexity limit" on the Mac or your phone, and the list draws in a fraction of the time.
 - **Older** at the end of the list counts the settled and archived tasks it leaves out: it shows the 100 most recent at first, and **Show 100 more** brings more in, up to 700 tasks in the list. Search or filter to reach the rest.
 - The Related picker shows the drawer's own task under *Can't add* as *This task*, and lists settled and archived tasks more simply (their state, without labels or due date).
