@@ -3,7 +3,7 @@
 // row's order. Pure: no I/O, no SDK runtime. Toolbelt keeps each viewer's selections and
 // arrangement (its view); the row stored in the data file is where views start.
 import type { Section, ViewDeclaration } from "@toolbelt/sdk";
-import { dueAt, parentOf, SUBTASK_MODES, type Data, type Label, type SubtaskMode, type Task, type TaskState } from "./model";
+import { dueAt, parentOf, SUBTASK_MODES, taskById, type Data, type Label, type SubtaskMode, type Task, type TaskState } from "./model";
 
 /** One filter of the row: which values it shows (none: all) and whether it groups. */
 export type FilterSetting = { id: string; group: boolean; selected: string[] };
@@ -300,7 +300,7 @@ export function rootOf(data: Data, task: Task): Task {
 	let at = task;
 	for (let p = parentOf(data, at.id); p !== undefined && !seen.has(p); p = parentOf(data, at.id)) {
 		seen.add(p);
-		at = data.tasks.find((t) => t.id === p)!;
+		at = taskById(data, p)!;
 	}
 	return at;
 }
@@ -338,7 +338,7 @@ export function forest(data: Data, tasks: Task[]): TreeNode[] {
 		const node: TreeNode = { task, context: !inGroup.has(task.id), children: [] };
 		nodes.set(task.id, node);
 		const p = depth < 64 ? parentOf(data, task.id) : undefined;
-		const parent = p === undefined ? undefined : data.tasks.find((t) => t.id === p);
+		const parent = p === undefined ? undefined : taskById(data, p);
 		if (parent) ensure(parent, depth + 1).children.push(node);
 		else roots.push(node);
 		return node;

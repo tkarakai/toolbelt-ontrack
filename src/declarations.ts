@@ -90,6 +90,7 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	"schedule-for-its-time": revertible(previewed("Schedule for its time: schedules an occurrence of a repeating task made ahead of its time (Make now, or a long Appears) until it would have appeared, keeping its number, date and everything added to it.")),
 	"series-all": view(),
 	"series-fewer": view(),
+	"show-older": view("The Older section's button: shows 100 more of the settled and archived tasks the list leaves out (it shows the most recent ones)."),
 	"add-related": view("A relation section's Add button: opens the Relate dialog when the drawer's Related field can't take it."),
 	unrelate: write("Removes one relation of the drawer's task: `item` is the row of its relation section (`rel:<id>@<key>`), `list` that section."),
 	"go-to-task": view("Selects task `id` in the list (a toast's Show)."),

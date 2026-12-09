@@ -695,14 +695,14 @@ export function repeatingIn(data: Data, id: number, where: "above" | "below"): T
 	const walk = (at: number): Task | undefined => {
 		if (seen.has(at)) return undefined;
 		seen.add(at);
-		const task = data.tasks.find((t) => t.id === at);
+		const task = taskById(data, at);
 		if (!task) return undefined;
 		if (task.series) return task;
 		if (where === "above") {
 			const up = parentOf(data, at);
 			return up === undefined ? undefined : walk(up);
 		}
-		for (const child of data.tasks.filter((t) => parentOf(data, t.id) === at)) {
+		for (const child of childrenOf(data, at)) {
 			const found = walk(child.id);
 			if (found) return found;
 		}
@@ -728,11 +728,46 @@ export function unrelate(data: Data, holder: number, type: string, target: numbe
 	if (other) other.updated = now;
 }
 
-/** Following `parent` links up from `parent`, do we reach `child`? */
+/** A read-only copy's lookups: tasks by id, each task's parent and its children (in table order). */
+type Index = { byId: Map<number, Task>; parent: Map<number, number>; children: Map<number, Task[]> };
+const indexes = new WeakMap<Data, Index>();
+
+/**
+ * Marks `data` as read-only from here on, as a render's copy is, so the lookups by id and in the
+ * subtask tree (`taskById`, `parentOf`, `childrenOf`) use an index instead of scanning every task:
+ * drawing a thousand tasks otherwise takes seconds. Pass a fresh object (`{ ...stored }`), never
+ * one that gets changed afterwards, since the index isn't updated.
+ */
+export function forReading(data: Data): Data {
+	const byId = new Map(data.tasks.map((t) => [t.id, t]));
+	const parent = new Map<number, number>();
+	const children = new Map<number, Task[]>();
+	for (const t of data.tasks) {
+		const p = t.relations.find((r) => r.type === "parent")?.task;
+		if (p === undefined || !byId.has(p)) continue;
+		parent.set(t.id, p);
+		children.set(p, [...(children.get(p) ?? []), t]);
+	}
+	indexes.set(data, { byId, parent, children });
+	return data;
+}
+
+/** The task with this id, if it still exists. */
+export const taskById = (data: Data, id: number): Task | undefined => indexes.get(data)?.byId.get(id) ?? data.tasks.find((t) => t.id === id);
+
 /** A task's parent (the first Parent relation it holds), when that task still exists. */
 export function parentOf(data: Data, id: number): number | undefined {
+	const index = indexes.get(data);
+	if (index) return index.parent.get(id);
 	const p = data.tasks.find((t) => t.id === id)?.relations.find((r) => r.type === "parent")?.task;
 	return p !== undefined && data.tasks.some((t) => t.id === p) ? p : undefined;
+}
+
+/** The tasks whose parent is `id`, in table order. */
+export function childrenOf(data: Data, id: number): Task[] {
+	const index = indexes.get(data);
+	if (index) return index.children.get(id) ?? [];
+	return data.tasks.filter((t) => parentOf(data, t.id) === id);
 }
 
 /**

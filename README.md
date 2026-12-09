@@ -25,7 +25,10 @@ keeps room for a real agent later.
   No task sits directly under Progressing; each sub-section shows even when it's empty and
   collapses on its own. **Settled** (done) is a collapsed shelf, newest first. **Archived** tasks
   are out of the way: include *Archived* in the Workflow filter and they show in a last, dimmed,
-  collapsed group, newest archived first. You can group and filter by Due and by any label too:
+  collapsed group, newest archived first. The list shows the 100 most recently settled or
+  archived tasks; **Older**, at the end, counts the rest and shows 100 more each time, up to 700
+  tasks in the list (search or filter to reach the others), so the list stays quick with thousands
+  of tasks. You can group and filter by Due and by any label too:
   see [Filters and grouping](#filters-and-grouping). Each task's ID is a small pill before its
   name. **New task** is N: besides the name, due date, labels and description, pick how it
   [repeats](#repeating-tasks), where it starts in the Workflow (Scheduled and Watching ask when on

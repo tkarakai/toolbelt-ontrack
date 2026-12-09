@@ -37,13 +37,13 @@ test("what a key can't take: what it already holds, and for Parent and Child wha
 	under(d, 3, 2); // #3 under #2
 	task(d, 2).relations.push({ task: 4, type: "blocks" }); // #2 is needed for #4
 	// #2's Parent: #1 already; #3 is under #2, so it can't be its parent.
-	expect(unavailableFor(d, task(d, 2), "parent")).toEqual({ [value(d, 1)]: "Already its parent", [value(d, 3)]: "Under this task: would loop" });
+	expect(unavailableFor(d, task(d, 2), "parent")).toEqual({ [value(d, 2)]: "This task", [value(d, 1)]: "Already its parent", [value(d, 3)]: "Under this task: would loop" });
 	// #2's Child: #3 already; #1 is above it.
-	expect(unavailableFor(d, task(d, 2), "~parent")).toEqual({ [value(d, 3)]: "Already its subtask", [value(d, 1)]: "Above this task: would loop" });
+	expect(unavailableFor(d, task(d, 2), "~parent")).toEqual({ [value(d, 2)]: "This task", [value(d, 3)]: "Already its subtask", [value(d, 1)]: "Above this task: would loop" });
 	// Needed for and Needs read the same relation from both ends.
-	expect(unavailableFor(d, task(d, 2), "blocks")).toEqual({ [value(d, 4)]: "Already needs this" });
-	expect(unavailableFor(d, task(d, 4), "~blocks")).toEqual({ [value(d, 2)]: "Already needed" });
-	expect(unavailableFor(d, task(d, 5), "relatedTo")).toEqual({});
+	expect(unavailableFor(d, task(d, 2), "blocks")).toEqual({ [value(d, 2)]: "This task", [value(d, 4)]: "Already needs this" });
+	expect(unavailableFor(d, task(d, 4), "~blocks")).toEqual({ [value(d, 4)]: "This task", [value(d, 2)]: "Already needed" });
+	expect(unavailableFor(d, task(d, 5), "relatedTo")).toEqual({ [value(d, 5)]: "This task" });
 });
 
 test("suggestions: named in the task, family, dates, shape, made together and labels, scored per relation", () => {
@@ -81,9 +81,11 @@ test("the drawer's keys name the task catalog, with suggestions and what they ca
 	const d = tasks(3);
 	under(d, 2, 1);
 	set(d, 1, { desc: "See #3." });
-	const keys = relatedKeys(d, 1, task(d, 1));
+	const keys = relatedKeys(d, task(d, 1));
 	const child = keys.find((k) => k.key === "~parent")!;
-	expect(child).toMatchObject({ catalog: TASK_CATALOG, unavailable: { [value(d, 2)]: "Already its subtask" }, suggested: [{ value: value(d, 3), reason: "Named in this description · In the Inbox, no parent" }] });
+	// The catalog's values (`ui.catalog-values`), the task itself among them but not to be taken.
+	expect(keys.every((k) => k.values === undefined)).toBe(true);
+	expect(child).toMatchObject({ catalog: TASK_CATALOG, unavailable: { [value(d, 1)]: "This task", [value(d, 2)]: "Already its subtask" }, suggested: [{ value: value(d, 3), reason: "Named in this description · In the Inbox, no parent" }] });
 	expect(keys.every((k) => k.catalog === TASK_CATALOG)).toBe(true);
 	const plain = relatedKeys(d).find((k) => k.key === "~parent")!;
 	expect(plain.catalog).toBe(TASK_CATALOG);
