@@ -1,9 +1,9 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
-import { asset, describeRecurrence, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
+import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
 import { appearsAt, arranged, autoWarnWindow, warnsAt, freesItsDate, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, sectionOf, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, YES, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
-import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, colorOf, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
+import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, childrenOf, colorOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
 
 export type Dialog =
 	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; repeat?: RepeatDraft; error?: string }
@@ -217,26 +217,35 @@ export const relatedId = (value: string | undefined) => {
 /** The id of the page's task catalog (`ui.rich-tag-picker`), which the Related keys name. */
 export const TASK_CATALOG = "tasks";
 
+/** How many settled and archived tasks, the most recent, the Related pickers offer. */
+export const CATALOG_CLOSED = 1000;
+
 /**
- * Every task as the Related pickers draw it (`ui.rich-tag-picker`), sent once on the page: its
- * state icon, id and name, its due date (red when overdue, amber as it nears), its state and labels on the second
- * line, and its description for the search. Open tasks first, then settled, then archived.
+ * Every task as the Related pickers draw it (`ui.rich-tag-picker`), in table order, sent once on
+ * the page while a picker is on it: its state icon, id and name, its due date (red when overdue,
+ * amber as it nears), its state and labels on the second line, and its description for the
+ * search. Settled and archived tasks, which pile up, go with their icon, id, name and state only,
+ * the most recent `CATALOG_CLOSED` of them. The pickers group them: open tasks first, then
+ * settled, then archived.
  */
 export function taskCatalog(data: Data, now: number): TagCatalog {
+	const closed = data.tasks.filter((t) => t.archived || t.state === "settled");
+	const dropped = new Set(closed.length > CATALOG_CLOSED ? closed.sort((a, b) => closedAt(b) - closedAt(a) || b.id - a.id).slice(CATALOG_CLOSED).map((t) => t.id) : []);
 	const details = Object.fromEntries(
-		data.tasks.map((t) => {
-			const status = statusOf(t);
+		tableOrder(data).filter((t) => !dropped.has(t.id)).map((t) => {
+			if (t.archived || t.state === "settled")
+				return [relatedValue(t), { title: t.name, prefix: { text: `#${t.id}` }, icon: t.archived ? "archive" : STATE_ICONS[t.state], ...(!t.archived && { iconTone: "success" as const }), sub: stateLabel(data, t, now), group: t.archived ? "archived" : "settled" } satisfies TagValueDetail];
 			const dueColor = dueTone(data, t, now);
-			const tone = t.archived ? undefined : t.state === "working" ? ("info" as const) : t.state === "stalled" ? ("warning" as const) : t.state === "settled" ? ("success" as const) : undefined;
+			const tone = t.state === "working" ? ("info" as const) : t.state === "stalled" ? ("warning" as const) : undefined;
 			const detail: TagValueDetail = {
 				title: t.name,
 				prefix: { text: `#${t.id}` },
-				icon: status === "archived" ? "archive" : STATE_ICONS[t.state],
+				icon: STATE_ICONS[t.state],
 				...(tone && { iconTone: tone }),
 				...(t.due && { meta: friendlyDue(t.due, now), ...(dueColor && dueColor !== "muted" && { metaTone: dueColor }) }),
 				sub: stateLabel(data, t, now),
 				...(tags(data, t).length && { tags: tags(data, t) }),
-				group: t.archived ? "archived" : t.state === "settled" ? "settled" : "open",
+				group: "open",
 				...(t.desc.trim() && { search: t.desc.slice(0, 400) }),
 			};
 			return [relatedValue(t), detail];
@@ -252,7 +261,7 @@ const ALREADY: Record<string, string> = { parent: "Already its parent", "~parent
 function lineage(data: Data, id: number, down: boolean): Set<number> {
 	const out = new Set<number>();
 	const step = (from: number) => {
-		const next = down ? data.tasks.filter((t) => parentOf(data, t.id) === from).map((t) => t.id) : [parentOf(data, from)].filter((p): p is number => p !== undefined);
+		const next = down ? childrenOf(data, from).map((t) => t.id) : [parentOf(data, from)].filter((p): p is number => p !== undefined);
 		for (const n of next) if (!out.has(n)) (out.add(n), step(n));
 	};
 	step(id);
@@ -265,8 +274,9 @@ function lineage(data: Data, id: number, down: boolean): Set<number> {
  * as its subtask).
  */
 export function unavailableFor(data: Data, task: Task, key: string): Record<string, string> {
-	const out: Record<string, string> = {};
-	const name = (id: number) => data.tasks.find((t) => t.id === id);
+	// The catalog lists every task, this one too.
+	const out: Record<string, string> = { [relatedValue(task)]: "This task" };
+	const name = (id: number) => taskById(data, id);
 	for (const e of relatedEntries(data, task.id)) if (e.value.key === key && e.value.value) out[e.value.value] = ALREADY[key] ?? "Already related";
 	const loop = key === "parent" ? lineage(data, task.id, true) : key === "~parent" ? lineage(data, task.id, false) : new Set<number>();
 	for (const id of loop) {
@@ -294,7 +304,7 @@ export function relationSuggestions(data: Data, task: Task, key: string, unavail
 	const parent = parentOf(data, task.id);
 	const grand = parent === undefined ? undefined : parentOf(data, parent);
 	const due = task.due ? dueAt(task.due) : undefined;
-	const kids = (id: number) => data.tasks.filter((t) => parentOf(data, t.id) === id).length;
+	const kids = (id: number) => childrenOf(data, id).length;
 	const scored = tableOrder(data)
 		.filter((t) => t.id !== task.id && !t.archived && t.state !== "settled" && unavailable[relatedValue(t)] === undefined)
 		.map((t) => {
@@ -330,11 +340,11 @@ export function relationSuggestions(data: Data, task: Task, key: string, unavail
 /**
  * Relation types as the Related field's keys: each type, and its inverse when it reads
  * differently ("Child" for Parent). A task has one parent; the rest take several tasks. Their
- * values are drawn from the page's task catalog (`TASK_CATALOG`); with `task` (the drawer's),
- * each key also says what it suggests and what it can't take.
+ * values are the page's task catalog's (`TASK_CATALOG`, `ui.catalog-values`): listing a
+ * thousand tasks on each of seven keys would be most of what a screen can carry. With `task`
+ * (the drawer's), each key also says what it suggests and what it can't take (itself among them).
  */
-export function relatedKeys(data: Data, except?: number, task?: Task): TagKey[] {
-	const values = tableOrder(data).filter((t) => t.id !== except).map(relatedValue);
+export function relatedKeys(data: Data, task?: Task): TagKey[] {
 	const rich = (key: string): Pick<TagKey, "catalog" | "suggested" | "unavailable"> => {
 		if (!task) return { catalog: TASK_CATALOG };
 		const unavailable = unavailableFor(data, task, key);
@@ -342,8 +352,8 @@ export function relatedKeys(data: Data, except?: number, task?: Task): TagKey[] 
 		return { catalog: TASK_CATALOG, ...(suggested.length && { suggested }), ...(Object.keys(unavailable).length && { unavailable }) };
 	};
 	return data.relationTypes.flatMap((t): TagKey[] => [
-		{ key: t.id, label: t.name, values, ...(t.id !== "parent" && { multiple: true }), ...rich(t.id) },
-		...(t.inverse === t.name ? [] : [{ key: `~${t.id}`, label: t.inverse, values, multiple: true, ...rich(`~${t.id}`) }]),
+		{ key: t.id, label: t.name, ...(t.id !== "parent" && { multiple: true }), ...rich(t.id) },
+		...(t.inverse === t.name ? [] : [{ key: `~${t.id}`, label: t.inverse, multiple: true, ...rich(`~${t.id}`) }]),
 	]);
 }
 
@@ -366,7 +376,7 @@ export function reverseRelatedKey(data: Data, key: string): string | undefined {
 export function relatedEntries(data: Data, id: number): { value: TagValue; relation: SeenRelation }[] {
 	const types = new Map(data.relationTypes.map((t) => [t.id, t]));
 	return relationsOf(data, id).flatMap((r) => {
-		const other = data.tasks.find((t) => t.id === r.task);
+		const other = taskById(data, r.task);
 		if (!other) return [];
 		const t = types.get(r.type);
 		const key = r.inverse && t && t.inverse !== t.name ? `~${r.type}` : r.type;
@@ -437,7 +447,7 @@ export const updateDraft = (u: Update, closeAfter?: boolean): UpdateDraft => ({ 
  * `createRelated`: the host offers a `tags` field's `create` (`ui.tag-create`), so the drawer's
  * Related picker can start a new related task.
  */
-export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[]; openedRelation?: OpenedRelation };
+export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[]; openedRelation?: OpenedRelation; /** Settled and archived tasks shown past the most recent `SETTLED_SHOWN` (Older's button). */ older?: number };
 /** The relation section a task's drawer opens: the one just added to. */
 export type OpenedRelation = { task: number; section: string };
 
@@ -553,7 +563,7 @@ export function spent(ms: number) {
 }
 
 const taskName = (data: Data, id: number) => {
-	const task = data.tasks.find((t) => t.id === id);
+	const task = taskById(data, id);
 	return task ? `#${id} ${task.name}` : `#${id}`;
 };
 
@@ -904,7 +914,7 @@ function rowSub(task: Task, now: number): string | undefined {
  * A task's row in its group; an overdue one carries a red dot, one brought back by a check-in an
  * eye mark, and an archived one, wherever it shows, an archive mark and dimmed text.
  */
-function taskRow(data: Data, task: Task, now: number, group?: string, tree?: RowTree, says: Map<string, string> = groupSays(group)): Row {
+function taskRow(data: Data, task: Task, now: number, po: PaneOptions, group?: string, tree?: RowTree, says: Map<string, string> = groupSays(group)): Row {
 	const pills = rowTags(data, task, says, now);
 	const marks = [
 		// An archived task outside Archived says so; its Archived pill does when it has one.
@@ -939,7 +949,8 @@ function taskRow(data: Data, task: Task, now: number, group?: string, tree?: Row
 			due: dueCell(data, task, now),
 			idle: idleCell(data, task, now),
 		},
-		pane: taskPane(data, task, now),
+		// Built only for the rows Toolbelt asks for (`ui.lazy-panes`): the selected ones and those beside them.
+		pane: lazyPane(() => drawerFor(data, task, now, po)),
 		actions: [...actionsFor(task, data.stall.on, taskOffers(data, task, now)), ...(tree?.under ? ["indent"] : []), ...(tree && parentOf(data, task.id) !== undefined ? ["outdent"] : [])],
 		// Relations are removed from the Related field (its pills' ×).
 		...(tree?.under && { targets: { indent: [{ id: String(tree.under.id), label: `Under ${taskName(data, tree.under.id)}`, icon: "indent-increase" }] } }),
@@ -949,7 +960,7 @@ function taskRow(data: Data, task: Task, now: number, group?: string, tree?: Row
 
 /** A parent's `settled/total` pill. */
 function kidsTag(data: Data, task: Task): Tag[] {
-	const kids = data.tasks.filter((t) => parentOf(data, t.id) === task.id);
+	const kids = childrenOf(data, task.id);
 	if (!kids.length) return [];
 	const settled = kids.filter((t) => t.state === "settled" || t.archived).length;
 	return [{ text: `${settled}/${kids.length}`, icon: "list-tree", tooltip: `${settled} of ${kids.length} subtask${kids.length === 1 ? "" : "s"} settled` }];
@@ -963,16 +974,16 @@ type RowTree = { children: Row[]; under?: Task };
  * shown dimmed for context (`Row.context`, its id `c<task>@<group>`) with its state pill. Nested
  * rows say what differs from their group (`key`): following its parent, a subtask's own state.
  */
-function treeRows(data: Data, nodes: TreeNode[], group: string | undefined, now: number, key = group): Row[] {
+function treeRows(data: Data, nodes: TreeNode[], group: string | undefined, now: number, po: PaneOptions, key = group): Row[] {
 	const says = groupSays(key);
 	return nodes.map((n, i) => {
-		const children = treeRows(data, n.children, undefined, now, key);
+		const children = treeRows(data, n.children, undefined, now, po, key);
 		const under = i > 0 ? nodes[i - 1]!.task : undefined;
-		if (!n.context) return taskRow(data, n.task, now, group, { children, under }, says);
+		if (!n.context) return taskRow(data, n.task, now, po, group, { children, under }, says);
 		// A parent shown here for context acts as the task itself (`contextSelect`): the same
 		// cells, actions and drawer, its events naming the task. Its state always shows: it's
 		// why the parent isn't in this group.
-		const real = taskRow(data, n.task, now, group, { children }, says);
+		const real = taskRow(data, n.task, now, po, group, { children }, says);
 		return {
 			...real,
 			id: `c${n.task.id}@${group ?? ""}`,
@@ -1335,7 +1346,7 @@ export function seriesSummary(data: Data, s: Series, task: Task, now: number): s
 
 /** Whether the task dialog's repeat makes occurrences with due dates: its series' choice, else whether it has a due date. */
 function dialogDue(data: Data, id: number | undefined, due: string): boolean {
-	const task = id === undefined ? undefined : data.tasks.find((t) => t.id === id);
+	const task = id === undefined ? undefined : taskById(data, id);
 	const s = task ? seriesOf(data, task) : undefined;
 	return s ? s.due : !!due;
 }
@@ -1365,7 +1376,7 @@ function relatedForm(data: Data, task: Task): Node[] {
 			type: "form",
 			id: RELATED_FORM,
 			appearance: "inline",
-			fields: [{ type: "tags", id: "related", label: "", value: [], keys: relatedKeys(data, task.id, task), addOnly: true, add: { label: "Add relationship", primary: true } }],
+			fields: [{ type: "tags", id: "related", label: "", value: [], keys: relatedKeys(data, task), addOnly: true, add: { label: "Add relationship", primary: true } }],
 		},
 	];
 }
@@ -1472,46 +1483,24 @@ export const historyCard = (task: Task): Node => ({
 /** New task, under the drawer's Related picker (`ui.tag-create`): a task related to this one, from what was typed. */
 export const NEW_RELATED: Action = { id: "new-related", label: "New task", icon: "plus" };
 
-/** Rows whose drawer's Related field offers New task (`NEW_RELATED`). */
-const withNewRelated = (rows: Row[]): Row[] =>
-	rows.map((r) => ({
-		...r,
-		...(r.pane && {
-			pane: r.pane.map((n) => (n.type === "form" && n.id === RELATED_FORM ? { ...n, fields: n.fields.map((f) => (f.type === "tags" && f.id === "related" ? { ...f, create: NEW_RELATED } : f)) } : n)),
-		}),
-		...(r.children && { children: withNewRelated(r.children) }),
-	}));
+/**
+ * What the drawer adds for the viewer: New task under the Related picker (`ui.tag-create`), the
+ * History section (`ui.history`), the whole series where they chose Show all, and the relation
+ * section just added to, opened.
+ */
+export type PaneOptions = { createRelated?: boolean; history?: boolean; allSeries?: ReadonlySet<number>; opened?: OpenedRelation };
 
-/** Rows whose task's series the person chose to see whole (Show all): its Series section lists every occurrence. */
-const withAllSeries = (data: Data, rows: Row[], ids: Set<number>, now: number): Row[] =>
-	rows.map((r) => {
-		const task = data.tasks.find((t) => t.id === Number(r.context ?? r.id));
-		const whole = task?.series && ids.has(task.series.id);
-		return {
-			...r,
-			...(r.pane && whole && { pane: r.pane.map((n) => (n.type === "card" && n.id === "series" ? seriesCard(data, task!, now, true)! : n)) }),
-			...(r.children && { children: withAllSeries(data, r.children, ids, now) }),
-		};
-	});
-
-/** Rows whose task's drawer opens one of its relation sections (`open: true`): the one just added to. */
-const withOpenedRelation = (rows: Row[], opened: OpenedRelation): Row[] =>
-	rows.map((r) => ({
-		...r,
-		...(r.pane && Number(r.context ?? r.id) === opened.task && { pane: r.pane.map((n) => (n.type === "card" && n.id === opened.section ? { ...n, open: true } : n)) }),
-		...(r.children && { children: withOpenedRelation(r.children, opened) }),
-	}));
-
-/** Rows with their task's History section in the drawer (a context row's is its task's). */
-const withHistory = (data: Data, rows: Row[]): Row[] =>
-	rows.map((r) => {
-		const task = r.pane && data.tasks.find((t) => t.id === Number(r.context ?? r.id));
-		return {
-			...r,
-			...(task && { pane: [...r.pane!, historyCard(task)] }),
-			...(r.children && { children: withHistory(data, r.children) }),
-		};
-	});
+/** A task's whole drawer, as the viewer's options have it (`taskPane` with what they add). */
+export function drawerFor(data: Data, task: Task, now: number, po: PaneOptions = {}): Node[] {
+	let pane = taskPane(data, task, now);
+	if (po.createRelated)
+		pane = pane.map((n) => (n.type === "form" && n.id === RELATED_FORM ? { ...n, fields: n.fields.map((f) => (f.type === "tags" && f.id === "related" ? { ...f, create: NEW_RELATED } : f)) } : n));
+	if (po.history) pane = [...pane, historyCard(task)];
+	if (task.series && po.allSeries?.has(task.series.id)) pane = pane.map((n) => (n.type === "card" && n.id === "series" ? seriesCard(data, task, now, true)! : n));
+	const opened = po.opened;
+	if (opened?.task === task.id) pane = pane.map((n) => (n.type === "card" && n.id === opened.section ? { ...n, open: true } : n));
+	return pane;
+}
 
 /** "Grouping goes 10 levels deep at most": why a filter can't start grouping now. */
 const DEPTH_LIMIT = `Grouping goes ${MAX_LEVELS} levels deep at most`;
@@ -1547,17 +1536,69 @@ function filterNode(data: Data, f: FilterSetting, pool: Task[], now: number): Fi
 	};
 }
 
+/** How many settled and archived tasks the list shows at first, most recent first; Older's button shows this many more each time. */
+export const SETTLED_SHOWN = 100;
+/**
+ * The most tasks the list shows: settled and archived ones fill what the open ones leave. A row
+ * is some 35 of the 50,000 values a screen can carry, and the task catalog and open drawers need
+ * room too. Search and filters reach the rest.
+ */
+export const LISTED_MAX = 700;
+/** The section that says how many settled and archived tasks the list leaves out, and shows more. */
+export const OLDER_SECTION = "older";
+
+/** When a settled or archived task went out of the way. */
+const closedAt = (t: Task) => (t.archived ? (t.archivedAt ?? t.updated) : (t.settledAt ?? t.updated));
+
+/**
+ * The tasks to list, with at most `limit` settled or archived ones, the most recent: a long
+ * history of finished tasks would make the screen too big to show (and slow on a phone). The
+ * rest are `older`, newest first.
+ */
+export function recentClosed(tasks: Task[], limit: number): { shown: Task[]; older: Task[] } {
+	const closed = tasks.filter((t) => t.archived || t.state === "settled").sort((a, b) => closedAt(b) - closedAt(a) || b.id - a.id);
+	if (closed.length <= limit) return { shown: tasks, older: [] };
+	const left = new Set(closed.slice(limit).map((t) => t.id));
+	return { shown: tasks.filter((t) => !left.has(t.id)), older: closed.slice(limit) };
+}
+
+/**
+ * Older: the settled and archived tasks left out, and the button that shows `room` more of them;
+ * none when the list is full (`LISTED_MAX`), when it says how to find them instead.
+ */
+function olderSection(older: Task[], room: number): Section {
+	const archived = older.filter((t) => t.archived).length;
+	const settled = older.length - archived;
+	const what = [settled && `${settled} settled`, archived && `${archived} archived`].filter(Boolean).join(" and ");
+	const more = Math.min(SETTLED_SHOWN, older.length, room);
+	return {
+		id: OLDER_SECTION,
+		label: "Older",
+		icon: "history",
+		empty: `${what} task${older.length === 1 ? "" : "s"} not listed, the oldest ones${more ? "" : ". Search or filter to find them"}`,
+		...(more > 0 && { more: { id: "show-older", label: `Show ${more} more`, icon: "chevrons-down" } }),
+		order: false,
+	};
+}
+
 export function tasksScreen(stored: Data, view: View, now: number): Node {
 	// The viewer's filter row and Subtasks choice stand in for the stored ones.
-	const data: Data = { ...stored, filters: filterRow(stored, view), subtasks: view.subtasks ?? stored.subtasks };
+	// A copy only read while drawn, so lookups by id and in the subtask tree use an index.
+	const data: Data = forReading({ ...stored, filters: filterRow(stored, view), subtasks: view.subtasks ?? stored.subtasks });
 	const s = search(view.search);
 	// The search narrows everything, the filters' counts included.
 	const pool = tableOrder(data).filter((t) => matches(data, t, s));
-	const shown = pool.filter((t) => passes(data, t, now));
+	// Settled and archived tasks pile up: the most recent show, the rest wait in Older, and no
+	// more than the open tasks leave room for.
+	const passing = pool.filter((t) => passes(data, t, now));
+	const room = Math.max(0, LISTED_MAX - passing.filter((t) => !t.archived && t.state !== "settled").length);
+	const limit = Math.min(SETTLED_SHOWN + (view.older ?? 0), room);
+	const { shown, older } = recentClosed(passing, limit);
 	const mode = data.subtasks;
 	const { sections, groupOf } = groupTasks(data, shown, now, LOOKS, placement(data, shown, mode));
 	let rows: Row[];
-	if (mode === "off") rows = shown.map((t) => taskRow(data, t, now, groupOf.get(t.id)));
+	const po: PaneOptions = { createRelated: view.createRelated, history: view.history, ...(view.allSeries?.length && { allSeries: new Set(view.allSeries) }), opened: view.openedRelation };
+	if (mode === "off") rows = shown.map((t) => taskRow(data, t, now, po, groupOf.get(t.id)));
 	else {
 		// Each group's tasks (in table order) as a tree.
 		const groups = new Map<string, Task[]>();
@@ -1565,12 +1606,8 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 			const key = groupOf.get(t.id) ?? "";
 			groups.set(key, [...(groups.get(key) ?? []), t]);
 		}
-		rows = [...groups].flatMap(([key, tasks]) => treeRows(data, forest(data, tasks), key || undefined, now));
+		rows = [...groups].flatMap(([key, tasks]) => treeRows(data, forest(data, tasks), key || undefined, now, po));
 	}
-	if (view.createRelated) rows = withNewRelated(rows);
-	if (view.history) rows = withHistory(data, rows);
-	if (view.allSeries?.length) rows = withAllSeries(data, rows, new Set(view.allSeries), now);
-	if (view.openedRelation) rows = withOpenedRelation(rows, view.openedRelation);
 	const filters = data.filters.map((f) => filterNode(data, f, pool, now));
 	return {
 		type: "page",
@@ -1591,6 +1628,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 				],
 				appearance: "document",
 				...(sections.length && { sections, reorder: true }),
+				...(older.length && { sections: [...sections, olderSection(older, room - limit)] }),
 				...(mode !== "off" && { reorder: true, reorderOnto: "Make it a subtask", contextSelect: true }),
 				// Kept for older hosts; ToolBelt 0.18 shows the row's actions in the drawer's dock.
 				paneButtons: true,
@@ -1905,7 +1943,7 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 		}
 		case "snooze": {
 			const choices = snoozeChoices(now);
-			const due = data.tasks.find((t) => t.id === dialog.id)?.due;
+			const due = taskById(data, dialog.id)?.due;
 			return {
 				id: "snooze",
 				title: `Schedule ${taskName(data, dialog.id)}`,
@@ -2019,7 +2057,7 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
  * with every added update so it mounts fresh, empty and focused.
  */
 function updatesDialog(data: Data, dialog: Extract<Dialog, { kind: "updates" }>): DialogNode {
-	const task = data.tasks.find((t) => t.id === dialog.id);
+	const task = taskById(data, dialog.id);
 	const list = task ? updatesOf(task) : [];
 	const e = dialog.editing;
 	// On a stalled task, the next update is its next step, and saving it brings the task back.

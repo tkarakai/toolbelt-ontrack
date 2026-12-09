@@ -15,7 +15,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, SETTLED_SHOWN, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
@@ -55,6 +55,8 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	const dialogs = new Map<string, Dialog>();
 	/** Per screen instance: the series whose Series section lists every occurrence (Show all). */
 	const wholeSeries = new Map<string, Set<number>>();
+	/** Instance → how many settled and archived tasks past the most recent `SETTLED_SHOWN` it shows (the Older section's button). */
+	const olderShown = new Map<string, number>();
 	/** Per screen instance: the relation section a drawer opens, the one just added to (until the next event). */
 	const openedRelations = new Map<string, OpenedRelation>();
 	/** The view declarations last sent, to send them again only when they change. */
@@ -379,7 +381,8 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		const dialog = dialogs.get(v.instance);
 		const whole = wholeSeries.get(v.instance);
 		const opened = openedRelations.get(v.instance);
-		return { search: v.search, filters: v.filters, arrange: v.arrange, ...(subtasks && model.SUBTASK_MODES.includes(subtasks) && { subtasks }), ...(dialog && { dialog }), ...(whole?.size && { allSeries: [...whole] }), ...(opened && { openedRelation: opened }) };
+		const older = olderShown.get(v.instance);
+		return { search: v.search, filters: v.filters, arrange: v.arrange, ...(subtasks && model.SUBTASK_MODES.includes(subtasks) && { subtasks }), ...(dialog && { dialog }), ...(whole?.size && { allSeries: [...whole] }), ...(opened && { openedRelation: opened }), ...(older && { older }) };
 	};
 
 	/** Saves and updates after a change the clock made since the last look. */
@@ -668,6 +671,10 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				wholeSeries.set(instance, whole);
 				return false;
 			}
+			// The Older section's button: more of the settled and archived tasks (this instance's view only).
+			case "show-older":
+				olderShown.set(instance, (olderShown.get(instance) ?? 0) + SETTLED_SHOWN);
+				return false;
 			// A toast's Show: the occurrence it announced.
 			case "go-to-task": {
 				const task = model.findTask(data, Number(p?.id));
@@ -881,6 +888,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 		// An agent's instance closes with its dialog; the person's dialog stays for their next look.
 		onClose(_surface, _c, { instance, origin }) {
 			if (origin === "agent") dialogs.delete(instance);
+			olderShown.delete(instance);
 		},
 		onEvent(surface, name, payload, c, ev) {
 			// Work on a copy so a rejected change leaves the data exactly as it was.

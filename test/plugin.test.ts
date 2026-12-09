@@ -1212,7 +1212,7 @@ test("the drawer's Related field only adds relations; a section's row removes on
 	// Only its Add button, a filled one of its own: no pills, whatever the task is related to.
 	expect(related()).toMatchObject({ addOnly: true, value: [], label: "", add: { label: "Add relationship", primary: true } });
 	expect(related().open).toBeUndefined();
-	expect(related().keys.find((k: any) => k.key === "parent").values).not.toContain("#2 Reply to Anna");
+	expect(related().keys.find((k: any) => k.key === "parent").unavailable["#2 Reply to Anna"]).toBe("This task");
 	// Each pick arrives on its own and adds to what's there.
 	await event("field", { form: "task-related", field: "related", value: [{ key: "parent", value: "#1 Write spec" }], rowId: "2" });
 	await event("field", { form: "task-related", field: "related", value: [{ key: "relatedTo", value: "#3 Fix login bug" }], rowId: "2" });

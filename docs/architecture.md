@@ -60,15 +60,39 @@ sections: closed until opened, a bar in the header, each row's dot its mark's co
 `ui.tag-add-only` (the drawer's Related field is only its Add button), `ui.focus-tag-key` (a
 section's Add opens the Related picker at its relation, there), `ui.tag-add-button` (that button
 reads Add relationship, filled), `ui.card-pinned` (the Updates composer stays while its section
-is closed), `ui.card-description-at` (the times in the Updates and History summaries) and
-`ui.rich-tag-picker` (the Related pickers' rich rows and suggestions). Optional
+is closed), `ui.card-description-at` (the times in the Updates and History summaries),
+`ui.rich-tag-picker` (the Related pickers' rich rows and suggestions), `ui.lazy-panes` (drawers
+built only for the rows asked for), `ui.section-more` (Older's button) and `ui.catalog-values`
+(the Related keys take the task catalog's values); see [Long lists](#long-lists). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, and `move-on` lets the list move on from a task sent out of the way (below). The package is portable JavaScript, uses SDK 0.17.0 (plugin
+[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, and `move-on` lets the list move on from a task sent out of the way (below). The package is portable JavaScript, uses SDK 0.18.0 (plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
 the `recurrence` field and its rule helpers, `ui.cell-suffix`, card `segments`, list `railDot`,
-tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`) and needs Toolbelt 0.20.0 or newer (`requires.host`; the release tooling probes
+tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values) and needs Toolbelt 0.23.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
+
+### Long lists
+
+A thousand tasks stay within Toolbelt's limits (50,000 values and 4 MiB a render) and draw in
+some 50 ms (`test/scale.test.ts`):
+
+- Each row's drawer is `lazyPane(() => drawerFor(…))` (`ui.lazy-panes`): rows go with
+  `lazyPane: true` and the SDK builds drawers only for the rows Toolbelt asks for (the selected
+  row and those beside it, the rows agents read). `drawerFor` adds what the view opens in a
+  drawer (`PaneOptions`: New related, History, a whole series, an opened relation).
+- The list shows at most `SETTLED_SHOWN` (100) settled and archived tasks, the most recently
+  closed (`recentClosed`), plus 100 for each press of Older's button (`show-older`, a `view`
+  action counted per instance in `View.older`), and never more than `LISTED_MAX` (700) tasks
+  in all: closed tasks fill what open ones leave. Older (`OLDER_SECTION`, last, `order: false`,
+  no rows) counts the rest in its `empty` line and carries the button as `more`
+  (`ui.section-more`) while there's room; when full it says to search or filter, which narrow
+  the pool before the cap.
+- The task catalog goes only while a key names it (the SDK drops unused catalogs) and keys don't
+  repeat its values (`ui.catalog-values`).
+- `tasksScreen` draws from a read-only copy (`forReading`), so `taskById`, `parentOf` and
+  `childrenOf` use an index instead of scanning every task (drawing was cubic in the number of
+  tasks through the parent's `settled/total` pill).
 
 ### Subtasks
 
@@ -167,10 +191,13 @@ are tasks as `#<id> <name>` (`relatedKeys`, `relatedEntries`, `relatedId`). In t
 `addOnly`: only its Add button, labeled *Add relationship* and filled (`add`), alone on its line
 (the field's `label` is empty) just above the relation sections, with no pills (the sections show
 them) and `value: []`. Its form is `task-related`, a `write` form like `task`, and `editInPlace`
-takes both. Its keys draw their values from the page's task catalog (`ui.rich-tag-picker`:
-`tagCatalogs[TASK_CATALOG]`, `taskCatalog`, sent once per render instead of on every row's
-field): state icon, id, name, due date, state and labels, grouped Open, Settled, Archived, with
-the description as search text. In the drawer each key also carries `suggested`
+takes both. Its keys list no `values`: they take the page's task catalog's (`ui.rich-tag-picker`
+and `ui.catalog-values`: `tagCatalogs[TASK_CATALOG]`, `taskCatalog`, in table order, sent once
+and only while a drawer or dialog with the field is on screen): for open tasks the state icon,
+id, name, due date, state and labels, with the description as search text; for the most recent
+`CATALOG_CLOSED` settled and archived tasks only the icon, id, name and state; grouped Open,
+Settled, Archived. The drawer's task is in the catalog too, so `unavailableFor` lists it as
+*This task*. In the drawer each key also carries `suggested`
 (`relationSuggestions`: every open task the key can take is scored, named in this task's
 description or an update 5, the same parent or, for Parent, the grandparent 3, due before (Needs)
 or after (Needed for) 2, already having subtasks (Parent) or in the Inbox with no parent (Child)
@@ -710,6 +737,7 @@ preview's text, marks and declines through the fake host's `preview()` (which fa
 is sent while describing) and that previews change no data, `test/history.test.ts` the records
 each kind of change reports, reverts, their refusals and the drawer's History section, `test/lines.test.ts` which
 tasks become lines, how they read and what each button does through the fake host's `lines` and
-`line()`, and `test/store.test.ts` covers
+`line()`, `test/scale.test.ts` that a thousand tasks fit Toolbelt's limits and draw quickly
+(lazy drawers, the catalog, Older and `LISTED_MAX`), and `test/store.test.ts` covers
 persistence and the migration process.
 `scripts/verify-package.ts` runs the built archive from an empty temporary folder.
