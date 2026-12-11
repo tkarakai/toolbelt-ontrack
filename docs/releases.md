@@ -3,6 +3,18 @@
 The pinned SDK supplies the shared release CLI; no sibling Toolbelt checkout is required.
 Use Bun 1.4.4 and authenticated GitHub CLI from a clean, up-to-date main checkout.
 
+Preparation refuses to run unless the local branch is `main` and matches `origin/main`. A
+feature worktree can't check out `main` while another checkout holds it, so prepare from a
+fresh clone in a temporary folder, deleted afterwards. The release is the PR it opens into
+`main`, nothing local:
+
+```sh
+git clone https://github.com/tkarakai/toolbelt-ontrack.git "$TMPDIR/ontrack-release"
+cd "$TMPDIR/ontrack-release" && bun install --frozen-lockfile
+```
+
+Don't leave a worktree on `main` for releases: it goes stale.
+
 ```sh
 bun run release:plugin --version 1.3.0 --channel stable
 bun run release:plugin --version 1.3.0-rc.1 --channel prerelease --check
