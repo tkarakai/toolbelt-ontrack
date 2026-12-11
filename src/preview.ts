@@ -10,7 +10,7 @@ import { STATUS_LABELS } from "./display";
 import * as life from "./lifecycle";
 import * as model from "./model";
 import { InvalidInput, type Data, type Task, type TaskState } from "./model";
-import { canSettleStop, friendlyDue, labelInput, newTaskStart, REPEATS, relatedId, stateLabel, type Dialog, type WatchDialog } from "./ui";
+import { canSettleStop, friendlyDue, labelInput, newTaskStart, repeatDraft, REPEATS, relatedId, stateLabel, type Dialog, type RepeatDraft, type WatchDialog } from "./ui";
 
 /** When a Schedule dialog's draft brings the task back (its date at 9:00 when it has no time). */
 export function snoozeUntil(dialog: Extract<Dialog, { kind: "snooze" }>): number {
@@ -193,6 +193,22 @@ function labelsText(data: Data, labels: Task["labels"]) {
 /** A due date as the drawer shows it, or "none". */
 const dueText = (due: string | undefined, now: number) => (due ? friendlyDue(due, now) : "none");
 
+/**
+ * A dialog's repeat in words: "Weekly on Friday, counted from when it's settled, appears 1 day
+ * early, each one starts without subtasks", or "doesn't repeat". How early counts only with due dates.
+ */
+function repeatText(r: RepeatDraft | undefined, due: boolean): string {
+	if (!r?.rule) return "doesn't repeat";
+	return [
+		describeRecurrence(r.rule),
+		r.from === "settled" ? "counted from when it's settled" : undefined,
+		due && r.lead ? `appears ${life.span(r.lead * 60_000)} early` : undefined,
+		r.subtasks === "none" ? "each one starts without subtasks" : undefined,
+	]
+		.filter(Boolean)
+		.join(", ");
+}
+
 /** The Edit dialog's Save: each field that changes, marked on the dialog's fields. */
 function describeEdit(data: Data, dialog: Extract<Dialog, { kind: "task" }> & { id: number }, now: number): PreviewResult {
 	const task = model.findTask(data, dialog.id);
@@ -211,6 +227,12 @@ function describeEdit(data: Data, dialog: Extract<Dialog, { kind: "task" }> & { 
 	if (task.desc !== saved.desc) {
 		lines.push(saved.desc.trim() ? "The description changes" : "The description is cleared");
 		marks.push({ kind: "change", form: "task-draft", field: "desc" });
+	}
+	// The repeat is its series' (Save changes it when the draft differs; see saveRepeat).
+	if (dialog.repeat) {
+		const due = !!(life.seriesOf(data, task)?.due ?? saved.due);
+		const was = repeatDraft(data, task);
+		if (JSON.stringify(dialog.repeat) !== JSON.stringify(was)) change("repeat", "Repeats", repeatText(was, due), repeatText(dialog.repeat, due));
 	}
 	if (!lines.length) return answer(`Saves ${ref(task)} unchanged.`);
 	return answer(`Saves ${ref(task)}:\n\n${bullets(lines)}`, marks);
@@ -234,7 +256,7 @@ function describeNewTask(data: Data, dialog: Extract<Dialog, { kind: "task" }>, 
 		lines.push(`${esc(label)} ${ref(other)}`);
 	}
 	if (task.desc.trim()) lines.push("With a description");
-	if (dialog.repeat?.rule) lines.push(`Repeats *${esc(describeRecurrence(dialog.repeat.rule))}*${dialog.repeat.from === "settled" ? ", counted from when it's settled" : ""}`);
+	if (dialog.repeat?.rule) lines.push(`Repeats *${esc(repeatText(dialog.repeat, !!task.due))}*`);
 	const where =
 		start.state === "inbox"
 			? "to the Inbox"

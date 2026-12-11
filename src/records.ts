@@ -51,12 +51,12 @@ export function dueText(due: string | undefined): string {
 
 /**
  * A task's repeat as the person reads it, its series' rule: "Yearly on December 10 · appears 7 days
- * early", "Doesn't repeat". A rule changed from one occurrence shows on every one of them.
+ * early", "Weekly · starts without subtasks", "Doesn't repeat". A rule changed from one occurrence shows on every one of them.
  */
 function repeatText(data: Data, task: Task): string {
 	const s = life.seriesOf(data, task);
 	if (!s) return "Doesn't repeat";
-	return [describeRecurrence(s.rule), s.from === "settled" ? "after the last one is settled" : undefined, s.due && s.lead ? `appears ${life.span(s.lead * 60_000)} early` : undefined].filter(Boolean).join(" · ");
+	return [describeRecurrence(s.rule), s.from === "settled" ? "after the last one is settled" : undefined, s.due && s.lead ? `appears ${life.span(s.lead * 60_000)} early` : undefined, s.subtasks === "none" ? "starts without subtasks" : undefined].filter(Boolean).join(" · ");
 }
 
 /** A task's value of a label as the person reads it: the text, "Yes", or "—". */

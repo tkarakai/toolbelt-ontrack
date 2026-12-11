@@ -164,7 +164,7 @@ The details drawer edits the selected task in place; there's no dialog to open. 
   or press ↵ on it to edit the Markdown; leaving it or ⌘↵ saves, Esc puts it back.
 - **Workflow**, **Due** and **Labels**, which read as text until you point at them: pick a
   workflow state (Schedule asks until when), a due date, or add, change and remove label pills.
-- **Repeats**, after Due, with **Next one** and **Appears** once it repeats, and a **Series**
+- **Repeats**, after Due, with **Next one**, **Appears** and **Subtasks** once it repeats, and a **Series**
   section further down: see [Repeating tasks](#repeating-tasks).
 - A quiet line when it's archived or has time worked.
 - Then the sections. Every one is closed until you open it (ToolBelt remembers which you opened,
@@ -344,7 +344,7 @@ A task can repeat: property taxes every Dec 10, a report every Friday, rent on t
 it the way you say it ("every 2nd tue", "every other fri", "last business day of the month",
 "dec 10 yearly", "weekly until dec 31 2027", "every 3 days, 10 times") or build it: how often,
 every how many, which weekdays, which days of the month or the year, and when it ends. It shows
-the next few dates before you close it. Once it repeats, two more fields:
+the next few dates before you close it. Once it repeats, more fields:
 
 - **Next one**: *On schedule* (Dec 10 whenever you paid last year's; every date gets its
   occurrence, even while earlier ones are open) or *After I settle the last one* (one at a time:
@@ -354,19 +354,23 @@ the next few dates before you close it. Once it repeats, two more fields:
 - **Appears** (for a task with a due date): on its due date, or a day, 3 days, a week, 2 weeks or
   30 days before. A task you scheduled ahead of its due date before giving it a rule starts with
   that lead.
+- **Subtasks**: *Copy to each one* (the default: every occurrence gets the newest one's subtasks,
+  fresh, for a checklist like the monthly close) or *Start each one empty* (add each occurrence's
+  subtasks as they come, for a shopping list that's different every week).
 
 **Giving a task a rule** makes it occurrence 1, right where it is: nothing moves and nothing else
 is made. Its date is its due date (or today, without one); the rule decides only the next date.
 A task with a due date gives its occurrences due dates; one without gives them none.
 
 **The next occurrence is made when its date comes**, or when it appears, with Appears: a fresh copy
-of the newest occurrence (name, description, labels, parent, and its subtasks, fresh and unsettled),
+of the newest occurrence (name, description, labels, parent, and its subtasks, fresh and unsettled,
+unless Subtasks says to start each one empty),
 on top of To do, unread: `Repeats · occurrence 2 · due in 7 days`. Nothing waits in Scheduled ahead
 of time. With *After I settle the last one*, settling the newest occurrence dates the next one.
 
 - **Nothing is skipped.** If you're away, every occurrence whose date came is waiting in To do;
   settle each the way that fits (done, or dropped).
-- **The rule is the series'.** Every occurrence shows the same Repeats, Next one and Appears,
+- **The rule is the series'.** Every occurrence shows the same Repeats, Next one, Appears and Subtasks,
   and you can change them from any of them; a change applies to occurrences still to come, never to
   the ones already there. A new pattern counts from the newest occurrence.
 - **Numbers and dates stay.** Each occurrence has a number (1, 2, 3…) and the date it was made
@@ -391,7 +395,7 @@ of time. With *After I settle the last one*, settling the newest occurrence date
   and its number isn't given out again. Deleting the last one takes the series with it (Undo
   brings both back).
 - **Repeats don't nest.** Subtasks are copied with each occurrence of their parent, so a task under
-  a repeating task (or above one) can't repeat itself.
+  a repeating task (or above one) can't repeat itself, even in a series that starts each one empty.
 
 **Each occurrence names its period** in a gray ↻ pill right after its name wherever it shows
 (the table, the drawer's Series and relation lists; beside the id above the
@@ -403,7 +407,7 @@ finer one ("Jan 15 and Jul 15 yearly": `Jul 2026`; "the 1st and the 15th": `Dec 
 occurrence that would read like another of its series says its full date. Its tooltip gives the
 rule and the occurrence's number.
 
-In a repeating task's drawer, **Next one** and **Appears** sit
+In a repeating task's drawer, **Next one**, **Appears** and **Subtasks** sit
 indented under Repeats, and a **Series** section lists its occurrences, numbered (`3. #15 Pay
 rent`), each with the date it was made for (and its due date when that moved) and as in the list:
 the one you're looking at has a filled dot and a bold name; click another to go to it. Last comes

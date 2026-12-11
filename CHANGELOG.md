@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **A repeating task can start each occurrence without subtasks.** Its new **Subtasks** field, under Repeats, is *Copy to each one* (as before) or *Start each one empty*, for a weekly shopping list whose items change every time. Like the rest of the rule, it's the series' and applies to occurrences still to come.
+- When an agent asks to save the Edit dialog, the approval now says how the task's repeat changes (it left it out before); New task's says when each occurrence starts without subtasks.
 
 ## 0.28.0 — 2026-12-09
 - **OnTrack stays quick with a thousand tasks or more.** A task's details are sent only when you look at it, so a long list no longer fails with "Protocol complexity limit" on the Mac or your phone, and the list draws in a fraction of the time.

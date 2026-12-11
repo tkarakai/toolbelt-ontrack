@@ -25,12 +25,13 @@ export const newTaskStart = (): NewTaskStart => ({ state: "inbox", related: [] }
 
 /**
  * A repeat as the New task and Edit dialogs hold it until Save: the rule (null: doesn't repeat),
- * what it counts from and how early occurrences appear, in minutes. A task's is its series'.
+ * what it counts from, how early occurrences appear, in minutes, and whether they copy the
+ * subtasks. A task's is its series'.
  */
-export type RepeatDraft = { rule: Recurrence | null; from: "schedule" | "settled"; lead: number };
+export type RepeatDraft = { rule: Recurrence | null; from: "schedule" | "settled"; lead: number; subtasks: "copy" | "none" };
 export function repeatDraft(data?: Data, task?: Task): RepeatDraft {
 	const s = data && task ? seriesOf(data, task) : undefined;
-	return s ? { rule: s.rule, from: s.from, lead: s.lead } : { rule: null, from: "schedule", lead: 0 };
+	return s ? { rule: s.rule, from: s.from, lead: s.lead, subtasks: s.subtasks ?? "copy" } : { rule: null, from: "schedule", lead: 0, subtasks: "copy" };
 }
 
 /** How early occurrences can appear, as the Appears field offers it (minutes before their date). */
@@ -48,7 +49,7 @@ const leadOptions = (lead: number) => [...(LEADS.some((l) => l.value === lead) ?
 /**
  * The fields that edit a repeat (form `task` in the drawer, `task-draft` in the dialogs): the rule
  * (the `recurrence` field, its preview counted from `anchor`), and once there is one, what it counts
- * from and, for occurrences with due dates, how early they appear. On an occurrence they're its
+ * from, for occurrences with due dates how early they appear, and whether they copy the subtasks. On an occurrence they're its
  * series' (`shared`), the same on every one of them, which `description` says.
  */
 export function repeatFields(r: RepeatDraft, anchor: string | undefined, due: boolean, shared?: string): Field[] {
@@ -69,6 +70,18 @@ export function repeatFields(r: RepeatDraft, anchor: string | undefined, due: bo
 						],
 					},
 					...(due ? [{ type: "select" as const, id: "repeatLead", label: "Appears", value: String(r.lead), options: leadOptions(r.lead), indent: true }] : []),
+					{
+						type: "select" as const,
+						id: "repeatSubtasks",
+						label: "Subtasks",
+						indent: true,
+						value: r.subtasks,
+						description: "Copy to each one: every occurrence gets the newest one's subtasks, fresh. Start each one empty: add its subtasks as they come, like a shopping list.",
+						options: [
+							{ value: "copy", label: "Copy to each one" },
+							{ value: "none", label: "Start each one empty" },
+						],
+					},
 				]
 			: []),
 	];

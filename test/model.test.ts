@@ -246,6 +246,13 @@ test("schema 1 data gets a lifecycle; Status Done becomes settled", () => {
 	badSeries.nextSeriesId = 2;
 	badSeries.tasks[0].series = { id: 1, n: 1, date: "2026-12-01" };
 	expect(() => m.parseData(badSeries)).toThrow(m.InvalidInput);
+	// A series that starts each occurrence empty keeps it; an unknown choice is dropped (it copies).
+	const empty = JSON.parse(JSON.stringify(badSeries));
+	empty.series[0].rule.interval = 1;
+	empty.series[0].subtasks = "none";
+	expect(m.parseData(JSON.parse(JSON.stringify(empty))).series[0]!.subtasks).toBe("none");
+	empty.series[0].subtasks = "some";
+	expect(m.parseData(empty).series[0]!.subtasks).toBeUndefined();
 	expect(four.order).toEqual({ inbox: [1], working: [] });
 	expect(four.tasks.some((t: any) => "pinned" in t)).toBe(false);
 	expect(four.labels).toEqual(three.labels); // nothing was pinned, so no label
