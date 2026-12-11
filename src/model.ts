@@ -138,6 +138,11 @@ export type Series = {
 	/** Minutes before its date an occurrence appears (with `due`; 0: on its date). */
 	lead: number;
 	/**
+	 * `none`: each occurrence starts without subtasks (a shopping list); absent: each copies the
+	 * newest one's, fresh. Optional, so data from before it reads as copying (no schema change).
+	 */
+	subtasks?: "none";
+	/**
 	 * The local date (maybe with a time, which every occurrence keeps) the schedule counts from:
 	 * occurrence 1's, or the newest one's when the rule's pattern last changed.
 	 */
@@ -966,6 +971,7 @@ function checkSeries(d: Data) {
 		numbers.add(`${o.id}:${o.n}`);
 	}
 	d.series = d.series.filter((s) => d.tasks.some((t) => t.series?.id === s.id));
+	for (const s of d.series) if (s.subtasks !== undefined && s.subtasks !== "none") delete s.subtasks;
 }
 
 /** Checks a parsed data file's shape, so a damaged file fails loudly instead of half-loading. */

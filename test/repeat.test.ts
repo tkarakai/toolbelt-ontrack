@@ -157,6 +157,29 @@ describe("time passing", () => {
 		void task;
 	});
 
+	test("a series that starts each occurrence empty copies no subtasks; switching back copies them again", () => {
+		const { d, ids } = setup(["Groceries", "Milk", "Bread"]);
+		const [list, milk, bread] = ids as [number, number, number];
+		due(d, list, "2026-12-05");
+		m.setParent(d, milk, list, NOW);
+		m.setParent(d, bread, list, NOW);
+		life.setTaskRepeat(d, list, { rule: { ...WEEKLY }, subtasks: "none" }, NOW);
+		expect(seriesOf(d, list).subtasks).toBe("none");
+		life.tick(d, at(2026, 12, 12));
+		const second = life.newestOf(d, 1);
+		expect(second.series!.n).toBe(2);
+		expect(d.tasks.filter((t) => m.parentOf(d, t.id) === second.id)).toEqual([]);
+		// This week's own items, then copying again: the next one copies those.
+		const eggs = m.addTask(d, { name: "Eggs", due: "", desc: "", labels: {} }, NOW).id;
+		m.setParent(d, eggs, second.id, NOW);
+		life.setTaskRepeat(d, list, { subtasks: "copy" }, NOW);
+		expect(seriesOf(d, list).subtasks).toBeUndefined();
+		life.tick(d, at(2026, 12, 19));
+		const third = life.newestOf(d, 1);
+		expect(d.tasks.filter((t) => m.parentOf(d, t.id) === third.id).map((t) => t.name)).toEqual(["Eggs"]);
+		expect(() => life.setTaskRepeat(d, list, { subtasks: "some" as any }, NOW)).toThrow();
+	});
+
 	test("counted from settling: the next date is the rule's first after the settle day, made when it comes", () => {
 		const { d, ids, task } = setup(["Replace the HVAC filter"]);
 		const [a] = ids as [number];

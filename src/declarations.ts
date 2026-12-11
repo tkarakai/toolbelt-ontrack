@@ -108,7 +108,7 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 
 /** Where an agent changes a task's workflow, instead of the drawer's Workflow field. */
 export const WORKFLOW_ACTIONS =
-	"change the workflow with the task's actions: work, accept, inbox, done, stall, unstall, snooze:3h, snooze:evening, snooze:tomorrow, snooze:monday or snooze (a time of your own), watch, wake, unwatch, settle, settle-stop, schedule-for-its-time (an occurrence made ahead of its time, until it would have appeared) and reopen. A task's repeat is the drawer's Repeats, Next one (repeatFrom) and Appears fields: its series' rule, the same on every occurrence; Doesn't repeat stops it. Occurrences are made when their date comes.";
+	"change the workflow with the task's actions: work, accept, inbox, done, stall, unstall, snooze:3h, snooze:evening, snooze:tomorrow, snooze:monday or snooze (a time of your own), watch, wake, unwatch, settle, settle-stop, schedule-for-its-time (an occurrence made ahead of its time, until it would have appeared) and reopen. A task's repeat is the drawer's Repeats, Next one (repeatFrom), Appears (repeatLead) and Subtasks (repeatSubtasks: copy, or none to start each occurrence without subtasks) fields: its series' rule, the same on every occurrence; Doesn't repeat stops it. Occurrences are made when their date comes.";
 
 /** Dialog forms edit a draft until Save (`view`); the drawer and Settings save as they change. */
 export const FORMS: Record<string, FormDeclaration> = {

@@ -294,6 +294,12 @@ test("a repeating task: set in the drawer, its series shown on every occurrence,
 	expect(field("repeatLead").options.map((o: any) => o.label)).toEqual(["On its due date", "1 day before", "3 days before", "1 week before", "2 weeks before", "30 days before"]);
 	await event("field", { form: "task", field: "repeatLead", value: String(7 * 1440), rowId: "1" });
 	expect(series().lead).toBe(7 * 1440);
+	// Subtasks are copied unless the series starts each one empty.
+	expect(field("repeatSubtasks")).toMatchObject({ value: "copy", options: [{ value: "copy" }, { value: "none" }] });
+	await event("field", { form: "task", field: "repeatSubtasks", value: "none", rowId: "1" });
+	expect([series().subtasks, field("repeatSubtasks").value]).toEqual(["none", "none"]);
+	await event("field", { form: "task", field: "repeatSubtasks", value: "copy", rowId: "1" });
+	expect(series().subtasks).toBeUndefined();
 	const row = (id = "1") => rows().find((r) => r.id === id);
 	// Its period follows its name; the rule and number are the tooltip.
 	expect(row().cells.name.marks).toBeUndefined();
@@ -328,7 +334,7 @@ test("a repeating task: set in the drawer, its series shown on every occurrence,
 		["rel:4", "2.", true, occurrenceDate("2027-12-10", true), true],
 	]);
 	// Its sub-fields are indented under Repeats.
-	expect([field("repeatFrom", "4").indent, field("repeatLead", "4").indent]).toEqual([true, true]);
+	expect([field("repeatFrom", "4").indent, field("repeatLead", "4").indent, field("repeatSubtasks", "4").indent]).toEqual([true, true, true]);
 	// Clicking the one the drawer shows goes nowhere (no navigation, no complaint).
 	const navigations = host!.messages.filter((m) => m.type === "navigate").length;
 	const complaints = toasts().length;
@@ -447,14 +453,23 @@ test("New task can repeat from the start; the Edit dialog changes or stops its s
 	await event("field", { form: "task-draft", field: "name", value: "Weekly review" });
 	await event("field", { form: "task-draft", field: "repeat", value: { freq: "weekly", interval: 1, byDay: [{ day: "fr" }] } });
 	// No due date: no Appears.
-	expect(fields().map((f: any) => f.id)).toEqual(["name", "state", "due", "repeat", "repeatFrom", "labels", "related", "desc"]);
+	expect(fields().map((f: any) => f.id)).toEqual(["name", "state", "due", "repeat", "repeatFrom", "repeatSubtasks", "labels", "related", "desc"]);
+	expect(fields().find((f: any) => f.id === "repeatSubtasks")).toMatchObject({ value: "copy", indent: true });
+	// A shopping list: each week's starts empty.
+	await event("field", { form: "task-draft", field: "repeatSubtasks", value: "none" });
 	await event("save", { dialog: "task" });
 	const added = saved.at(-1)!.tasks.at(-1)!;
 	// Today (Sat Nov 14) is occurrence 1; Friday is next.
 	expect(added).toMatchObject({ state: "inbox", series: { id: 1, n: 1, date: "2026-11-14" } });
-	expect(saved.at(-1)!.series[0]).toMatchObject({ due: false, next: "2026-11-20" });
+	expect(saved.at(-1)!.series[0]).toMatchObject({ due: false, next: "2026-11-20", subtasks: "none" });
 	await event("edit", { rowId: String(added.id) });
 	expect(fields().find((f: any) => f.id === "repeat").value).toEqual({ freq: "weekly", interval: 1, byDay: [{ day: "fr" }] });
+	expect(fields().find((f: any) => f.id === "repeatSubtasks").value).toBe("none");
+	// Back to copying, from the Edit dialog.
+	await event("field", { form: "task-draft", field: "repeatSubtasks", value: "copy" });
+	await event("save", { dialog: "task" });
+	expect(saved.at(-1)!.series[0]!.subtasks).toBeUndefined();
+	await event("edit", { rowId: String(added.id) });
 	await event("field", { form: "task-draft", field: "repeat", value: null });
 	await event("save", { dialog: "task" });
 	// A series of one, stopped: a plain task again.

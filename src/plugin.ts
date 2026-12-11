@@ -303,10 +303,11 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 			if (asks) unknown = true;
 			return moved;
 		}
-		// The repeat's fields, its series': the rule (null stops it), what it counts from, how early occurrences appear.
+		// The repeat's fields, its series': the rule (null stops it), what it counts from, how early occurrences appear, their subtasks.
 		if (field === "repeat") return life.setTaskRepeat(data, task.id, { rule: (value || null) as Recurrence | null }, t), true;
 		if (field === "repeatFrom") return life.setTaskRepeat(data, task.id, { from: value as "schedule" | "settled" }, t), true;
 		if (field === "repeatLead") return life.setTaskRepeat(data, task.id, { lead: Number(value) }, t), true;
+		if (field === "repeatSubtasks") return life.setTaskRepeat(data, task.id, { subtasks: value as "copy" | "none" }, t), true;
 		if (field === "warnBefore") return model.setWarnBefore(data, task.id, value === null || value === undefined ? null : Number(value), t), true;
 		const input = { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } };
 		if (field === "related") return addRelations(task, Array.isArray(value) ? (value as TagValue[]) : [], c, instance, before);
@@ -353,13 +354,13 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		return true;
 	}
 
-	/** The Edit dialog's repeat, saved when it changed: a new rule, or what it counts from or how early it appears. */
+	/** The Edit dialog's repeat, saved when it changed: a new rule, what it counts from, how early it appears or its subtasks. */
 	function saveRepeat(id: number, r: RepeatDraft, t: number) {
 		const task = model.findTask(data, id);
 		const was = repeatDraft(data, task);
 		if (JSON.stringify(r) === JSON.stringify(was)) return;
 		if (r.rule === null) return void (was.rule && life.setTaskRepeat(data, id, { rule: null }, t));
-		life.setTaskRepeat(data, id, { rule: r.rule, from: r.from, lead: r.lead }, t);
+		life.setTaskRepeat(data, id, { rule: r.rule, from: r.from, lead: r.lead, subtasks: r.subtasks }, t);
 	}
 
 	/** Every row id of the Tasks table, nested rows included. */
@@ -503,6 +504,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 					else if (dialog.repeat && p.field === "repeat") dialog.repeat = { ...dialog.repeat, rule: (value || null) as Recurrence | null };
 					else if (dialog.repeat && p.field === "repeatFrom") dialog.repeat = { ...dialog.repeat, from: value === "settled" ? "settled" : "schedule" };
 					else if (dialog.repeat && p.field === "repeatLead" && Number.isInteger(Number(value))) dialog.repeat = { ...dialog.repeat, lead: Number(value) };
+					else if (dialog.repeat && p.field === "repeatSubtasks") dialog.repeat = { ...dialog.repeat, subtasks: value === "none" ? "none" : "copy" };
 					else if (p.field === "name" || p.field === "due" || p.field === "desc") dialog.draft[p.field as "name"] = String(value);
 				} else if (dialog?.kind === "relate" && p?.form === "relate") {
 					if (p.field === "type") dialog.type = String(value);

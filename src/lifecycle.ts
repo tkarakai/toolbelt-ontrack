@@ -898,7 +898,8 @@ function copySubtasks(data: Data, from: number, to: number, shift: number, reaso
 
 /**
  * The series' occurrence on its next date: a fresh copy of its newest occurrence (name,
- * description, labels, parent, and its subtasks, fresh), due on that date when the series is, in
+ * description, labels, parent, and its subtasks, fresh, unless the series starts each one
+ * without), due on that date when the series is, in
  * To do and unread. The next date moves on: the schedule's following date (even one already
  * past, so none is skipped), or, counting from settling, none until this one is settled.
  */
@@ -912,7 +913,7 @@ function makeOccurrence(data: Data, s: Series, now: number): Task {
 	s.last = n;
 	const parent = parentOf(data, from.id);
 	if (parent !== undefined) copy.relations.push({ task: parent, type: "parent" });
-	copySubtasks(data, from.id, copy.id, dayNumber(date) - dayNumber(from.series!.date), reason, now);
+	if (s.subtasks !== "none") copySubtasks(data, from.id, copy.id, dayNumber(date) - dayNumber(from.series!.date), reason, now);
 	const next = s.from === "schedule" ? ruleDateAfter(s.rule, s.anchor, s.last, date) : undefined;
 	if (next) s.next = next;
 	else delete s.next;
@@ -1007,8 +1008,11 @@ export function deleteTask(data: Data, id: number, now: number): { n: number; da
 	return s.next ? { n: s.last + 1, date: s.next } : undefined;
 }
 
-/** What the repeat fields change: the rule (null stops it), what it counts from, how early occurrences appear. */
-export type RepeatInput = { rule?: Recurrence | null; from?: Series["from"]; lead?: number };
+/**
+ * What the repeat fields change: the rule (null stops it), what it counts from, how early
+ * occurrences appear, and whether they copy the newest one's subtasks.
+ */
+export type RepeatInput = { rule?: Recurrence | null; from?: Series["from"]; lead?: number; subtasks?: "copy" | "none" };
 
 /** The longest lead: occurrences appear at most a year early. */
 export const MAX_LEAD = 366 * 1440;
@@ -1034,6 +1038,7 @@ export function setTaskRepeat(data: Data, id: number, input: RepeatInput, now: n
 	if (input.rule !== undefined && input.rule !== null && !isRecurrence(input.rule)) fail("That isn't a rule OnTrack can repeat by.");
 	if (input.from !== undefined && input.from !== "schedule" && input.from !== "settled") fail("Count from the schedule or from settling.");
 	if (input.lead !== undefined && !(Number.isInteger(input.lead) && input.lead >= 0 && input.lead <= MAX_LEAD)) fail("Occurrences appear on their date or up to a year early.");
+	if (input.subtasks !== undefined && input.subtasks !== "copy" && input.subtasks !== "none") fail("Copy the subtasks to each occurrence, or start each one without.");
 	const s = seriesOf(data, task);
 	if (!s) {
 		if (input.rule === null) return;
@@ -1045,6 +1050,7 @@ export function setTaskRepeat(data: Data, id: number, input: RepeatInput, now: n
 		if (rule.until && rule.until < date.slice(0, 10)) fail(`It would end before this task's date, ${shortDate(date)}.`);
 		const early = due && task.state === "snoozed" && task.snoozedUntil ? Math.max(0, Math.round((startOf(task.due!) - task.snoozedUntil) / MINUTE)) : 0;
 		const series: Series = { id: data.nextSeriesId++, rule, from: input.from ?? "schedule", due, lead: due ? (input.lead ?? Math.min(early, MAX_LEAD)) : 0, anchor: date, last: 1 };
+		if (input.subtasks === "none") series.subtasks = "none";
 		data.series.push(series);
 		task.series = { id: series.id, n: 1, date };
 		task.updated = now;
@@ -1073,6 +1079,8 @@ export function setTaskRepeat(data: Data, id: number, input: RepeatInput, now: n
 	}
 	if (input.from !== undefined) s.from = input.from;
 	if (input.lead !== undefined) s.lead = s.due ? input.lead : 0;
+	if (input.subtasks === "none") s.subtasks = "none";
+	else if (input.subtasks === "copy") delete s.subtasks;
 	task.updated = now;
 	planNext(data, s, now);
 }

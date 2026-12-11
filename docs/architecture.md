@@ -381,7 +381,8 @@ A repeating task is a series (`Series` in `src/model.ts`, in `data.series`) and 
 each a task of its own whose `series` (`Occurrence`: `{id, n, date}`) names it, with its number and
 the date it was made for. The series holds the one rule (the SDK's `Recurrence`; `count` counts
 occurrences by number), `from` (`schedule` or `settled`), `due` (occurrences get due dates), `lead`
-(minutes early they appear), `anchor` (what the schedule counts from: occurrence 1's date, or the
+(minutes early they appear), `subtasks` (optional: `none` when occurrences start without subtasks;
+absent, they copy them; `parseData` drops any other value, so no schema change), `anchor` (what the schedule counts from: occurrence 1's date, or the
 newest one's when the pattern changed), `next` (the next occurrence's date, when there is one) and
 `last` (the last number given out). Every occurrence shows and edits that rule; nothing is copied
 per occurrence and there are no relations between them.
@@ -409,8 +410,9 @@ match the field's preview.
 - `extendSeries(data, now)`: for each series (counting from settling, planning `next` once the newest
   is settled), while `appearsAt(next)` has come, `makeOccurrence` adds a fresh copy of the newest
   occurrence through `addTask` (name, description, labels; due on the date when `due`) in To do,
-  unread (`Repeats · occurrence 3 · due in 7 days`), with its parent and its unarchived subtasks
-  copied fresh and recursively (due dates shifted by the days between the two dates), takes the
+  unread (`Repeats · occurrence 3 · due in 7 days`), with its parent and, unless `subtasks` is
+  `none`, its unarchived subtasks copied fresh and recursively (due dates shifted by the days
+  between the two dates), takes the
   next number, and moves `next` on in the same step: the schedule's following date, even one already
   past (so time away leaves every one), or none counting from settling. At most 1,000 a call. `tick`
   runs it last, and the plugin after every event (before records), so an occurrence is recorded
@@ -427,7 +429,8 @@ match the field's preview.
   time has already come (so nothing is made at once), and returns the occurrence to come, `{n,
   date}`. Its date then makes a fresh occurrence, copied from the newest remaining one, with that
   number. Deleting any other occurrence leaves `last` and `next`: its date is skipped.
-- `setTaskRepeat(data, id, { rule?, from?, lead? }, now)`: on a plain task, a rule makes a series
+- `setTaskRepeat(data, id, { rule?, from?, lead?, subtasks? }, now)` (`subtasks`: `copy` or
+  `none`, stored only as `none`): on a plain task, a rule makes a series
   with the task as occurrence 1, dated its due date (or its start, or today), `due` from whether it
   has one and `lead` from how early it's scheduled before it; a rule ending before that date is
   refused. On an occurrence it changes the series: a new pattern (the rule without `until`/`count`)
@@ -440,8 +443,8 @@ match the field's preview.
 
 The drawer's `task` form has `repeat` (a `recurrence` field: value the series' rule or null, `anchor`
 the newest occurrence's date, else the due date or start, `none` "Doesn't repeat", a `description`
-on an occurrence saying it's the series' rule), then `repeatFrom` and, with `due`, `repeatLead`
-(`repeatFields`); the Due field on an occurrence says whether it moves the schedule (`dueNote`). The
+on an occurrence saying it's the series' rule), then `repeatFrom`, with `due` `repeatLead`, and `repeatSubtasks`
+(`copy`/`none`) (`repeatFields`); the Due field on an occurrence says whether it moves the schedule (`dueNote`). The
 `series` card (`seriesCard`) has a `list` of occurrences (`rel:<id>` items, `number` `3.`,
 `occurrenceMeta` as meta: the date made for, and the due date when it moved; this one `current`
 (ToolBelt fills its dot on the section's line) and bold; `open` goes there, and does nothing
@@ -450,7 +453,7 @@ date moves on; it offers Undo), or, waiting on settling, saying so without a but
 series gets `seriesNext`'s line instead. Over `SERIES_LISTED` (10), `seriesWindow` lists the two before this one and on to the
 newest, and the card offers `series-all` /
 `series-fewer`; the plugin keeps which series each screen instance shows whole
-(`wholeSeries`, `View.allSeries`, applied by `withAllSeries`). `repeatFrom` and `repeatLead` are
+(`wholeSeries`, `View.allSeries`, applied by `withAllSeries`). `repeatFrom`, `repeatLead` and `repeatSubtasks` are
 `indent`ed under `repeat`. The card is `collapsible`, titled *Series*, and its description is
 `seriesSummary`: this occurrence's number (of the rule's count, when it has one) and what comes
 next ("No. 3 of 10 · next Mon, Dec 14", "next when #9 is settled", "ended"). The New task and Edit dialogs keep a `RepeatDraft` (`repeat` on the dialog state)
@@ -536,7 +539,9 @@ with the concrete local time for a schedule and where it comes back to, the upda
 takes (updates, relations; subtasks stay without a parent; for an occurrence that frees its date,
 the fresh one to come and when it appears), the next copy a move makes of a
 repeating task (its due date, when it appears, the subtasks copied under it), the tasks that lose each value in a
-label edit, and each dialog's draft as it will be saved. Marks point at what changes: the drawer's
+label edit, and each dialog's draft as it will be saved (its repeat in words, `repeatText`: the rule,
+counting from settling, how early, starting without subtasks; Edit marks a changed repeat on
+`repeat`). Marks point at what changes: the drawer's
 Workflow field (`row`, form `task`, field `state`, `from`/`to` as the field's option labels read
 before and after), a dialog's fields (`task-draft`, `label`, `label-values`), or the deleted row
 (`remove`). An added update gets none: the new entry isn't in the timeline yet. `describe` never

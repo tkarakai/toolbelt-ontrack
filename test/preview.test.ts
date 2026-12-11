@@ -258,6 +258,20 @@ test("each dialog's Save describes the draft as it will be saved", async () => {
 		{ kind: "change", form: "task-draft", field: "desc" },
 	]);
 	await agent("dialog-close");
+	// A repeating shopping list: New task says each occurrence starts without subtasks.
+	await agent("new-task");
+	await agent("field", { form: "task-draft", field: "name", value: "Groceries" });
+	await agent("field", { form: "task-draft", field: "repeat", value: { freq: "weekly", interval: 1 } });
+	await agent("field", { form: "task-draft", field: "repeatSubtasks", value: "none" });
+	expect((await preview("save", { dialog: "task" })).text).toBe("Adds **#7 Groceries** to the Inbox.\n\n- Repeats *Every week, each one starts without subtasks*");
+	await agent("save", { dialog: "task" });
+	// Edit: a change to the series' repeat is marked on Repeats.
+	await agent("edit", { rowId: "7" });
+	await agent("field", { form: "task-draft", field: "repeatSubtasks", value: "copy" });
+	const repeatEdit = await preview("save", { dialog: "task" });
+	expect(repeatEdit.text).toBe("Saves **#7 Groceries**:\n\n- Repeats: *Every week, each one starts without subtasks* → *Every week*");
+	expect(repeatEdit.marks).toEqual([{ kind: "change", form: "task-draft", field: "repeat", from: "Every week, each one starts without subtasks", to: "Every week" }]);
+	await agent("dialog-close");
 	// Snooze dialog: its time, and the Workflow field.
 	await agent("snooze", { rowId: "2" });
 	await agent("field", { form: "snooze", field: "until", value: "2026-11-18T14:30" });
