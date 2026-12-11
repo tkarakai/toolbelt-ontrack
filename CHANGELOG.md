@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.29.0 — 2026-12-11
 - **A repeating task can start each occurrence without subtasks.** Its new **Subtasks** field, under Repeats, is *Copy to each one* (as before) or *Start each one empty*, for a weekly shopping list whose items change every time. Like the rest of the rule, it's the series' and applies to occurrences still to come.
 - When an agent asks to save the Edit dialog, the approval now says how the task's repeat changes (it left it out before); New task's says when each occurrence starts without subtasks.
 
