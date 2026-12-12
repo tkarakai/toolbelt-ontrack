@@ -23,7 +23,7 @@ afterEach(() => {
 	expect(invalid).toEqual([]);
 });
 
-const CAPS = ["ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate"];
+const CAPS = ["ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "agent.preview-summary"];
 
 /** Inbox: Fix login bug (#3), Reply to Anna (#2), Write spec (#1); #4 is snoozed, #5 watched, #6 settled. */
 function fixture(): Data {
@@ -239,7 +239,35 @@ test("each dialog's Save describes the draft as it will be saved", async () => {
 	await agent("field", { form: "task-draft", field: "labels", value: [{ key: "3", value: "High" }] });
 	await agent("field", { form: "task-draft", field: "related", value: [{ key: "blocks", value: "#2 Reply to Anna" }] });
 	await agent("field", { form: "task-draft", field: "state", value: "working" });
-	expect((await preview("save", { dialog: "task" })).text).toBe("Adds **#7 Plan \\*the\\* launch** and moves it to *Working on*.\n\n- Labels: *Priority: High*\n- Needed for **#2 Reply to Anna**");
+	const created = await preview("save", { dialog: "task" });
+	expect(created.text).toBe("Adds **#7 Plan \\*the\\* launch** and moves it to *Working on*.\n\n- Labels: *Priority: High*\n- Needed for **#2 Reply to Anna**");
+	// Its summary: the task by its name (it has no number yet), its facts on chips and everything it will have.
+	const summary = created.summary!;
+	expect(summary).toMatchObject({ verb: "Create a task", icon: "plus", tone: "add", noun: "tasks", item: "task", changes: [] });
+	const made = summary.subjects[0]!;
+	expect(made).toMatchObject({ title: "Plan *the* launch", new: true });
+	expect(made.ref).toBeUndefined();
+	expect(made.context).toEqual([
+		{ text: "Working on", icon: "play" },
+		{ text: "No due date", icon: "calendar", muted: true },
+		{ label: "Priority", text: "High", color: expect.any(String) },
+		{ label: "Needed for", text: "#2 Reply to Anna", icon: "link" },
+	]);
+	expect(made.details).toEqual([
+		{
+			rows: [
+				{ label: "Workflow", value: "Working on" },
+				{ label: "Due", value: "None", muted: true },
+				{ label: "Labels", value: "Priority: High", chips: [{ label: "Priority", text: "High", color: expect.any(String) }] },
+				{ label: "Needed for", value: "#2 Reply to Anna" },
+			],
+		},
+	]);
+	// A description is what the headline shows changing, and the last row of the details.
+	await agent("field", { form: "task-draft", field: "desc", value: "Outline **first**" });
+	const described = (await preview("save", { dialog: "task" })).summary!;
+	expect(described.changes).toEqual([{ field: "Description", kind: "set", to: "Outline **first**", long: true }]);
+	expect(described.subjects[0]!.details![0]!.rows.at(-1)).toEqual({ label: "Description", value: "Outline **first**", long: true });
 	await agent("dialog-close");
 	// A new task without a name is declined with the dialog's own message.
 	await agent("new-task");

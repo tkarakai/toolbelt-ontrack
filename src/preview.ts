@@ -4,7 +4,7 @@
 // declines with the model's message when the event would be refused). Marks point at what
 // changes in the details ToolBelt keeps for View details: the drawer's Workflow field (form
 // `task`, field `state`), a dialog's fields, or the task's row.
-import { describeRecurrence, PREVIEW_LIMITS, type PreviewMark, type PreviewResult } from "@toolbelt/sdk";
+import { describeRecurrence, PREVIEW_LIMITS, SUMMARY_LIMITS, type PreviewMark, type PreviewResult, type PreviewSummary, type SummaryChip, type SummaryRow } from "@toolbelt/sdk";
 import { targetOf } from "./declarations";
 import { STATUS_LABELS } from "./display";
 import * as life from "./lifecycle";
@@ -58,11 +58,35 @@ function bullets(lines: string[], max = 12) {
 	return shown.join("\n");
 }
 
-/** A preview within the host's limits: the prose cut to fit, at most so many marks. */
-function answer(text: string, marks: PreviewMark[] = []): PreviewResult {
+/** A summary's text within the host's limit (a description's, when `long`). */
+const fit = (s: string, long = false) => {
+	const max = long ? SUMMARY_LIMITS.long : SUMMARY_LIMITS.text;
+	return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+};
+
+/** The lucide icon of each workflow state on an approval's chips (the screen's own are plugin assets). */
+const STATE_CHIP_ICONS: Record<TaskState, string> = { inbox: "inbox", todo: "circle-dot", working: "play", stalled: "pause", snoozed: "alarm-clock", watching: "eye", settled: "circle-check" };
+
+/** A task's workflow state on a chip. */
+const stateChip = (state: TaskState): SummaryChip => ({ text: stateName(state), icon: STATE_CHIP_ICONS[state] });
+
+/** A task's due date on a chip: "Tomorrow", or "No due date". */
+const dueChip = (due: string | undefined, now: number): SummaryChip => (due ? { text: fit(friendlyDue(due, now)), icon: "calendar" } : { text: "No due date", icon: "calendar", muted: true });
+
+/** A task's labels on chips, each in its color: "Personal", "Project ToolBelt". */
+function labelChips(data: Data, labels: Task["labels"]): SummaryChip[] {
+	return data.labels.flatMap((l) => {
+		const v = labels[l.id];
+		if (v === undefined || v === false || v === "") return [];
+		return [v === true ? { text: fit(l.name), color: model.colorOf(l, v) } : { label: fit(l.name), text: fit(v), color: model.colorOf(l, v) }];
+	});
+}
+
+/** A preview within the host's limits: the prose cut to fit, at most so many marks; with its `summary` when there is one. */
+function answer(text: string, marks: PreviewMark[] = [], summary?: PreviewSummary): PreviewResult {
 	const value = (s?: string) => (s !== undefined && s.length > PREVIEW_LIMITS.value ? `${s.slice(0, PREVIEW_LIMITS.value - 1)}…` : s);
 	const fitted = marks.slice(0, PREVIEW_LIMITS.marks).map((m) => ({ ...m, ...(m.from !== undefined && { from: value(m.from) }), ...(m.to !== undefined && { to: value(m.to) }) }));
-	return { text: text.length > PREVIEW_LIMITS.text ? `${text.slice(0, PREVIEW_LIMITS.text - 1)}…` : text, ...(fitted.length && { marks: fitted }) };
+	return { text: text.length > PREVIEW_LIMITS.text ? `${text.slice(0, PREVIEW_LIMITS.text - 1)}…` : text, ...(summary && { summary }), ...(fitted.length && { marks: fitted }) };
 }
 
 /** The drawer's Workflow field changing, from its label before to its label after. */
@@ -238,7 +262,11 @@ function describeEdit(data: Data, dialog: Extract<Dialog, { kind: "task" }> & { 
 	return answer(`Saves ${ref(task)}:\n\n${bullets(lines)}`, marks);
 }
 
-/** The New task dialog's Save: the task as it's added, where it starts and its relations. */
+/**
+ * The New task dialog's Save: the task as it's added, where it starts and its relations. Its
+ * summary names the task without a number (it has none until it's made): its facts on chips, all
+ * it will have in the details, and its description as what changes.
+ */
 function describeNewTask(data: Data, dialog: Extract<Dialog, { kind: "task" }>, now: number): PreviewResult {
 	const start = dialog.start ?? newTaskStart();
 	const after = structuredClone(data);
@@ -247,6 +275,10 @@ function describeNewTask(data: Data, dialog: Extract<Dialog, { kind: "task" }>, 
 	if (task.due) lines.push(`Due *${esc(friendlyDue(task.due, now))}*`);
 	const labels = labelsText(after, task.labels);
 	if (labels) lines.push(`Labels: *${esc(labels)}*`);
+	// It starts where the dialog says; Scheduled and Watching ask when in a dialog of their own, from the Inbox.
+	const state: TaskState = start.state === "snoozed" || start.state === "watching" ? "inbox" : start.state;
+	const tags = labelChips(after, task.labels);
+	const relations: SummaryChip[] = [];
 	for (const r of start.related) {
 		const to = relatedId(r.value);
 		const other = to === undefined ? undefined : data.tasks.find((t) => t.id === to);
@@ -254,16 +286,36 @@ function describeNewTask(data: Data, dialog: Extract<Dialog, { kind: "task" }>, 
 		const type = data.relationTypes.find((t) => t.id === r.key.replace(/^~/, ""));
 		const label = type ? (r.key.startsWith("~") ? type.inverse : type.name) : r.key;
 		lines.push(`${esc(label)} ${ref(other)}`);
+		relations.push({ label: fit(label), text: fit(`#${other.id} ${other.name}`), icon: "link" });
 	}
 	if (task.desc.trim()) lines.push("With a description");
 	if (dialog.repeat?.rule) lines.push(`Repeats *${esc(repeatText(dialog.repeat, !!task.due))}*`);
+	const repeats = dialog.repeat?.rule ? repeatText(dialog.repeat, !!task.due) : undefined;
+	const rows: SummaryRow[] = [
+		{ label: "Workflow", value: stateName(state) },
+		task.due ? { label: "Due", value: fit(friendlyDue(task.due, now)) } : { label: "Due", value: "None", muted: true },
+		tags.length ? { label: "Labels", value: fit(labels), chips: tags } : { label: "Labels", value: "None", muted: true },
+		...relations.map((r) => ({ label: r.label, value: r.text })),
+		...(repeats ? [{ label: "Repeats", value: fit(repeats.charAt(0).toUpperCase() + repeats.slice(1)) }] : []),
+		...(task.desc.trim() ? [{ label: "Description", value: fit(task.desc, true), long: true }] : []),
+	];
+	const summary: PreviewSummary = {
+		verb: "Create a task",
+		icon: "plus",
+		tone: "add",
+		noun: "tasks",
+		item: "task",
+		subjects: [{ title: fit(task.name), new: true, context: [stateChip(state), dueChip(task.due, now), ...tags, ...(dialog.repeat?.rule ? [{ text: fit(describeRecurrence(dialog.repeat.rule)), icon: "repeat" }] : []), ...relations].slice(0, SUMMARY_LIMITS.chips), details: [{ rows }] }],
+		changes: task.desc.trim() ? [{ field: "Description", kind: "set", to: fit(task.desc, true), long: true }] : [],
+		...((start.state === "snoozed" || start.state === "watching") && { scope: `The ${start.state === "snoozed" ? "Schedule" : "Watch"} dialog then opens on it to choose when.` }),
+	};
 	const where =
 		start.state === "inbox"
 			? "to the Inbox"
 			: start.state === "snoozed" || start.state === "watching"
 				? `to the Inbox; the ${start.state === "snoozed" ? "Schedule" : "Watch"} dialog then opens on it to choose when`
 				: `and moves it to *${stateName(start.state)}*`;
-	return answer(`Adds ${ref(task)} ${where}.${lines.length ? `\n\n${bullets(lines)}` : ""}`);
+	return answer(`Adds ${ref(task)} ${where}.${lines.length ? `\n\n${bullets(lines)}` : ""}`, [], summary);
 }
 
 /** The label editor's Save: what changes, and the tasks that lose a value (listed by value). */
