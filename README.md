@@ -111,7 +111,7 @@ Upgrading from OnTrack 0.14 or earlier keeps the filters and grouping you had.
 
 AI agents connected to Toolbelt can read your tasks, each with search, filters, grouping and
 Subtasks choice of its own: what an agent looks at never changes what you see. When you allow it
-(Settings → Agents, *Read and act*), an agent can also work with your tasks the way you do: create
+(Settings → Agent Access, *Read and act*), an agent can also work with your tasks the way you do: create
 them through New task, relate, schedule and watch them through their dialogs, move them through the
 workflow, settle them, write updates and edit labels. Toolbelt asks you before each change unless
 you allow that agent's changes for a while, and always before deleting or before a label edit
@@ -586,6 +586,27 @@ passed since can't come back. Reverting is a change too, so it can be reverted.
 Data lives in `ontrack.json` in the plugin's managed data folder. Removing the plugin retains data
 unless you choose to delete it. Toolbelt keeps snapshots of all of it, to restore from its History
 screen.
+
+### Tasks as a coding agent's work list
+
+[`skills/ontrack-tasks`](skills/ontrack-tasks/SKILL.md) is an agent skill that lets a coding agent,
+such as Claude Code, take development tasks from OnTrack. In a repository, it lists the To do
+tasks whose **Project** label is that repository's project, reads the one you pick, and keeps it
+current while it works: it starts working on it, adds updates (its plan, the PR link, what's
+merged) and marks it stalled when it needs your decision. Toolbelt asks you before each change,
+as for any agent. The project is the repository's name (in any case), unless the repository's
+`AGENTS.md` or `CLAUDE.md` names another with a line `OnTrack project: <name>`. Settling a task
+stays yours.
+
+It runs Toolbelt's `toolbelt` command from `/Applications/Toolbelt.app` (`TOOLBELT_APP` points it
+elsewhere), so turn on Settings → Agent Access → Let agents use ToolBelt and let agents act on
+OnTrack. Install it for Claude Code by linking it from a checkout of this repository on `main`:
+
+```sh
+ln -s "$PWD/skills/ontrack-tasks" ~/.claude/skills/ontrack-tasks
+```
+
+The skill isn't part of the plugin package; it changes with this repository.
 
 ## Develop and maintain
 
