@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.31.0 — 2026-12-12
 - When an agent asks to create a task, the approval in ToolBelt leads with "Create a task" and the task's name, with its workflow, due date, labels and relations on green pills, and Details lists everything the new task will have. It no longer shows a number for a task that doesn't exist yet. Needs ToolBelt 0.28.0 for the full layout.
 - Every other change an agent asks for gets the same treatment: settling and the other workflow moves, scheduling, watching, editing, updates, relations, deleting, and labels and relation types in Settings. The approval names what happens ("Settle", "Remove a label", "Edit the description"), marks which of the task's facts change, and Details shows each change before and after with what stays as it is. Deleting shows the whole task that goes.
 - The edit dialog is titled "Edit task" (it was "Edit #" and the task's number).
