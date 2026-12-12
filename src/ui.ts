@@ -1894,7 +1894,7 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 			const start = dialog.id ? undefined : (dialog.start ?? newTaskStart());
 			return {
 				id: "task",
-				title: dialog.id ? `Edit #${dialog.id}` : "New task",
+				title: dialog.id ? "Edit task" : "New task",
 				wide: true,
 				resizable: true,
 				actions: [save],
