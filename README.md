@@ -587,26 +587,37 @@ Data lives in `ontrack.json` in the plugin's managed data folder. Removing the p
 unless you choose to delete it. Toolbelt keeps snapshots of all of it, to restore from its History
 screen.
 
-### Tasks as a coding agent's work list
+### Development tasks for coding agents (dogfooding)
 
-[`skills/ontrack-tasks`](skills/ontrack-tasks/SKILL.md) is an agent skill that lets a coding agent,
-such as Claude Code, take development tasks from OnTrack. In a repository, it lists the To do
-tasks whose **Project** label is that repository's project, reads the one you pick, and keeps it
-current while it works: it starts working on it, adds updates (its plan, the PR link, what's
-merged) and marks it stalled when it needs your decision. Toolbelt asks you before each change,
-as for any agent. The project is the repository's name (in any case), unless the repository's
-`AGENTS.md` or `CLAUDE.md` names another with a line `OnTrack project: <name>`. Settling a task
-stays yours.
+If you keep your own development work in OnTrack, coding agents such as Claude Code, Codex or pi
+can take their tasks from it. [`templates/ontrack-tasks`](templates/ontrack-tasks/SKILL.md) is
+an agent skill for that. It's a template: no agent loads it from this repository; you copy it
+into your agent's skills folder, and copy it again to update it.
 
-It runs Toolbelt's `toolbelt` command from `/Applications/Toolbelt.app` (`TOOLBELT_APP` points it
-elsewhere), so turn on Settings → Agent Access → Let agents use ToolBelt and let agents act on
-OnTrack. Install it for Claude Code by linking it from a checkout of this repository on `main`:
+1. **Projects.** Give each development task a **Project** label whose value is the name of the
+   repository it belongs to, in any case (`ToolBelt` for `github.com/tkarakai/toolbelt`). A
+   repository whose name differs from its project names it with a line `OnTrack project: <name>`
+   in its `AGENTS.md` or `CLAUDE.md`.
+2. **Tasks.** Accept the tasks an agent may take into **To do**. Agents leave the Inbox alone, so
+   it stays yours to review.
+3. **Toolbelt.** Turn on Settings → Agent Access → Let agents use ToolBelt, and let agents act on
+   OnTrack. The skill runs the `toolbelt` command of `/Applications/Toolbelt.app`
+   (`TOOLBELT_APP` points it elsewhere).
+4. **The skill.** Copy the template into your agent's skills folder, where every session finds it:
 
-```sh
-ln -s "$PWD/skills/ontrack-tasks" ~/.claude/skills/ontrack-tasks
-```
+   ```sh
+   cp -R templates/ontrack-tasks ~/.claude/skills/    # Claude Code
+   cp -R templates/ontrack-tasks ~/.agents/skills/    # Codex and pi
+   ```
 
-The skill isn't part of the plugin package; it changes with this repository.
+   Other agents name themselves in Toolbelt's approvals by setting `TOOLBELT_CLIENT` (Claude Code
+   is recognized; Toolbelt 0.25.0 or later shows the name).
+
+Then, in a repository, ask the agent what's next or to pick up a task (`pick up #109`). It lists the
+To do tasks of that repository's project, and says so and stops when there's no such project. It
+starts working on the task you choose, adds updates as it goes (its plan, the PR link, the merge)
+and marks it stalled when it needs your decision. Toolbelt asks you before each change, as for
+any agent. Settling a task stays yours.
 
 ## Develop and maintain
 

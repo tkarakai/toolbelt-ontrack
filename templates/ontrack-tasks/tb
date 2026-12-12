@@ -1,9 +1,13 @@
 #!/bin/bash
 # ToolBelt's `toolbelt` command from the installed app (it talks to the running ToolBelt).
 # TOOLBELT_CLIENT names the coding agent in ToolBelt's approvals, grants and activity log
-# (ToolBelt 0.25.0 and later; earlier versions ignore it and show "toolbelt-cli").
+# (ToolBelt 0.25.0 and later; earlier versions show "toolbelt-cli"). Claude Code is recognized;
+# other agents set TOOLBELT_CLIENT to their own name.
 # `exec` keeps the command's process directly under the agent's shell, so all of one agent's
 # commands group into one ToolBelt session.
-export TOOLBELT_CLIENT="${TOOLBELT_CLIENT:-Claude Code}"
+if [ -z "$TOOLBELT_CLIENT" ]; then
+	if [ "$CLAUDECODE" = "1" ]; then TOOLBELT_CLIENT="Claude Code"; else TOOLBELT_CLIENT="Coding agent"; fi
+fi
+export TOOLBELT_CLIENT
 app="${TOOLBELT_APP:-/Applications/Toolbelt.app}"
 exec "$app/Contents/MacOS/bun" "$app/Contents/Resources/app/cli/toolbelt.js" "$@"

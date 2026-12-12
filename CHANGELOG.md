@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- A coding agent such as Claude Code can take development tasks from OnTrack with the new `ontrack-tasks` agent skill in this repository: it lists the To do tasks of the repository's project, and moves and updates the one it works on, asking you in Toolbelt first. See the README.
+- Coding agents such as Claude Code, Codex or pi can take your development tasks from OnTrack: copy the `ontrack-tasks` skill template from this repository into your agent's skills folder. In a repository, the agent lists the To do tasks of its project, and moves and updates the one it works on, asking you in Toolbelt first. See the README.
 - The README points to Settings → Agent Access, Toolbelt's current name for the agents tab.
 - Built with ToolBelt SDK 0.18.1 (was 0.18.0). Nothing changes in how the plugin looks or works.
 

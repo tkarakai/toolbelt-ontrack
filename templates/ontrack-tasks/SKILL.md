@@ -6,9 +6,19 @@ description: Work from the person's OnTrack tasks (the ToolBelt app's task plugi
 # OnTrack tasks for this repository
 
 OnTrack is a plugin of ToolBelt, the person's Mac menu bar app. You reach it through ToolBelt's
-`toolbelt` command, wrapped as `tb` in this skill's folder (the installed app's command, named
-"Claude Code" in ToolBelt's approvals and activity log; set `TOOLBELT_CLIENT` to name yourself
-otherwise). Every change you make asks the person in ToolBelt first and waits up to a minute.
+`toolbelt` command, wrapped as `tb` in this skill's folder (the folder this file is in). Every
+change you make asks the person in ToolBelt first and waits up to a minute for the answer.
+
+## Running `tb`
+
+Call `tb` by its full path, one command at a time, never in parallel (commands that run at the
+same time become separate ToolBelt sessions). It names you in the person's approvals and
+activity log: Claude Code is recognized; any other agent sets `TOOLBELT_CLIENT` to its own name
+(`TOOLBELT_CLIENT=Codex`), else it shows as "Coding agent".
+
+```sh
+TB=<this skill's folder>/tb        # such as ~/.claude/skills/ontrack-tasks/tb
+```
 
 ## Which tasks are yours
 
@@ -17,20 +27,16 @@ Only tasks in **To do** whose **Project** label is this repository's project:
 1. If the repository's `AGENTS.md` or `CLAUDE.md` has a line `OnTrack project: <name>`, that's
    the project.
 2. Otherwise it's the repository's name: the last part of `git remote get-url origin` without
-   `.git` (`toolbelt` for `github.com/tkarakai/toolbelt`). Project values match in any case.
+   `.git` (`toolbelt` for `github.com/tkarakai/toolbelt`), or the repository folder's name
+   without a remote. Project values match in any case.
 
 If the read says the Project filter has no such option, this repository has no project in
 OnTrack: say so and stop. Don't guess another value from the list. Never read, list, start or
-change other projects' tasks, and leave the Inbox alone (those aren't accepted yet).
+change other projects' tasks, and leave the Inbox alone: the person hasn't accepted those yet.
 
 ## Commands
 
-Run them one at a time, never in parallel: commands that run at the same time become separate
-ToolBelt sessions. `TB` is this skill's `tb`, by its full path (`~/.claude/skills/ontrack-tasks/tb`
-where the skill is installed for Claude Code).
-
 ```sh
-TB=~/.claude/skills/ontrack-tasks/tb
 $TB read ontrack tasks --filter Workflow=todo --filter Project=<project>   # your To do list
 $TB read ontrack tasks --row 109            # one task: description, updates, history, actions
 $TB act ontrack tasks work --row 109        # Start working on it (To do → Working on)
