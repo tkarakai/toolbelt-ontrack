@@ -643,6 +643,7 @@ is written whole by write-then-rename, so every snapshot keeps all of it. It kee
 | `src/index.ts` | Production entry: binds the plugin to `dataDir()`. |
 | `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12. |
 | `scripts/` | Build, package and clean-archive verification. |
+| `templates/ontrack-tasks/` | A template of the agent skill for coding agents taking development tasks from OnTrack (`SKILL.md`) and its `tb` wrapper around the installed Toolbelt's `toolbelt` command; people copy it into their agent's skills folder. Not packaged, and not loaded from here. Its commands use the Tasks screen's action ids (`work`, `stall`, `done`, `settle`) and filter labels (Workflow, Project): renaming those breaks it. |
 
 ## Data
 
