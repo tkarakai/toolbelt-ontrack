@@ -611,8 +611,9 @@ into your agent's skills folder, and copy it again to update it.
    Markdown with links, not in labels. There's no estimate label.
 2. **Tasks.** Accept the tasks an agent may take into **To do**, unassigned. Agents leave the Inbox
    alone, so it stays yours to review; they file what they find along the way there.
-3. **Toolbelt.** Use ToolBelt 0.27.0 or later: agents' label changes carry the values they read,
-   so two agents can't both claim a task and nobody's change is overwritten unseen. Turn on
+3. **Toolbelt.** Use ToolBelt 0.28.1 or later: agents' label changes carry the values they read,
+   so two agents can't both claim a task and nobody's change is overwritten unseen, and one
+   approval covers a whole move on a task (claim, start and plan; an update and Watching). Turn on
    Settings → Agent Access → Let agents use ToolBelt, and let agents act on OnTrack. The skill
    runs the `toolbelt` command of `/Applications/Toolbelt.app` (`TOOLBELT_APP` points it
    elsewhere).
