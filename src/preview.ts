@@ -89,6 +89,150 @@ function answer(text: string, marks: PreviewMark[] = [], summary?: PreviewSummar
 	return { text: text.length > PREVIEW_LIMITS.text ? `${text.slice(0, PREVIEW_LIMITS.text - 1)}…` : text, ...(summary && { summary }), ...(fitted.length && { marks: fitted }) };
 }
 
+/** Markdown prose as plain words: its emphasis marks gone, its escapes undone. */
+const plain = (s: string) => s.replace(/\\([\\`*_[\]<>])|\*+/g, (_, c) => c ?? "");
+
+/** A relation as seen from a task, on a chip ("Child of #86 Costco Shopping"), with a key that names it. */
+function relationChips(data: Data, id: number): { key: string; chip: SummaryChip }[] {
+	return model.relationsOf(data, id).map((r) => {
+		const other = data.tasks.find((t) => t.id === r.task);
+		return { key: `${r.type}:${r.inverse}:${r.task}`, chip: { label: fit(r.label), text: fit(other ? `#${other.id} ${other.name}` : `#${r.task}`), icon: "link" } };
+	});
+}
+
+/** A series' rule in words, capitalized: "Every week". */
+const ruleText = (s: model.Series) => {
+	const text = describeRecurrence(s.rule);
+	return fit(text.charAt(0).toUpperCase() + text.slice(1));
+};
+
+/** What of a task a change alters, so its chips can say so and its unchanged facts leave it out. */
+type Altered = { state?: boolean; due?: boolean; desc?: boolean; repeat?: boolean; watch?: "change" | "remove"; labels: Map<string, "add" | "remove" | "change">; relations: Map<string, "add" | "remove"> };
+
+/**
+ * A task the change acts on, as it is now: its name and number, its facts on chips (those that
+ * change marked) and, for the details, the facts that stay as they are.
+ */
+function subjectOf(data: Data, task: Task, now: number, altered: Altered = { labels: new Map(), relations: new Map() }): PreviewSummary["subjects"][number] {
+	const series = life.seriesOf(data, task);
+	const relations = relationChips(data, task.id);
+	const tags = data.labels.flatMap((l) => {
+		const v = task.labels[l.id];
+		if (v === undefined || v === false || v === "") return [];
+		const chip: SummaryChip = v === true ? { text: fit(l.name), color: model.colorOf(l, v) } : { label: fit(l.name), text: fit(v), color: model.colorOf(l, v) };
+		return [{ id: String(l.id), chip }];
+	});
+	const context: SummaryChip[] = [
+		{ ...stateChip(task.state), ...(altered.state && { will: "change" as const }) },
+		{ ...dueChip(task.due, now), ...(altered.due && { will: "change" as const }) },
+		...tags.map((t) => ({ ...t.chip, ...(altered.labels.has(t.id) && { will: altered.labels.get(t.id) === "remove" ? ("remove" as const) : ("change" as const) }) })),
+		...(series ? [{ text: ruleText(series), icon: "repeat", ...(altered.repeat && { will: "change" as const }) }] : []),
+		...(task.watch && task.state === "watching" ? [{ text: fit(task.watch.on ? `Waiting on ${task.watch.on}` : "Watching"), icon: "eye", ...(altered.watch && { will: altered.watch }) }] : []),
+		...relations.map((r) => ({ ...r.chip, ...(altered.relations.get(r.key) === "remove" && { will: "remove" as const }) })),
+	].slice(0, SUMMARY_LIMITS.chips);
+	const facts: SummaryRow[] = [];
+	if (!altered.state) facts.push({ label: "Workflow", value: stateName(task.state) });
+	if (!altered.due) facts.push(task.due ? { label: "Due", value: fit(friendlyDue(task.due, now)) } : { label: "Due", value: "None", muted: true });
+	facts.push({ label: "Created", value: moment(task.created) });
+	if (task.updates.length) facts.push({ label: "Updates", value: String(task.updates.length) });
+	const details: NonNullable<PreviewSummary["subjects"][number]["details"]> = [{ title: "Task", rows: facts }];
+	const kept = tags.filter((t) => !altered.labels.has(t.id));
+	if (kept.length) details.push({ title: "Labels", rows: [{ value: fit(kept.map((t) => (t.chip.label ? `${t.chip.label}: ${t.chip.text}` : t.chip.text)).join(", ")), chips: kept.map((t) => t.chip).slice(0, SUMMARY_LIMITS.chips) }] });
+	const others = relations.filter((r) => !altered.relations.has(r.key));
+	if (others.length) details.push({ title: "Relations", rows: others.slice(0, SUMMARY_LIMITS.rows).map((r) => ({ label: r.chip.label, value: r.chip.text })) });
+	if (series && !altered.repeat) details.push({ title: "Repeats", rows: [{ label: "Rule", value: ruleText(series) }, { label: "This one", value: `No. ${task.series!.n}` }] });
+	if (task.desc.trim() && !altered.desc) details.push({ title: "Description", rows: [{ value: fit(task.desc, true), long: true }] });
+	return { title: fit(task.name), ref: `#${task.id}`, context, details };
+}
+
+/**
+ * What a change does to a task, read off the data before and after it: each field that differs
+ * as a change (a new workflow state, a label added, a relation gone, an update written), and
+ * which of the task's facts those are.
+ */
+function changesOf(before: Data, after: Data, id: number, now: number): { changes: PreviewSummary["changes"]; altered: Altered } {
+	const was = model.findTask(before, id);
+	const is = model.findTask(after, id);
+	const changes: PreviewSummary["changes"] = [];
+	const altered: Altered = { labels: new Map(), relations: new Map() };
+	if (was.name !== is.name) changes.push({ field: "Name", kind: "set", from: fit(was.name), to: fit(is.name) });
+	if (was.state !== is.state) {
+		altered.state = true;
+		changes.push({ field: "Workflow", kind: "set", from: stateName(was.state), to: stateName(is.state), icon: STATE_CHIP_ICONS[is.state] });
+	}
+	if (is.state === "snoozed" && is.snoozedUntil !== undefined && (was.state !== "snoozed" || was.snoozedUntil !== is.snoozedUntil))
+		changes.push({ field: "Comes back", kind: "set", ...(was.state === "snoozed" && was.snoozedUntil !== undefined && { from: moment(was.snoozedUntil) }), to: moment(is.snoozedUntil), icon: "alarm-clock" });
+	if (was.due !== is.due) {
+		altered.due = true;
+		changes.push({ field: "Due", kind: "set", from: was.due ? fit(friendlyDue(was.due, now)) : "None", to: is.due ? fit(friendlyDue(is.due, now)) : "None", icon: "calendar" });
+	}
+	const has = (v: string | boolean | undefined): v is string | true => v !== undefined && v !== false && v !== "";
+	for (const l of after.labels) {
+		const a = was.labels[l.id];
+		const b = is.labels[l.id];
+		if (a === b || (!has(a) && !has(b))) continue;
+		const field = (v: string | true) => (v === true ? "Label" : fit(l.name));
+		const text = (v: string | true) => fit(v === true ? l.name : v);
+		if (!has(a)) changes.push({ field: field(b as string | true), kind: "add", to: text(b as string | true), color: model.colorOf(l, b as string | true) });
+		else if (!has(b)) changes.push({ field: field(a), kind: "remove", to: text(a), color: model.colorOf(l, a) });
+		else changes.push({ field: fit(l.name), kind: "set", from: text(a), to: text(b), color: model.colorOf(l, b) });
+		if (has(a)) altered.labels.set(String(l.id), has(b) ? "change" : "remove");
+	}
+	const had = relationChips(before, id);
+	const got = relationChips(after, id);
+	for (const r of had)
+		if (!got.some((g) => g.key === r.key)) {
+			altered.relations.set(r.key, "remove");
+			changes.push({ field: r.chip.label!, kind: "remove", to: r.chip.text, icon: "link" });
+		}
+	for (const r of got) if (!had.some((h) => h.key === r.key)) changes.push({ field: r.chip.label!, kind: "add", to: r.chip.text, icon: "link" });
+	if (was.desc !== is.desc) {
+		altered.desc = true;
+		changes.push(is.desc.trim() ? { field: "Description", kind: "set", ...(was.desc.trim() && { from: fit(was.desc, true) }), to: fit(is.desc, true), long: true } : { field: "Description", kind: "remove", to: fit(was.desc, true), long: true });
+	}
+	for (const u of is.updates) {
+		const old = was.updates.find((x) => x.id === u.id);
+		if (!old) changes.push({ field: "Update", kind: "add", to: fit(u.text, true), long: true });
+		else {
+			if (old.text !== u.text) changes.push({ field: "Update", kind: "set", from: fit(old.text, true), to: fit(u.text, true), long: true });
+			if (old.added !== u.added) changes.push({ field: "Added", kind: "set", from: moment(old.added), to: moment(u.added) });
+		}
+	}
+	// A watch, while the task is watched: who it waits on and the next check-in.
+	const watched = (t: Task) => (t.state === "watching" ? t.watch : undefined);
+	const a = watched(was);
+	const b = watched(is);
+	if (b) {
+		const check = (w: model.Watch) => (w.next === undefined ? "No reminders" : `${moment(w.next)}${w.every ? `, then ${life.cadenceLabel(w.every).toLowerCase()}` : ""}`);
+		if ((a?.on ?? "") !== (b.on ?? "")) changes.push({ field: "Waiting on", kind: b.on ? "set" : "remove", ...(a?.on && b.on && { from: fit(a.on) }), to: fit(b.on || a!.on!), icon: "eye" });
+		if (!a || check(a) !== check(b)) changes.push({ field: "Check-in", kind: "set", ...(a && { from: fit(check(a)) }), to: fit(check(b)), icon: "bell" });
+		if (a) altered.watch = "change";
+	} else if (was.watch && !is.watch) {
+		altered.watch = "remove";
+		changes.push({ field: "Watch", kind: "remove", to: fit(was.watch.on ? `Waiting on ${was.watch.on}` : "Watching"), icon: "eye" });
+	}
+	const rule = (d: Data, t: Task) => {
+		const series = life.seriesOf(d, t);
+		return series ? ruleText(series) : undefined;
+	};
+	const r0 = rule(before, was);
+	const r1 = rule(after, is);
+	if (r0 !== r1) {
+		altered.repeat = true;
+		changes.push(r1 ? { field: "Repeats", kind: r0 ? "set" : "add", ...(r0 && { from: r0 }), to: r1, icon: "repeat" } : { field: "Repeats", kind: "remove", to: r0!, icon: "repeat" });
+	}
+	return { changes: changes.slice(0, SUMMARY_LIMITS.changes), altered };
+}
+
+/** A change to one task, for the approval: its verb and icon, the task as it is, and what differs after. */
+function taskSummary(verb: string, icon: string, before: Data, after: Data, id: number, now: number, more: { tone?: PreviewSummary["tone"]; scope?: string; extra?: PreviewSummary["changes"]; repeat?: boolean } = {}): PreviewSummary {
+	const { changes, altered } = changesOf(before, after, id, now);
+	if (more.repeat) altered.repeat = true;
+	const all = [...changes, ...(more.extra ?? [])].slice(0, SUMMARY_LIMITS.changes);
+	const tone = more.tone ?? (all.length && all.every((c) => c.kind === "add") ? "add" : all.length && all.every((c) => c.kind === "remove") ? "remove" : "change");
+	return { verb, icon, tone, noun: "tasks", item: "task", subjects: [subjectOf(before, model.findTask(before, id), now, altered)], changes: all, ...(more.scope && { scope: fit(plain(more.scope)) }) };
+}
+
 /** The drawer's Workflow field changing, from its label before to its label after. */
 const stateMark = (before: Data, after: Data, id: number, now: number): PreviewMark => ({
 	kind: "change",
@@ -121,6 +265,30 @@ function sideEffects(before: Data, after: Data, id: number, now: number): string
 	return lines.length ? `\n\n${bullets(lines)}` : "";
 }
 
+/** What `sideEffects` listed, as one plain sentence for a summary's scope, or none. */
+function alsoDoes(effects: string): string | undefined {
+	const lines = effects
+		.split("\n")
+		.filter((l) => l.startsWith("- "))
+		.map((l) => l.slice(2));
+	if (!lines.length) return undefined;
+	return `${lines[0]}${lines.length > 1 ? `, and ${plural(lines.length - 1, "more thing")}` : ""}.`;
+}
+
+/** A move's verb on the approval, per action. */
+const MOVE_TITLES: Record<string, string> = {
+	work: "Start working",
+	accept: "Accept into To do",
+	inbox: "Send back to the Inbox",
+	done: "Stop working for now",
+	wake: "Bring back now",
+	unwatch: "Stop watching",
+	reopen: "Reopen",
+	unstall: "Take out of Stalled",
+	stall: "Mark stalled",
+	settle: "Settle",
+};
+
 /** The sentence a move starts with, per action. */
 const MOVE_VERBS: Record<string, (task: string) => string> = {
 	work: (t) => `Starts working on ${t}`,
@@ -144,7 +312,10 @@ function describeMove(data: Data, name: string, id: number, now: number): Previe
 	const after = structuredClone(data);
 	life.transition(after, id, to, {}, now);
 	const extra = task.watch?.on && !model.findTask(after, id).watch ? ` Watching for ${esc(task.watch.on)} ends.` : "";
-	return answer(`${MOVE_VERBS[name]!(ref(task))}: ${movement(task.state, to)}.${extra}${sideEffects(data, after, id, now)}`, [stateMark(data, after, id, now)]);
+	// Once: listing them makes the occurrences on the copy.
+	const effects = sideEffects(data, after, id, now);
+	const summary = taskSummary(MOVE_TITLES[name]!, STATE_CHIP_ICONS[to], data, after, id, now, { scope: alsoDoes(effects) });
+	return answer(`${MOVE_VERBS[name]!(ref(task))}: ${movement(task.state, to)}.${extra}${effects}`, [stateMark(data, after, id, now)], summary);
 }
 
 /** Settling an occurrence of a repeating task and stopping its series. */
@@ -157,7 +328,11 @@ function describeSettleStop(data: Data, id: number, now: number): PreviewResult 
 	life.setTaskRepeat(after, id, { rule: null }, now);
 	life.transition(after, id, "settled", {}, now);
 	const ends = life.occurrencesOf(data, s.id).length === 1 ? "It's the series' only occurrence, so it's a plain task again." : `The series (*${esc(describeRecurrence(s.rule))}*) ends with ${newest.id === id ? "this occurrence" : `its newest occurrence, ${ref(newest)}`}; its rule can be changed to go on later.`;
-	return answer(`Settles ${ref(task)} and stops it repeating: ${movement(task.state, "settled")}. ${ends}${sideEffects(data, after, id, now)}`, [stateMark(data, after, id, now)]);
+	// Its rule stays on the series, so the summary says the repeat ends in a change of its own.
+	const { changes } = changesOf(data, after, id, now);
+	const stops = changes.some((c) => c.field === "Repeats") ? [] : [{ field: "Repeats", kind: "remove" as const, to: ruleText(s), icon: "repeat" }];
+	const summary = taskSummary("Settle and stop repeating", "circle-check", data, after, id, now, { extra: stops, repeat: true, tone: "change", scope: ends });
+	return answer(`Settles ${ref(task)} and stops it repeating: ${movement(task.state, "settled")}. ${ends}${sideEffects(data, after, id, now)}`, [stateMark(data, after, id, now)], summary);
 }
 
 /** Scheduling until `until`, from the menu or the Schedule dialog (which may say where it comes back to). */
@@ -166,7 +341,8 @@ function describeSnooze(data: Data, id: number, until: number, now: number, acce
 	const after = structuredClone(data);
 	life.transition(after, id, "snoozed", { until, accept }, now);
 	const home = life.homeOf(model.findTask(after, id)) === "todo" ? "To do" : "the Inbox";
-	return answer(`Schedules ${ref(task)} until *${moment(until)}*: ${movement(task.state, "snoozed")}. It comes back to ${home} then, or sooner when its due date arrives.`, [stateMark(data, after, id, now)]);
+	const summary = taskSummary("Schedule", "alarm-clock", data, after, id, now, { scope: `It comes back to ${home} then, or sooner when its due date arrives.` });
+	return answer(`Schedules ${ref(task)} until *${moment(until)}*: ${movement(task.state, "snoozed")}. It comes back to ${home} then, or sooner when its due date arrives.`, [stateMark(data, after, id, now)], summary);
 }
 
 /** Adding an update; on a stalled task it's the next step, back to Working on. */
@@ -177,7 +353,9 @@ function describeUpdate(data: Data, id: number, text: string, now: number): Prev
 	const resumed = life.resumeTouched(after, now).includes(id);
 	const lines = [`Adds an update to ${ref(task)}:`, quote(text.replace(/\s+$/, ""))];
 	if (resumed) lines.push(`It's the stalled task's next step: ${movement("stalled", "working")}.`);
-	return answer(lines.join("\n\n"), resumed ? [stateMark(data, after, id, now)] : []);
+	// The clock's own moves (resumeTouched) are part of what the update does.
+	const summary = taskSummary("Add an update", "message-square-plus", data, after, id, now, { tone: resumed ? "change" : "add" });
+	return answer(lines.join("\n\n"), resumed ? [stateMark(data, after, id, now)] : [], summary);
 }
 
 /** Deleting a task: its updates and relations go; its subtasks stay, at the top level. */
@@ -202,7 +380,9 @@ function describeDelete(data: Data, id: number, now: number): PreviewResult {
 		const back = life.freesItsDate(data, task, now) ? life.deleteTask(structuredClone(data), id, now) : undefined;
 		if (back) lines.push(`It was made ahead of its time, so its date comes round again: a fresh occurrence ${back.n}, copied from ${ref(left.at(-1)!)}, appears *${moment(life.appearsAt(s, back.date))}*. To keep it instead, use schedule-for-its-time (Schedule for its time).`);
 	}
-	return answer(lines.join("\n\n"), [{ kind: "remove", row: String(id) }]);
+	const scope = lines.length > 1 ? plain(lines[1]!.split("\n")[0]!.replace(/:$/, ".")) + (lines.length > 2 ? ` And ${plural(lines.length - 2, "more thing")} in the full text.` : "") : undefined;
+	const summary: PreviewSummary = { verb: "Delete", icon: "trash-2", tone: "danger", noun: "tasks", item: "task", subjects: [subjectOf(data, task, now)], changes: [], ...(scope && { scope: fit(scope) }) };
+	return answer(lines.join("\n\n"), [{ kind: "remove", row: String(id) }], summary);
 }
 
 /** A task's labels as text: "Priority: High, Urgent". */
@@ -213,6 +393,9 @@ function labelsText(data: Data, labels: Task["labels"]) {
 	});
 	return parts.join(", ");
 }
+
+/** Words starting with a capital: "Doesn't repeat". */
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** A due date as the drawer shows it, or "none". */
 const dueText = (due: string | undefined, now: number) => (due ? friendlyDue(due, now) : "none");
@@ -258,8 +441,33 @@ function describeEdit(data: Data, dialog: Extract<Dialog, { kind: "task" }> & { 
 		const was = repeatDraft(data, task);
 		if (JSON.stringify(dialog.repeat) !== JSON.stringify(was)) change("repeat", "Repeats", repeatText(was, due), repeatText(dialog.repeat, due));
 	}
-	if (!lines.length) return answer(`Saves ${ref(task)} unchanged.`);
-	return answer(`Saves ${ref(task)}:\n\n${bullets(lines)}`, marks);
+	// The repeat is the series', saved apart from the task, so it's a change of its own here.
+	const repeat = marks.find((m) => m.field === "repeat");
+	const extra: PreviewSummary["changes"] = repeat ? [{ field: "Repeats", kind: "set", from: fit(sentence(repeat.from!)), to: fit(sentence(repeat.to!)), icon: "repeat" }] : [];
+	const { changes } = changesOf(data, after, dialog.id, now);
+	const all = [...changes, ...extra];
+	const only = (test: (c: (typeof all)[number]) => boolean) => all.length > 0 && all.every(test);
+	const isLabel = (c: (typeof all)[number]) => c.color !== undefined;
+	const verb = !all.length
+		? "Save unchanged"
+		: only((c) => c.field === "Description")
+			? "Edit the description"
+			: only((c) => c.field === "Name")
+				? "Rename"
+				: only((c) => c.field === "Repeats")
+					? "Change how it repeats"
+					: only((c) => c.field === "Due")
+						? "Change the due date"
+						: only((c) => isLabel(c) && c.kind === "add")
+							? all.length > 1 ? "Add labels" : "Add a label"
+							: only((c) => isLabel(c) && c.kind === "remove")
+								? all.length > 1 ? "Remove labels" : "Remove a label"
+								: only(isLabel)
+									? "Change its labels"
+									: "Edit";
+	const summary = taskSummary(verb, only(isLabel) ? "tag" : repeat && all.length === 1 ? "repeat" : "pencil", data, after, dialog.id, now, { extra, repeat: !!repeat, ...(repeat && { scope: "The repeat is shared by every occurrence of this task, this one and the ones to come." }) });
+	if (!lines.length) return answer(`Saves ${ref(task)} unchanged.`, [], summary);
+	return answer(`Saves ${ref(task)}:\n\n${bullets(lines)}`, marks, summary);
 }
 
 /**
@@ -325,12 +533,17 @@ function describeLabel(data: Data, dialog: Extract<Dialog, { kind: "label" }>): 
 	if (!dialog.id) {
 		const label = model.addLabel(after, input, () => 0);
 		const values = label.type === "string" && label.values.length ? `, with the values ${label.values.map((v) => `*${esc(v.text)}*`).join(", ")}` : label.type === "bool" ? " (yes/no)" : "";
-		return answer(`Adds the label **${esc(label.name)}**${values}.`);
+		const kinds: SummaryRow = label.type === "bool" ? { label: "Type", value: "Yes/no" } : { label: "Type", value: "Text" };
+		const options: SummaryRow[] = label.type === "string" ? [label.values.length ? { label: "Values", value: fit(label.values.map((v) => v.text).join(", ")), chips: label.values.slice(0, SUMMARY_LIMITS.chips).map((v) => ({ text: fit(v.text), color: model.colorOf(label, v.text) })) } : { label: "Values", value: "Any text", muted: true }] : [];
+		return answer(`Adds the label **${esc(label.name)}**${values}.`, [], { verb: "Add a label", icon: "tag", tone: "add", noun: "labels", item: "label", subjects: [{ title: fit(label.name), new: true, details: [{ rows: [kinds, ...options] }] }], changes: [] });
 	}
 	const was = model.findLabel(data, dialog.id);
 	const label = model.updateLabel(after, dialog.id, input, 0, () => 0);
 	const lines: string[] = [];
 	const marks: PreviewMark[] = [];
+	const edits: PreviewSummary["changes"] = [];
+	if (was.name !== label.name) edits.push({ field: "Name", kind: "set", from: fit(was.name), to: fit(label.name) });
+	if (was.type !== label.type) edits.push({ field: "Type", kind: "set", from: was.type === "bool" ? "Yes/no" : "Text", to: label.type === "bool" ? "Yes/no" : "Text" });
 	if (was.name !== label.name) {
 		lines.push(`Renamed from *${esc(was.name)}* to *${esc(label.name)}*`);
 		marks.push({ kind: "change", form: "label", field: "name", from: was.name, to: label.name });
@@ -345,6 +558,9 @@ function describeLabel(data: Data, dialog: Extract<Dialog, { kind: "label" }>): 
 		const removed = was.values.filter((v) => !input.values.some((i) => (i.from ?? i.text) === v.text)).map((v) => v.text);
 		const renamed = input.values.filter((i) => i.from !== undefined && i.from !== i.text).map((i) => `*${esc(i.from!)}* → *${esc(i.text)}*`);
 		const added = input.values.filter((i) => i.from === undefined && !was.values.some((v) => v.text === i.text)).map((i) => i.text);
+		for (const v of removed) edits.push({ field: "Value", kind: "remove", to: fit(v) });
+		for (const i of input.values) if (i.from !== undefined && i.from !== i.text) edits.push({ field: "Value", kind: "set", from: fit(i.from), to: fit(i.text) });
+		for (const v of added) edits.push({ field: "Value", kind: "add", to: fit(v) });
 		if (removed.length) lines.push(`Removes ${removed.map((v) => `*${esc(v)}*`).join(", ")}`);
 		if (renamed.length) lines.push(`Renames ${renamed.join(", ")}`);
 		if (added.length) lines.push(`Adds ${added.map((v) => `*${esc(v)}*`).join(", ")}`);
@@ -364,7 +580,17 @@ function describeLabel(data: Data, dialog: Extract<Dialog, { kind: "label" }>): 
 		const groups = [...lost].map(([value, tasks]) => `*${esc(value)}*: ${tasks.slice(0, 8).map(ref).join(", ")}${tasks.length > 8 ? ` and ${tasks.length - 8} more` : ""}`);
 		text += `\n\n${plural(count, "task loses its value", "tasks lose their value")}:\n\n${bullets(groups)}`;
 	}
-	return answer(text, marks);
+	const used = data.tasks.filter((t) => t.labels[dialog.id!] !== undefined && t.labels[dialog.id!] !== false).length;
+	return answer(text, marks, {
+		verb: edits.length ? "Edit a label" : "Save unchanged",
+		icon: "tag",
+		tone: count ? "danger" : "change",
+		noun: "labels",
+		item: "label",
+		subjects: [{ title: fit(was.name), details: [{ rows: [{ label: "Used by", value: plural(used, "task") }] }] }],
+		changes: edits.slice(0, SUMMARY_LIMITS.changes),
+		...(count && { scope: `${plural(count, "task loses its value", "tasks lose their value")}. This can't be undone by renaming it back.` }),
+	});
 }
 
 /** The Watch dialog's Save: who it waits on, the schedule, the next check-in. */
@@ -380,7 +606,11 @@ function describeWatch(data: Data, dialog: WatchDialog, now: number): PreviewRes
 		dialog.note.trim() ? `Note: *${esc(dialog.note.trim())}*` : undefined,
 	].filter((x): x is string => !!x);
 	const verb = dialog.checkIn ? "Keeps watching" : task.state === "watching" ? "Changes the watch on" : "Watches";
-	return answer(`${verb} ${ref(task)}: ${movement(task.state, "watching")}.\n\n${bullets(facts)}`, [stateMark(data, after, dialog.id, now)]);
+	const title = dialog.checkIn ? "Keep watching" : task.state === "watching" ? "Change the watch" : "Watch";
+	const note = dialog.note.trim() ? [{ field: "Update", kind: "add" as const, to: fit(dialog.note.trim(), true), long: true }] : [];
+	const summary = taskSummary(title, "eye", data, after, dialog.id, now, { tone: "change" });
+	if (note.length && !summary.changes.some((c) => c.field === "Update")) summary.changes.push(...note);
+	return answer(`${verb} ${ref(task)}: ${movement(task.state, "watching")}.\n\n${bullets(facts)}`, [stateMark(data, after, dialog.id, now)], summary);
 }
 
 /** A dialog's main button (`save`): what saving this instance's dialog would do. */
@@ -401,7 +631,7 @@ function describeSave(data: Data, dialog: Dialog | undefined, now: number): Prev
 			const after = structuredClone(data);
 			model.relate(after, dialog.from, dialog.type.replace(/^~/, ""), to.id, inverse, now);
 			const type = model.findRelationType(data, dialog.type.replace(/^~/, ""));
-			return answer(`Relates ${ref(from)} to ${ref(to)}: ${ref(from)} *${esc((inverse ? type.inverse : type.name).toLowerCase())}* ${ref(to)}.`);
+			return answer(`Relates ${ref(from)} to ${ref(to)}: ${ref(from)} *${esc((inverse ? type.inverse : type.name).toLowerCase())}* ${ref(to)}.`, [], taskSummary("Add a relation", "link", data, after, from.id, now));
 		}
 		case "updates": {
 			const e = dialog.editing;
@@ -413,7 +643,7 @@ function describeSave(data: Data, dialog: Dialog | undefined, now: number): Prev
 			model.editUpdate(after, dialog.id, e.update, { text: e.text, added }, now);
 			const lines = [`Changes an update on ${ref(task)}${added !== was.added ? `, now added *${moment(added)}*` : ""}.`];
 			if (e.text.replace(/\s+$/, "") !== was.text) lines.push("Its text becomes:", quote(e.text.replace(/\s+$/, "")));
-			return answer(lines.join("\n\n"));
+			return answer(lines.join("\n\n"), [], taskSummary("Edit an update", "pencil", data, after, dialog.id, now, { tone: "change" }));
 		}
 		case "label":
 			return describeLabel(data, dialog);
@@ -423,9 +653,31 @@ function describeSave(data: Data, dialog: Dialog | undefined, now: number): Prev
 			const after = structuredClone(data);
 			model.saveRelationType(after, { id: dialog.id, name: dialog.name, inverse: dialog.inverse });
 			const both = inverse && inverse !== name ? ` (the other way: *${esc(inverse)}*)` : "";
-			if (!dialog.id) return answer(`Adds the relation type *${esc(name)}*${both}.`);
+			const way = inverse && inverse !== name ? inverse : undefined;
+			if (!dialog.id)
+				return answer(`Adds the relation type *${esc(name)}*${both}.`, [], {
+					verb: "Add a relation type",
+					icon: "plus",
+					tone: "add",
+					noun: "relation types",
+					item: "relation type",
+					subjects: [{ title: fit(name), new: true, details: [{ rows: [{ label: "Reads", value: fit(name) }, way ? { label: "The other way", value: fit(way) } : { label: "The other way", value: "The same", muted: true }] }] }],
+					changes: [],
+				});
 			const was = model.findRelationType(data, dialog.id);
-			return answer(`Saves the relation type *${esc(was.name)}* as *${esc(name)}*${both}.`);
+			const renames: PreviewSummary["changes"] = [];
+			if (was.name !== name) renames.push({ field: "Name", kind: "set", from: fit(was.name), to: fit(name) });
+			if ((was.inverse ?? "") !== inverse) renames.push({ field: "The other way", kind: "set", from: fit(was.inverse || was.name), to: fit(inverse || name) });
+			const uses = data.tasks.reduce((n, t) => n + t.relations.filter((r) => r.type === dialog.id).length, 0);
+			return answer(`Saves the relation type *${esc(was.name)}* as *${esc(name)}*${both}.`, [], {
+				verb: renames.length ? "Rename a relation type" : "Save unchanged",
+				icon: "pencil",
+				tone: "change",
+				noun: "relation types",
+				item: "relation type",
+				subjects: [{ title: fit(was.name), details: [{ rows: [{ label: "Used by", value: plural(uses, "relation") }] }] }],
+				changes: renames,
+			});
 		}
 	}
 }
