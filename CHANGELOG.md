@@ -1,9 +1,9 @@
 # Changelog
 
 ## Unreleased
-- Coding agents such as Claude Code, Codex or pi can take your development tasks from OnTrack: copy the `ontrack-tasks` skill template from this repository into your agent's skills folder. In a repository, the agent lists the To do tasks of its project, and moves and updates the one it works on, asking you in Toolbelt first. See the README.
+- Coding agents such as Claude Code, Codex or pi can take your development tasks from OnTrack: copy the `ontrack-tasks` skill template from this repository into your agent's skills folder and create the Project and Assignee labels (see the README). In a repository, the agent resumes the task assigned to it, or claims a free To do task of its project by setting Assignee to its name (another agent that got there first wins, and nothing is overwritten); it starts it, adds Markdown updates with its branch and PR links, watches it while the PR waits for your review, files what it finds along the way in the Inbox, and offers to settle it once merged, asking you in Toolbelt before each change. Needs ToolBelt 0.27.0.
 - The README points to Settings → Agent Access, Toolbelt's current name for the agents tab.
-- Built with ToolBelt SDK 0.18.1 (was 0.18.0). Nothing changes in how the plugin looks or works.
+- Built with ToolBelt SDK 0.19.0 (was 0.18.0). An agent's change to a task's field (a label, the name, the due date) is refused, instead of overwriting it, when the field changed since the agent read it (with ToolBelt 0.27.0). A label change also keeps the task's other labels as they are, even if one changed meanwhile.
 
 ## 0.29.0 — 2026-12-11
 - **A repeating task can start each occurrence without subtasks.** Its new **Subtasks** field, under Repeats, is *Copy to each one* (as before) or *Start each one empty*, for a weekly shopping list whose items change every time. Like the rest of the rule, it's the series' and applies to occurrences still to come.

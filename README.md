@@ -594,15 +594,28 @@ can take their tasks from it. [`templates/ontrack-tasks`](templates/ontrack-task
 an agent skill for that. It's a template: no agent loads it from this repository; you copy it
 into your agent's skills folder, and copy it again to update it.
 
-1. **Projects.** Give each development task a **Project** label whose value is the name of the
-   repository it belongs to, in any case (`ToolBelt` for `github.com/tkarakai/toolbelt`). A
-   repository whose name differs from its project names it with a line `OnTrack project: <name>`
-   in its `AGENTS.md` or `CLAUDE.md`.
-2. **Tasks.** Accept the tasks an agent may take into **To do**. Agents leave the Inbox alone, so
-   it stays yours to review.
-3. **Toolbelt.** Turn on Settings → Agent Access → Let agents use ToolBelt, and let agents act on
-   OnTrack. The skill runs the `toolbelt` command of `/Applications/Toolbelt.app`
-   (`TOOLBELT_APP` points it elsewhere).
+1. **Labels.** Create these labels in OnTrack's Settings:
+   - **Project**, a lookup label whose values are your repositories' names, in any case
+     (`ToolBelt` for `github.com/tkarakai/toolbelt`). Give each development task its Project. A
+     repository whose name differs from its project names it with a line `OnTrack project:
+     <name>` in its `AGENTS.md` or `CLAUDE.md`.
+   - **Assignee**, a lookup label with **Allow free-form values** on, so an agent's name joins
+     its values the first time the agent claims a task. Its values are agents' names
+     (`Claude Code`, `Codex`, `pi`) and yours: an agent claims a task by setting its own name, and
+     a task with someone else's name is left alone. Assign a task to yourself to keep agents off
+     it. Names are per agent, not per session, so the list stays short.
+   - **Completion** (optional), a lookup label with values such as `Achieved` and `Abandoned`:
+     agents set `Achieved` when you let them settle a task.
+
+   Anything that grows every day (branches, worktrees, PRs, CI) goes in the task's updates as
+   Markdown with links, not in labels. There's no estimate label.
+2. **Tasks.** Accept the tasks an agent may take into **To do**, unassigned. Agents leave the Inbox
+   alone, so it stays yours to review; they file what they find along the way there.
+3. **Toolbelt.** Use ToolBelt 0.27.0 or later: agents' label changes carry the values they read,
+   so two agents can't both claim a task and nobody's change is overwritten unseen. Turn on
+   Settings → Agent Access → Let agents use ToolBelt, and let agents act on OnTrack. The skill
+   runs the `toolbelt` command of `/Applications/Toolbelt.app` (`TOOLBELT_APP` points it
+   elsewhere).
 4. **The skill.** Copy the template into your agent's skills folder, where every session finds it:
 
    ```sh
@@ -613,11 +626,16 @@ into your agent's skills folder, and copy it again to update it.
    Other agents name themselves in Toolbelt's approvals by setting `TOOLBELT_CLIENT` (Claude Code
    is recognized; Toolbelt 0.25.0 or later shows the name).
 
-Then, in a repository, ask the agent what's next or to pick up a task (`pick up #109`). It lists the
-To do tasks of that repository's project, and says so and stops when there's no such project. It
-starts working on the task you choose, adds updates as it goes (its plan, the PR link, the merge)
-and marks it stalled when it needs your decision. Toolbelt asks you before each change, as for
-any agent. Settling a task stays yours.
+Then, in a repository, ask the agent what's next or to pick up a task (`pick up #109`). It resumes
+a task assigned to it first; otherwise it lists the free To do tasks of that repository's project
+(and says so and stops when there's no such project). For the task you choose it sets Assignee to
+its name and starts working on it, in one approval; if another agent got there first, it's told
+and picks another. It adds Markdown updates as it goes (its plan, branch, PR link, CI, the merge),
+marks the task stalled when it needs your decision, and watches it while its PR waits for your
+review. Nothing wakes an agent: tell it to check on the task and continue, and it reads your
+updates as answers. When the PR is merged it offers to settle the task, with Completion
+`Achieved`; settling stays yours to allow. Toolbelt asks you before each change, as for any
+agent.
 
 ## Develop and maintain
 
