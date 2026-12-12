@@ -541,7 +541,20 @@ the fresh one to come and when it appears), the next copy a move makes of a
 repeating task (its due date, when it appears, the subtasks copied under it), the tasks that lose each value in a
 label edit, and each dialog's draft as it will be saved (its repeat in words, `repeatText`: the rule,
 counting from settling, how early, starting without subtasks; Edit marks a changed repeat on
-`repeat`). Marks point at what changes: the drawer's
+`repeat`). New task's Save also answers with a structured summary (`PreviewSummary`), which
+Toolbelt draws as the approval's headline and details: "Create a task", the task's name without a
+number (it has none until it's made), its workflow state, due date, labels, repeat and relations on
+chips, the same facts as rows for the details, and its description as what changes. Every other
+preview has one too. A change to a task (`taskSummary`) is read off the data before and after it
+(`changesOf`: name, workflow state, when a schedule ends, due date, each label, each relation,
+description, updates, the watch and the series' rule), with the task as it is now as the subject
+(`subjectOf`): its facts on chips, those that change marked, and the facts that stay as groups
+for the details (Task, Labels, Relations, Repeats, Description). The verb is the action's
+("Settle", "Schedule", "Add an update") or, for the Edit dialog, what it changes ("Rename",
+"Remove a label", "Edit the description", else "Edit"); `scope` carries what else happens (a
+task shown as new, an occurrence made, where a schedule comes back to). Delete has no changes
+and tone `danger`, so Toolbelt shows the task as what goes. Settings' label and relation type
+dialogs summarize the label or type instead of a task. Marks point at what changes: the drawer's
 Workflow field (`row`, form `task`, field `state`, `from`/`to` as the field's option labels read
 before and after), a dialog's fields (`task-draft`, `label`, `label-values`), or the deleted row
 (`remove`). An added update gets none: the new entry isn't in the timeline yet. `describe` never

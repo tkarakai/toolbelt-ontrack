@@ -23,7 +23,7 @@ afterEach(() => {
 	expect(invalid).toEqual([]);
 });
 
-const CAPS = ["ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate"];
+const CAPS = ["ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "agent.preview-summary"];
 
 /** Inbox: Fix login bug (#3), Reply to Anna (#2), Write spec (#1); #4 is snoozed, #5 watched, #6 settled. */
 function fixture(): Data {
@@ -162,7 +162,8 @@ test("add-update quotes the agent's text as a value; on a stalled task it's the 
 	Object.assign(d.tasks.find((t) => t.id === 3)!, { state: "stalled", stalledAt: START - 60_000 });
 	const saved = await start(d);
 	const p = await preview("add-update", { rowId: "1", text: "Sent the **draft** to Anna\n\n- waiting\n" });
-	expect(p).toEqual({ text: "Adds an update to **#1 Write spec**:\n\n```\nSent the **draft** to Anna\n\n- waiting\n```" });
+	expect(p.text).toBe("Adds an update to **#1 Write spec**:\n\n```\nSent the **draft** to Anna\n\n- waiting\n```");
+	expect(p.marks).toBeUndefined();
 	// Backticks in the text get a fence they can't close.
 	expect((await preview("add-update", { rowId: "1", text: "Ran ```bun test```" })).text).toContain("````\nRan ```bun test```\n````");
 	// A stalled task's update brings it back to Working on, and the Workflow field says so.
@@ -239,7 +240,35 @@ test("each dialog's Save describes the draft as it will be saved", async () => {
 	await agent("field", { form: "task-draft", field: "labels", value: [{ key: "3", value: "High" }] });
 	await agent("field", { form: "task-draft", field: "related", value: [{ key: "blocks", value: "#2 Reply to Anna" }] });
 	await agent("field", { form: "task-draft", field: "state", value: "working" });
-	expect((await preview("save", { dialog: "task" })).text).toBe("Adds **#7 Plan \\*the\\* launch** and moves it to *Working on*.\n\n- Labels: *Priority: High*\n- Needed for **#2 Reply to Anna**");
+	const created = await preview("save", { dialog: "task" });
+	expect(created.text).toBe("Adds **#7 Plan \\*the\\* launch** and moves it to *Working on*.\n\n- Labels: *Priority: High*\n- Needed for **#2 Reply to Anna**");
+	// Its summary: the task by its name (it has no number yet), its facts on chips and everything it will have.
+	const summary = created.summary!;
+	expect(summary).toMatchObject({ verb: "Create a task", icon: "plus", tone: "add", noun: "tasks", item: "task", changes: [] });
+	const made = summary.subjects[0]!;
+	expect(made).toMatchObject({ title: "Plan *the* launch", new: true });
+	expect(made.ref).toBeUndefined();
+	expect(made.context).toEqual([
+		{ text: "Working on", icon: "play" },
+		{ text: "No due date", icon: "calendar", muted: true },
+		{ label: "Priority", text: "High", color: expect.any(String) },
+		{ label: "Needed for", text: "#2 Reply to Anna", icon: "link" },
+	]);
+	expect(made.details).toEqual([
+		{
+			rows: [
+				{ label: "Workflow", value: "Working on" },
+				{ label: "Due", value: "None", muted: true },
+				{ label: "Labels", value: "Priority: High", chips: [{ label: "Priority", text: "High", color: expect.any(String) }] },
+				{ label: "Needed for", value: "#2 Reply to Anna" },
+			],
+		},
+	]);
+	// A description is what the headline shows changing, and the last row of the details.
+	await agent("field", { form: "task-draft", field: "desc", value: "Outline **first**" });
+	const described = (await preview("save", { dialog: "task" })).summary!;
+	expect(described.changes).toEqual([{ field: "Description", kind: "set", to: "Outline **first**", long: true }]);
+	expect(described.subjects[0]!.details![0]!.rows.at(-1)).toEqual({ label: "Description", value: "Outline **first**", long: true });
 	await agent("dialog-close");
 	// A new task without a name is declined with the dialog's own message.
 	await agent("new-task");
@@ -364,4 +393,78 @@ test("previews of an occurrence made ahead of its time: Schedule for its time sc
 	const del = await preview("delete-early", { rowId: "2" });
 	expect(del.text).toContain("It was made ahead of its time, so its date comes round again: a fresh occurrence 2, copied from **#1 Write spec**, appears *");
 	expect(saved).toEqual([]);
+});
+
+test("each action's summary: a verb, the task as it is with what changes marked, each change, and what stays", async () => {
+	const d = fixture();
+	Object.assign(d.tasks.find((t) => t.id === 1)!, { due: "2026-11-20", desc: "Outline", labels: { 3: "High" } });
+	d.tasks.find((t) => t.id === 2)!.relations.push({ type: "parent", task: 1 });
+	await start(d);
+	const sum = async (name: string, payload?: unknown, surface?: string, instance?: string) => (await preview(name, payload, surface, instance)).summary!;
+	const groups = (s: Awaited<ReturnType<typeof sum>>) => s.subjects[0]!.details!.map((g) => `${g.title}: ${g.rows.map((r) => r.label ?? "-").join(", ")}`);
+	const marked = (s: Awaited<ReturnType<typeof sum>>) => s.subjects[0]!.context!.filter((c) => c.will).map((c) => `${c.will} ${c.text}`);
+
+	// A move: the Workflow change, the state chip marked, and the other tasks it brings up as its scope.
+	const settle = await sum("settle", { rowId: "2" });
+	expect(settle).toMatchObject({ verb: "Settle", icon: "circle-check", tone: "change", noun: "tasks", item: "task", scope: "#1 Write spec shows as new: All subtasks are settled." });
+	expect(settle.subjects[0]).toMatchObject({ title: "Reply to Anna", ref: "#2" });
+	expect(settle.changes).toEqual([{ field: "Workflow", kind: "set", from: "Inbox", to: "Settled", icon: "circle-check" }]);
+	expect(marked(settle)).toEqual(["change Inbox"]);
+	expect(groups(settle)).toEqual(["Task: Due, Created", "Relations: Parent"]);
+	const accept = await sum("accept", { rowId: "1" });
+	expect(accept).toMatchObject({ verb: "Accept into To do", icon: "circle-dot" });
+	expect(accept.scope).toBeUndefined();
+	expect(groups(accept)).toEqual(["Task: Due, Created", "Labels: -", "Relations: Child", "Description: -"]);
+
+	// Scheduling: when it comes back, and where to.
+	const snooze = await sum("snooze:tomorrow", { rowId: "1" });
+	expect(snooze).toMatchObject({ verb: "Schedule", icon: "alarm-clock", scope: "It comes back to the Inbox then, or sooner when its due date arrives." });
+	expect(snooze.changes.map((c) => c.field)).toEqual(["Workflow", "Comes back"]);
+
+	// An update is an addition; nothing of the task is marked.
+	const update = await sum("add-update", { rowId: "1", text: "Sent it" });
+	expect(update).toMatchObject({ verb: "Add an update", tone: "add", changes: [{ field: "Update", kind: "add", to: "Sent it", long: true }] });
+	expect(marked(update)).toEqual([]);
+
+	// Deleting: no changes, the whole task as what goes, and what happens around it.
+	const gone = await sum("delete", { rowId: "1" });
+	expect(gone).toMatchObject({ verb: "Delete", icon: "trash-2", tone: "danger", changes: [], scope: "Its subtasks stay, without a parent." });
+	expect(groups(gone)).toEqual(["Task: Workflow, Due, Created", "Labels: -", "Relations: Child", "Description: -"]);
+
+	// Ending a watch removes it.
+	const unwatch = await sum("unwatch", { rowId: "5" });
+	expect(unwatch.changes).toEqual([
+		{ field: "Workflow", kind: "set", from: "Watching", to: "To do", icon: "circle-dot" },
+		{ field: "Watch", kind: "remove", to: "Waiting on Cobra team", icon: "eye" },
+	]);
+	expect(marked(unwatch)).toEqual(["change Watching", "remove Waiting on Cobra team"]);
+
+	// The Edit dialog: named for what it changes; a removed label is a removal, in its color.
+	await agent("edit", { rowId: "1" });
+	await agent("field", { form: "task-draft", field: "labels", value: [] });
+	const unlabel = await sum("save", { dialog: "task" });
+	expect(unlabel).toMatchObject({ verb: "Remove a label", icon: "tag", tone: "remove", changes: [{ field: "Priority", kind: "remove", to: "High", color: expect.any(String) }] });
+	expect(marked(unlabel)).toEqual(["remove High"]);
+	expect(groups(unlabel)).toEqual(["Task: Workflow, Due, Created", "Relations: Child", "Description: -"]);
+	await agent("field", { form: "task-draft", field: "desc", value: "Outline **first**" });
+	await agent("field", { form: "task-draft", field: "due", value: "" });
+	const edit = await sum("save", { dialog: "task" });
+	expect(edit).toMatchObject({ verb: "Edit", icon: "pencil", tone: "change" });
+	expect(edit.changes).toEqual([
+		{ field: "Due", kind: "set", from: "Fri, Nov 20", to: "None", icon: "calendar" },
+		{ field: "Priority", kind: "remove", to: "High", color: expect.any(String) },
+		{ field: "Description", kind: "set", from: "Outline", to: "Outline **first**", long: true },
+	]);
+	expect(groups(edit)).toEqual(["Task: Workflow, Created", "Relations: Child"]);
+	await agent("dialog-close");
+	// Saving without a change says so.
+	await agent("edit", { rowId: "1" });
+	expect(await sum("save", { dialog: "task" })).toMatchObject({ verb: "Save unchanged", changes: [] });
+	await agent("dialog-close");
+
+	// Settings: a new label is a new item with its type and values.
+	await agent("new-label", undefined, "screen:labels", SETTINGS_AGENT);
+	await agent("field", { form: "label", field: "name", value: "Area" }, "screen:labels", SETTINGS_AGENT);
+	const label = await sum("save", { dialog: "label" }, "screen:labels", SETTINGS_AGENT);
+	expect(label).toMatchObject({ verb: "Add a label", tone: "add", item: "label", changes: [], subjects: [{ title: "Area", new: true }] });
 });
