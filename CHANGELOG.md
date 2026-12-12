@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Built with ToolBelt SDK 0.18.1 (was 0.18.0). Nothing changes in how the plugin looks or works.
 
 ## 0.29.0 — 2026-12-11
 - **A repeating task can start each occurrence without subtasks.** Its new **Subtasks** field, under Repeats, is *Copy to each one* (as before) or *Start each one empty*, for a weekly shopping list whose items change every time. Like the rest of the rule, it's the series' and applies to occurrences still to come.
