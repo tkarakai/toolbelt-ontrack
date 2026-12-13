@@ -54,9 +54,10 @@ Within the project:
 
 ```sh
 P=<project>; ME="Claude Code"
+$TB map ontrack                         # once per session: actions, dialogs, fields, values
 $TB read ontrack tasks --filter Project=$P --filter Assignee="$ME"   # yours, in every state
 $TB read ontrack tasks --filter Workflow=todo --filter Project=$P    # the To do list
-$TB read ontrack tasks --row 109        # one task: labels, description, updates, relations, actions
+$TB read ontrack tasks --row 109        # one task: labels, description, updates, relations
 $TB act ontrack tasks work --row 109    # Start working on it (To do → Working on)
 $TB act ontrack tasks "Add update" --row 109 --text "…Markdown…"
 $TB fill ontrack tasks --row 109 --set Assignee="$ME" --old Assignee=   # claim it (it had none)
@@ -69,6 +70,15 @@ $TB batch ontrack --steps - <<'EOF'      # several changes, one approval, run in
 […steps as JSON…]
 EOF
 ```
+
+**The map says what you can do.** `map ontrack` lists each screen's filters with their options,
+every action (its label and id, what it does, which sections' rows offer it), the fields of the
+dialogs actions open (Watch's `Waiting on` and `Check in`, New task's) and a task's fields with
+the values each label takes. Read it once per session, before your first change. Reads don't
+repeat it: a task's read gives only `Actions:`, the ones it offers now, and what its fields hold.
+An older ToolBelt answers `Unknown command map`: there the reads say it instead. The list's read
+names the actions with their dialogs' fields, a task's (`--row`) what its actions do and what
+its fields take.
 
 **Labels take old values.** Every change to a task's labels (Assignee, Completion, any other) says
 what the label held when you read it: `--old Label=Value`, or `--old Label=` for none (in a batch
