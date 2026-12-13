@@ -115,6 +115,7 @@ export function viewDeclaration(data: Pick<Data, "filters" | "labels" | "subtask
 		filters: Object.fromEntries(data.filters.map((f) => [f.id, [...f.selected]])),
 		arrange: { order: data.filters.map((f) => f.id), grouped: data.filters.filter((f) => f.group).map((f) => f.id) },
 		controls: { subtasks: data.subtasks },
+		focus: { tasks: [] },
 		options: {
 			filters: Object.fromEntries(data.filters.map((f) => [f.id, filterValues(data, f.id)])),
 			controls: { subtasks: [...SUBTASK_MODES] },

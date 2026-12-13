@@ -71,7 +71,8 @@
       "ui.filter-sections",
       "ui.history",
       "ui.tag-create",
-      "ui.history-created"
+      "ui.history-created",
+      "ui.section-focus"
     ]
   },
   "data": {

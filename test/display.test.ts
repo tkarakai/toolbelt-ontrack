@@ -57,6 +57,8 @@ test("views start from the stored row: its selections and arrangement", () => {
 		filters: { "label:3": ["High"], "workflow-state": ["inbox"], due: [], "label:1": [], "label:2": [], "label:4": [] },
 		arrange: { order: ["label:3", "workflow-state", "due", "label:1", "label:2", "label:4"], grouped: ["label:3", "workflow-state"] },
 		controls: { subtasks: "off" },
+		// The task list offers section focus, starting unfocused.
+		focus: { tasks: [] },
 		// The values each filter and the Subtasks control may take: a view asking for others is refused.
 		options: {
 			filters: {
