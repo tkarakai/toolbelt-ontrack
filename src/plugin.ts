@@ -926,7 +926,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 					const list = records.changes(base, data, now(), payload?.rowId !== undefined ? rowTask(payload) : undefined);
 					const own = name === "field" && (payload?.form === "task" || payload?.form === RELATED_FORM) && payload?.rowId !== undefined ? String(rowTask(payload)) : undefined;
 					const elsewhere = name === "field" ? list.filter((r) => r.kind === "add" || r.kind === "remove" || (own !== undefined && r.row !== own)) : list;
-					record(c, own !== undefined && elsewhere.length ? list : elsewhere, ACTIONS[name]?.revert === true);
+					record(c, own !== undefined && elsewhere.length ? list : elsewhere, ACTIONS[name]?.revertible === true);
 				}
 				// A later change withdraws the standing Undo, which would discard it.
 				if (undo && undo === offered && (changed || timed)) undo = undefined;

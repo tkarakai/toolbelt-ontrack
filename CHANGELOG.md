@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Built with ToolBelt SDK 0.21.0 (was 0.20.0). Revertible actions are declared with the SDK's new `revertible: true` spelling instead of the deprecated `revert: true`. Nothing changes for you: Revert works as before, on any ToolBelt version.
 
 ## 0.32.0 — 2026-12-12
 - The `ontrack-tasks` skill asks you once for each move on a task instead of once per change: claiming, starting and the plan update come as one approval, and so do an update with Stalled or Watching, picking it up again, and giving it back. Needs ToolBelt 0.28.1, which runs several changes to one task in one batch; copy the template into your agent's skills folder again to get it.

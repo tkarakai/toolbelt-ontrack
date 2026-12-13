@@ -178,7 +178,7 @@ const labelValue = (label: Label, prop: LabelProp) => structuredClone(label[prop
  * `focus` is the task the event named: when nothing else of it changed, its read state and place
  * are recorded (Mark unread, Move up). Clock-driven fields (touched, reminders) and side effects
  * that only mark other tasks unread are left out. Records carry `revert` for what `revertChange`
- * can put back; the caller drops it for actions not declared `revert: true`.
+ * can put back; the caller drops it for actions not declared `revertible: true`.
  */
 export function changes(before: Data, after: Data, now: number, focus?: number): RecordChange[] {
 	const out: RecordChange[] = [];
