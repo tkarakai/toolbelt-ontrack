@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The `ontrack-tasks` skill reads OnTrack's map (`toolbelt map ontrack`) once per session to learn its actions, the fields of their dialogs and the values each label takes. A ToolBelt that has the map leaves those out of what it prints for a task or a list; on an older ToolBelt the skill finds them there, as before. Copy the template into your agent's skills folder again to get it.
 
 ## 0.33.0 — 2026-12-13
 - Focus on a few sections of the task list and nothing else (ToolBelt 0.32.0 or newer). Press the ◎ button on a section's header, or `F` with the header selected, and only that section stays: the other sections, the filter row, the sidebar and the tabs are put away. Add more sections from the bar at the top, for example To do and Working on together. Press Esc twice to leave; ToolBelt remembers your focus across your devices. Older ToolBelt versions show the list as before.
