@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.33.0 — 2026-12-13
 - Focus on a few sections of the task list and nothing else (ToolBelt 0.32.0 or newer). Press the ◎ button on a section's header, or `F` with the header selected, and only that section stays: the other sections, the filter row, the sidebar and the tabs are put away. Add more sections from the bar at the top, for example To do and Working on together. Press Esc twice to leave; ToolBelt remembers your focus across your devices. Older ToolBelt versions show the list as before.
 - Built with ToolBelt SDK 0.23.0 (was 0.21.0).
 
