@@ -43,7 +43,7 @@ const view = (describe?: string): ActionDeclaration => ({ effect: "view", ...(de
  * A write the person can revert later from the task's history (ToolBelt's per-record history):
  * its records carry what `onRevert` needs to put the change back (records.ts).
  */
-const revertible = (action: ActionDeclaration): ActionDeclaration => ({ ...action, revert: true });
+const revertible = (action: ActionDeclaration): ActionDeclaration => ({ ...action, revertible: true });
 
 export const ACTIONS: Record<string, ActionDeclaration> = {
 	// ── the state machine (TRANSITIONS in lifecycle.ts) ──

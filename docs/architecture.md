@@ -613,7 +613,7 @@ still accepts), so they read "Description".
 
 **Revert.** The moves (`work`, `accept`, `inbox`, `done`, `wake`, `unwatch`, `reopen`, `unstall`,
 `stall`, `settle`), the Schedule menu's times, `archive`, `unarchive`, `edit-update-text` and every dialog's
-`save` are declared `revert: true`; other actions' records are sent without their `revert`
+`save` are declared `revertible: true`; other actions' records are sent without their `revert`
 payload. A revert payload holds the value before and after (`Revert` in `src/records.ts`) for
 Workflow (the task's state with its `accepted` flag and its schedule, watch, settled and stalled times), Archived, Name,
 Due, Description, a task's label value, an update's text and a label's setting. `onRevert` runs
