@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.32.1 — 2026-12-13
 - Built with ToolBelt SDK 0.21.0 (was 0.20.0). Revertible actions are declared with the SDK's new `revertible: true` spelling instead of the deprecated `revert: true`. Nothing changes for you: Revert works as before, on any ToolBelt version.
 
 ## 0.32.0 — 2026-12-12
