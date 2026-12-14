@@ -136,6 +136,9 @@ let leadLabel: (minutes: number) => string = (m) => `${m} minutes before`;
 export const leadsReadAs = (label: (minutes: number) => string) => void (leadLabel = label);
 const leads = (): VocabularyEntry[] => leadChoices(source(), leadLabel).map((l) => ({ id: String(l.value), label: l.label }));
 
+/** Who or what tasks have waited on, as the Watch dialog suggests them (a vocabulary's words are at most 200 characters). */
+export const waitingOn = (data: Pick<Data, "tasks"> | undefined) => [...new Set((data?.tasks ?? []).map((t) => t.watch?.on).filter((v): v is string => !!v && v.length <= 200))].sort((a, b) => a.localeCompare(b));
+
 // ── a task's facts ──────────────────────────────────────────────────────
 
 /** What a task's actions depend on beyond itself (`taskOffers` in ui.ts). */
@@ -397,6 +400,6 @@ export const ui = declarePlugin({
 		"label-filters": { describe: "A filter per label, by its values", entries: labelFilters },
 		relations: { describe: "How a task relates to another, as the Related field names it", entries: relations },
 		appears: { describe: "How early an occurrence of a repeating task appears", entries: leads },
-		"waiting-on": { describe: "Who or what tasks have waited on; any text is taken", entries: () => [...new Set((source()?.tasks ?? []).map((t) => t.watch?.on).filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b)).map((v) => ({ id: v, label: v })) },
+		"waiting-on": { describe: "Who or what tasks have waited on; any text is taken", entries: () => waitingOn(source()).map((v) => ({ id: v, label: v })) },
 	},
 });
