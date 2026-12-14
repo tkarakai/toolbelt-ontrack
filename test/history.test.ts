@@ -22,7 +22,7 @@ afterEach(() => {
 	expect(invalid).toEqual([]);
 });
 
-const CAPS = ["ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate"];
+const CAPS = ["agent.declared-map", "ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate"];
 
 /** Inbox: Fix login bug (#3), Reply to Anna (#2), Write spec (#1); #1 and #2 are High priority, #3 Low. */
 function fixture() {

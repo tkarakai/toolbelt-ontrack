@@ -293,7 +293,7 @@ Each move has one action id, and `actionsFor` derives a row's moves from the tab
 (Settled → home); T is `accept` (into To do where P goes elsewhere: from the Inbox, and from
 Scheduled or Settled whose home is the Inbox); `inbox` (Back to Inbox, no key) is the move into
 the Inbox where P goes elsewhere; ⇧P `stall` (only while stalling is on), Z `snooze`, W `watch` and
-S `settle`. `MOVES` in `src/declarations.ts` maps each id to its state, `home` for `wake` and
+S `settle`. `MOVES` in `src/declared.ts` maps each id to its state, `home` for `wake` and
 `reopen`, which `targetOf` resolves per task. Settling is one-way: a settled task offers nothing on
 S, and `reopen` (P) is the way back. Stalled → Working on is `resume` (Write the
 next step, `focus: "update"`): it lands in the drawer's update box, and the update brings the
@@ -512,9 +512,35 @@ The Workflow filter's Progressing options carry `section: "Progressing"`
 
 ## Agents
 
-The manifest's `agent.access` is `act`. `src/declarations.ts` declares every action id the trees
-and toasts use (`ACTIONS`, including each Schedule menu time) and every form (`FORMS`), with its
-effect: opening a dialog or the Next step box, following a relation and `update-back` are `view`;
+The manifest's `agent.access` is `act`, and OnTrack is in declared mode (capability
+`agent.declared-map`): `src/declared.ts` declares everything its two screens offer, ToolBelt
+computes OnTrack's map for agents from that alone and refuses a screen that isn't what it says,
+and `src/ui.ts` draws from it (`ui.rowActions`, `ui.row`, `ui.form`, `ui.dialog`, `ui.filter`).
+
+- **A task's facts** (`taskFacts`): its state, and what is true of it among archived, accepted,
+  unread, stalling (the setting), settleStop, itsTime, freesDate, canIndent, canOutdent, warns,
+  repeats and appears. Each row action's rule names facts (`work`: not archived, state Inbox or
+  To do); a row offers exactly the actions its facts call for, in `ROW_ORDER`. The rules replace
+  the code that derived a row's actions from `TRANSITIONS`; `test/declared.test.ts` checks that
+  they reach exactly the states `TRANSITIONS` allows, with one action per state.
+- **One route per change for agents.** A task's fields are set in its drawer (form `task`), so
+  the Edit dialog (`task-edit`) and its opener are `agent: false`; a relation goes in the drawer's
+  Related field (`task-related`), so the Relate dialog, `relate`, `add-related` and `new-related`
+  are; an update is `add-update` with its text (on a stalled task it is the next step), so the
+  Updates dialog, `write-update`, `resume` and `edit-update` are. The label editor (`label`,
+  `new-label`, `edit-label`) is the person's too: its Save asks only when values would come off
+  tasks, which one action id can't declare.
+- **Dialogs agents fill**: New task (`task`), Schedule (`snooze`), Watch (`watch`) and the relation
+  type editor (`relationType`), each with its form and `save` as its submit. Fields that come and
+  go follow the dialog's facts (`repeats`, `appears`; `reminders`, `checkIn`).
+- **Vocabularies**: `labels` (a tags key per label with its values), `label-filters` (a filter per
+  label), `relations` (the Related field's keys), `appears` and `waiting-on`, read from the data
+  the running plugin holds (`bind`).
+- A label that changes with the task (`Due` or `Overdue`, the Watch dialog's check-in date) is
+  declared as a template; ToolBelt's map names such a field by its id.
+
+Every action id the trees and toasts use, including each Schedule menu time, and every form has
+its effect: opening a dialog or the Next step box, following a relation and `update-back` are `view`;
 moves, edits, Save, Undo and the rest are `write`; deletes are `destructive`. `add-update` is
 `write` because with `text` it adds an update. A handler never does more or less than its
 effect: `add-update` without text, `work` on a stalled task (only the next step would open) and
@@ -660,7 +686,7 @@ is written whole by write-then-rename, so every snapshot keeps all of it. It kee
 | `src/display.ts` | The filter row: normalizing, the view declaration and a view's row, where a task falls (status, due bucket, label value), the grouped sections and drop targets. No I/O. |
 | `src/ui.ts` | Pure tree builders for both screens and dialogs, and the popover's lines. |
 | `assets/` | The state icons (`state-*.svg`), declared under `assets` in the manifest and copied into the package by `scripts/build.ts`. Monochrome: they use `currentColor`, so Toolbelt tints them with the text color. |
-| `src/declarations.ts` | Every action and form id with its effect (protocol 3 declarations). |
+| `src/declared.ts` | Everything the screens offer, declared once (`declarePlugin`): each action with its label, place, the facts of the rows that offer it and how its button is drawn; dialogs, forms and fields; filters; the vocabularies (labels, relation types). ToolBelt's map for agents is computed from it and `src/ui.ts` draws from it. |
 | `src/plugin.ts` | SDK lifecycle, declarations, event dispatch and results, previews, each instance's dialog, Undo and the wake timer; saves after each change. |
 | `src/preview.ts` | Approval previews: what an agent's event would do, computed on copies of the data. Pure. |
 | `src/records.ts` | Per-record history: the records a change makes (`changes`) and putting one back (`revertChange`). Pure. |

@@ -124,7 +124,7 @@ describe("in the popover", () => {
 		expect(problems).toEqual([]);
 	});
 
-	const CAPS = ["ui.core", "ui.action-key", "lifecycle", "ui.row-select", "ui.row-pane", "ui.composer", "navigate", "move-on", "ui.lines"];
+	const CAPS = ["agent.declared-map", "ui.core", "ui.action-key", "lifecycle", "ui.row-select", "ui.row-pane", "ui.composer", "navigate", "move-on", "ui.lines"];
 
 	/** #1 Pay rent (overdue), #2 Call Anna (due at five), #3 Read report (unread), #4 Idle (nothing to say). */
 	function fixture() {

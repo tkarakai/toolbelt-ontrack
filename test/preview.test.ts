@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, PREVIEW_LIMITS, type PluginMessage } from "@toolbelt/sdk";
 import { fakeHost } from "@toolbelt/sdk/testing";
-import { RELATIONS, WORKFLOW_ACTIONS } from "../src/declarations";
+import { RELATIONS, WORKFLOW_ACTIONS } from "../src/declared";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { moment } from "../src/preview";
@@ -23,7 +23,7 @@ afterEach(() => {
 	expect(invalid).toEqual([]);
 });
 
-const CAPS = ["ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "agent.preview-summary"];
+const CAPS = ["agent.declared-map", "ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "agent.preview-summary"];
 
 /** Inbox: Fix login bug (#3), Reply to Anna (#2), Write spec (#1); #4 is snoozed, #5 watched, #6 settled. */
 function fixture(): Data {
@@ -64,8 +64,9 @@ test("what a subtask and the other relations are is declared for agents, by rela
 	await start();
 	const { actions, forms } = host!.declarations;
 	// The Related field of the New task dialog and of the drawer says what its relations mean; agents may still fill it.
-	expect(forms["task-draft"]).toEqual({ effect: "view", fields: { related: { describe: RELATIONS } } });
-	expect(forms["task-related"]).toEqual({ effect: "write", fields: { related: { describe: RELATIONS } } });
+	const related = { label: "Related", type: "tags" as const, keys: { vocabulary: "relations" }, values: { rows: "tasks" }, describe: RELATIONS };
+	expect(forms["task-draft"]).toMatchObject({ effect: "view", fields: { related } });
+	expect(forms["task-related"]).toEqual({ effect: "write", fields: { related } });
 	// It names relation types by the keys the Related field takes (a type's id, "~" for its other side), which stay when the person renames a type.
 	const keys = relatedKeys(seed()).map((k) => k.key);
 	const named = [...RELATIONS.matchAll(/(~?\w+) makes /g)].map((m) => m[1]!);
@@ -84,14 +85,14 @@ test("the previewed actions and the person-only Workflow field are declared", as
 	const previewed = Object.entries(actions).filter(([, a]) => (a as any).preview).map(([id]) => id).sort();
 	expect(previewed).toEqual(["accept", "add-update", "delete", "delete-early", "done", "inbox", "reopen", "save", "schedule-for-its-time", "settle", "settle-stop", "snooze:3h", "snooze:evening", "snooze:monday", "snooze:tomorrow", "stall", "unstall", "unwatch", "wake", "work"]);
 	// The drawer's Workflow field is the person's: ToolBelt refuses agents filling it and points them to the moves.
-	expect(forms.task).toEqual({ effect: "write", fields: { state: { agent: false, describe: WORKFLOW_ACTIONS } } });
+	expect(forms.task).toMatchObject({ effect: "write", fields: { state: { agent: false, describe: WORKFLOW_ACTIONS } } });
 	// Every action the describe names is one OnTrack declares, not a view-only opener disguised as a move.
 	for (const id of ["work", "done", "stall", "unstall", "snooze:3h", "snooze:evening", "snooze:tomorrow", "snooze:monday", "snooze", "watch", "wake", "unwatch", "settle", "reopen"]) {
 		expect(WORKFLOW_ACTIONS).toContain(` ${id}`);
 		expect(actions[id]).toBeDefined();
 	}
 	// The rest of the form stays open to agents.
-	expect(Object.keys((forms.task as any).fields)).toEqual(["state"]);
+	expect(Object.entries((forms.task as any).fields).filter(([, f]: any) => f.agent === false).map(([id]) => id)).toEqual(["state"]);
 });
 
 test("each workflow move says the task, from and to, and marks the Workflow field as it will read", async () => {

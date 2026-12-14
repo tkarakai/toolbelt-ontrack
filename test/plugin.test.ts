@@ -22,7 +22,7 @@ afterEach(() => {
 	expect(invalid).toEqual([]);
 });
 
-const CAPS = ["ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "move-on", "ui.lines"];
+const CAPS = ["agent.declared-map", "ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "move-on", "ui.lines"];
 
 async function start(initial: Data = seed()) {
 	const saved: Data[] = [];
@@ -1302,7 +1302,7 @@ test("Parent and Needs show they're built in and offer no Delete", async () => {
 	const parent = relRows.find((r: any) => r.id === "rparent");
 	expect(parent.actions).toEqual(["edit-relation-type"]);
 	expect(parent.cells.name.sub).toBe("Makes subtasks");
-	expect(relRows.find((r: any) => r.id === "rrelatedTo").actions).toBeUndefined();
+	expect(relRows.find((r: any) => r.id === "rrelatedTo").actions).toEqual(["edit-relation-type", "delete-relation-type"]);
 });
 
 test("a new task can start in any state and with relations", async () => {

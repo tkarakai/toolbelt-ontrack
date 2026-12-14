@@ -8,7 +8,7 @@
 // it changed, row by row (records.ts), and the person can revert workflow moves, schedules, label
 // edits and field changes later (`onRevert`).
 import { HUES, InvalidInput as Refusal, PERSON, type Context, type EventInfo, type Hue, type PluginDefinition, type TagValue, type View as SdkView } from "@toolbelt/sdk";
-import { ACTIONS, FORMS, targetOf } from "./declarations";
+import { bind, targetOf, ui } from "./declared";
 import * as display from "./display";
 import * as life from "./lifecycle";
 import * as model from "./model";
@@ -824,11 +824,13 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			declared = JSON.stringify(declaration);
 			return { "screen:tasks": declaration };
 		},
-		actions: ACTIONS,
-		forms: FORMS,
+		// Everything the screens offer, declared once: the map for agents and the screens both come from it.
+		declared: ui,
 		start(c) {
 			context = c;
 			loadOnce();
+			// The vocabularies (labels, relation types) are read from this plugin's data.
+			bind(() => data);
 			// Catch up on start dates and due dates that passed while closed (saved on the next change).
 			life.tick(data, now());
 			badge(c);
@@ -926,7 +928,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 					const list = records.changes(base, data, now(), payload?.rowId !== undefined ? rowTask(payload) : undefined);
 					const own = name === "field" && (payload?.form === "task" || payload?.form === RELATED_FORM) && payload?.rowId !== undefined ? String(rowTask(payload)) : undefined;
 					const elsewhere = name === "field" ? list.filter((r) => r.kind === "add" || r.kind === "remove" || (own !== undefined && r.row !== own)) : list;
-					record(c, own !== undefined && elsewhere.length ? list : elsewhere, ACTIONS[name]?.revertible === true);
+					record(c, own !== undefined && elsewhere.length ? list : elsewhere, ui.declarations.actions[name]?.revertible === true);
 				}
 				// A later change withdraws the standing Undo, which would discard it.
 				if (undo && undo === offered && (changed || timed)) undo = undefined;

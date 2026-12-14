@@ -5,7 +5,7 @@
 // changes in the details ToolBelt keeps for View details: the drawer's Workflow field (form
 // `task`, field `state`), a dialog's fields, or the task's row.
 import { describeRecurrence, PREVIEW_LIMITS, SUMMARY_LIMITS, type PreviewMark, type PreviewResult, type PreviewSummary, type SummaryChip, type SummaryRow } from "@toolbelt/sdk";
-import { targetOf } from "./declarations";
+import { targetOf } from "./declared";
 import { STATUS_LABELS } from "./display";
 import * as life from "./lifecycle";
 import * as model from "./model";
