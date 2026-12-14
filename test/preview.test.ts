@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, PREVIEW_LIMITS, type PluginMessage } from "@toolbelt/sdk";
 import { fakeHost } from "@toolbelt/sdk/testing";
-import { RELATIONS, WORKFLOW_ACTIONS } from "../src/declarations";
+import { RELATIONS, WORKFLOW_ACTIONS } from "../src/declared";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { moment } from "../src/preview";
@@ -23,7 +23,7 @@ afterEach(() => {
 	expect(invalid).toEqual([]);
 });
 
-const CAPS = ["ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "agent.preview-summary"];
+const CAPS = ["agent.declared-map", "ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "agent.preview-summary"];
 
 /** Inbox: Fix login bug (#3), Reply to Anna (#2), Write spec (#1); #4 is snoozed, #5 watched, #6 settled. */
 function fixture(): Data {
@@ -64,8 +64,9 @@ test("what a subtask and the other relations are is declared for agents, by rela
 	await start();
 	const { actions, forms } = host!.declarations;
 	// The Related field of the New task dialog and of the drawer says what its relations mean; agents may still fill it.
-	expect(forms["task-draft"]).toEqual({ effect: "view", fields: { related: { describe: RELATIONS } } });
-	expect(forms["task-related"]).toEqual({ effect: "write", fields: { related: { describe: RELATIONS } } });
+	const related = { label: "Related", type: "tags" as const, keys: { vocabulary: "relations" }, values: { rows: "tasks" }, describe: RELATIONS };
+	expect(forms["task-draft"]).toMatchObject({ effect: "view", fields: { related } });
+	expect(forms["task-related"]).toEqual({ effect: "write", fields: { related } });
 	// It names relation types by the keys the Related field takes (a type's id, "~" for its other side), which stay when the person renames a type.
 	const keys = relatedKeys(seed()).map((k) => k.key);
 	const named = [...RELATIONS.matchAll(/(~?\w+) makes /g)].map((m) => m[1]!);
@@ -82,16 +83,16 @@ test("the previewed actions and the person-only Workflow field are declared", as
 	await start();
 	const { actions, forms } = host!.declarations;
 	const previewed = Object.entries(actions).filter(([, a]) => (a as any).preview).map(([id]) => id).sort();
-	expect(previewed).toEqual(["accept", "add-update", "delete", "delete-early", "done", "inbox", "reopen", "save", "schedule-for-its-time", "settle", "settle-stop", "snooze:3h", "snooze:evening", "snooze:monday", "snooze:tomorrow", "stall", "unstall", "unwatch", "wake", "work"]);
+	expect(previewed).toEqual(["accept", "add-update", "delete", "delete-early", "done", "inbox", "reopen", "save", "save-label", "save-label-losing", "schedule-for-its-time", "settle", "settle-stop", "snooze:3h", "snooze:evening", "snooze:monday", "snooze:tomorrow", "stall", "unstall", "unwatch", "wake", "work"]);
 	// The drawer's Workflow field is the person's: ToolBelt refuses agents filling it and points them to the moves.
-	expect(forms.task).toEqual({ effect: "write", fields: { state: { agent: false, describe: WORKFLOW_ACTIONS } } });
+	expect(forms.task).toMatchObject({ effect: "write", fields: { state: { agent: false, describe: WORKFLOW_ACTIONS } } });
 	// Every action the describe names is one OnTrack declares, not a view-only opener disguised as a move.
 	for (const id of ["work", "done", "stall", "unstall", "snooze:3h", "snooze:evening", "snooze:tomorrow", "snooze:monday", "snooze", "watch", "wake", "unwatch", "settle", "reopen"]) {
 		expect(WORKFLOW_ACTIONS).toContain(` ${id}`);
 		expect(actions[id]).toBeDefined();
 	}
 	// The rest of the form stays open to agents.
-	expect(Object.keys((forms.task as any).fields)).toEqual(["state"]);
+	expect(Object.entries((forms.task as any).fields).filter(([, f]: any) => f.agent === false).map(([id]) => id)).toEqual(["state"]);
 });
 
 test("each workflow move says the task, from and to, and marks the Workflow field as it will read", async () => {
@@ -235,17 +236,17 @@ test("Saving a label edit that removes values lists the tasks that lose each val
 	// High and Low go; Medium stays.
 	await agent("field", { form: "label-values", field: "values", value: values().filter((v: any) => v.text === "Medium") }, "screen:labels", SETTINGS_AGENT);
 	const writes = saved.length;
-	const p = await preview("save", { dialog: "label" }, "screen:labels", SETTINGS_AGENT);
+	const p = await preview("save-label-losing", { dialog: "label" }, "screen:labels", SETTINGS_AGENT);
 	expect(saved.length).toBe(writes);
 	expect(p.text).toBe("Saves the label **Priority**:\n\n- Removes *High*, *Low*\n\n3 tasks lose their value:\n\n- *High*: **#1 Write spec**, **#2 Reply to Anna**\n- *Low*: **#3 Fix login bug**");
 	expect(p.marks).toEqual([{ kind: "change", form: "label-values", field: "values", from: "High, Medium, Low", to: "Medium" }]);
 	// Saving does what it said.
-	await agent("save", { dialog: "label" }, "screen:labels", SETTINGS_AGENT);
+	await agent("save-label-losing", { dialog: "label" }, "screen:labels", SETTINGS_AGENT);
 	expect(saved.at(-1)!.tasks.filter((t) => t.labels[3] !== undefined).map((t) => t.id)).toEqual([4]);
 	// A rename keeps every task's value.
 	await agent("edit-label", { rowId: "l3" }, "screen:labels", SETTINGS_AGENT);
 	await agent("field", { form: "label-values", field: "values", value: values().map((v: any) => ({ ...v, text: "Normal" })) }, "screen:labels", SETTINGS_AGENT);
-	expect((await preview("save", { dialog: "label" }, "screen:labels", SETTINGS_AGENT)).text).toBe("Saves the label **Priority**:\n\n- Renames *Medium* → *Normal*");
+	expect((await preview("save-label", { dialog: "label" }, "screen:labels", SETTINGS_AGENT)).text).toBe("Saves the label **Priority**:\n\n- Renames *Medium* → *Normal*");
 });
 
 test("each dialog's Save describes the draft as it will be saved", async () => {
@@ -483,6 +484,6 @@ test("each action's summary: a verb, the task as it is with what changes marked,
 	// Settings: a new label is a new item with its type and values.
 	await agent("new-label", undefined, "screen:labels", SETTINGS_AGENT);
 	await agent("field", { form: "label", field: "name", value: "Area" }, "screen:labels", SETTINGS_AGENT);
-	const label = await sum("save", { dialog: "label" }, "screen:labels", SETTINGS_AGENT);
+	const label = await sum("save-label", { dialog: "label" }, "screen:labels", SETTINGS_AGENT);
 	expect(label).toMatchObject({ verb: "Add a label", tone: "add", item: "label", changes: [], subjects: [{ title: "Area", new: true }] });
 });
