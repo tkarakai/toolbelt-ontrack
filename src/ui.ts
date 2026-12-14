@@ -1,9 +1,9 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
-import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Facts, type Field, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
+import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Facts, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
 import { appearsAt, autoWarnWindow, warnsAt, freesItsDate, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
-import { labelFilterOptions, leadChoices, leadsReadAs, REPEAT_CHOICES, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type Offers, type RowExtras } from "./declared";
+import { labelFilterOptions, leadChoices, leadsReadAs, REPEAT_CHOICES, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { DELETE_EARLY, type Offers } from "./declared";
 import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, childrenOf, colorOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
 
@@ -674,8 +674,29 @@ function fieldFacts(data: Data, task: Task): RowExtras {
 	return { warns: data.dueSoon.on && !!task.due && !task.archived && task.state !== "settled", ...repeatFacts(r, !!(seriesOf(data, task)?.due ?? task.due)) };
 }
 
-/** A task's facts (`taskFacts`), as `data` has them now; `tree` is where its row stands in its group. */
-export const factsOf = (data: Data, task: Task, now: number, tree: Pick<RowExtras, "canIndent" | "canOutdent"> = {}): Facts => taskFacts(task, data.stall.on, taskOffers(data, task, now), { ...tree, ...fieldFacts(data, task) });
+/**
+ * What a task's drawer holds, which its drawer's actions are on: updates (Edit, Delete), relations
+ * (Remove relation), other tasks to go to (relations, or its series' occurrences), the series'
+ * next occurrence when it is planned and listed (Make now), and a long series shown in part (Show
+ * all) or whole (Show fewer). `whole`: the viewer chose Show all for its series.
+ */
+export function drawerFacts(data: Data, task: Task, now: number, whole = false): DrawerFacts {
+	const keys = new Set(sectionKeys(data).map((k) => k.key));
+	const related = relatedEntries(data, task.id).some((e) => keys.has(e.value.key));
+	const s = seriesOf(data, task);
+	if (!s) return { updates: updatesOf(task).length > 0, related, linked: related };
+	const all = occurrencesOf(data, s.id);
+	const long = all.length > SERIES_LISTED;
+	const next = seriesWindow(all, task, whole).at(-1) === all.at(-1) ? nextItem(data, s, task, now) : undefined;
+	return { updates: updatesOf(task).length > 0, related, linked: true, nextPlanned: !!next && "actions" in next, seriesCut: long && !whole, seriesWhole: long && whole };
+}
+
+/**
+ * A task's facts (`taskFacts`), as `data` has them now; `tree` is where its row stands in its
+ * group, `whole` whether the viewer's drawer shows all of its series.
+ */
+export const factsOf = (data: Data, task: Task, now: number, tree: Pick<RowExtras, "canIndent" | "canOutdent"> = {}, whole = false): Facts =>
+	taskFacts(task, data.stall.on, taskOffers(data, task, now), { ...tree, ...fieldFacts(data, task) }, drawerFacts(data, task, now, whole));
 
 /**
  * The action ids a task with these facts offers: the declared ones whose rule they pass, in
@@ -829,7 +850,7 @@ function taskRow(data: Data, task: Task, now: number, po: PaneOptions, group?: s
 		...(task.watch && task.state !== "watching" ? [{ icon: STATE_ICONS.watching, tooltip: task.watch.on ? `Watching: waiting on ${task.watch.on}` : "Watching" }] : []),
 	];
 	const sub = rowSub(task, now);
-	const facts = factsOf(data, task, now, { canIndent: !!tree?.under, canOutdent: !!tree && parentOf(data, task.id) !== undefined });
+	const facts = factsOf(data, task, now, { canIndent: !!tree?.under, canOutdent: !!tree && parentOf(data, task.id) !== undefined }, !!task.series && !!po.allSeries?.has(task.series.id));
 	return {
 		id: String(task.id),
 		facts,
@@ -2038,82 +2059,46 @@ function labelDialog(data: Data, dialog: Extract<Dialog, { kind: "label" }>): Di
 	const d = dialog.draft;
 	const label = dialog.id ? data.labels.find((l) => l.id === dialog.id) : undefined;
 	const counts = label ? valueCounts(data, label) : new Map<string, number>();
-	const text = d.type === "string";
-	const color: Field = { type: "color", id: "color", label: text ? "Label color" : "Color", value: d.color };
-	// Saving an edit that takes values off tasks asks first (and still offers Undo).
+	// Saving an edit that takes values off tasks asks first (and still offers Undo): the Save that asks is an action of its own.
 	const lost = label ? labelLosses(data, label.id, labelInput(d)) : { tasks: 0, values: [] };
-	const confirm = lost.tasks
-		? `${lost.tasks === 1 ? "1 task loses its" : `${lost.tasks} tasks lose their`} ${label!.name} value (${lost.values.slice(0, 5).join(", ")}${lost.values.length > 5 ? ", …" : ""}). Save anyway?`
-		: undefined;
-	return {
-		id: "label",
-		title: label ? `Edit ${label.name}` : "New label",
-		actions: [{ ...save, ...(confirm && { confirm }) }],
+	const facts = labelFacts(data, dialog);
+	const question = `${lost.tasks === 1 ? "1 task loses its" : `${lost.tasks} tasks lose their`} ${label?.name ?? ""} value (${lost.values.slice(0, 5).join(", ")}${lost.values.length > 5 ? ", …" : ""}). Save anyway?`;
+	return ui.dialog("label", {
+		values: { title: label ? `Edit ${label.name}` : "New label" },
+		facts,
+		submit: { label: "Save", ...(lost.tasks && { confirm: question }) },
 		children: [
 			...error(dialog.error),
-			{
-				type: "form",
-				id: "label",
-				fields: [
-					{ type: "text", id: "name", label: "Name", value: d.name, placeholder: "Priority" },
-					{ type: "select", id: "type", label: "Type", value: d.type, options: [{ value: "string", label: "Text" }, { value: "bool", label: "Yes/no" }] },
-				],
-			},
-			...(text
-				? ([
-						{
-							type: "form",
-							id: "label-values",
-							fields: [
-								{
-									type: "options",
-									id: "values",
-									label: "Values",
-									value: d.values.map((v) => ({ key: v.key, text: v.text, ...(d.valueColors && { color: v.color }), ...(label && { count: counts.get(v.from ?? "") ?? 0 }) })),
-									colors: d.valueColors,
-									reorder: true,
-									placeholder: "Add value",
-									description: label ? "Renaming a value renames it on its tasks; removing one takes it off them." : undefined,
-								},
-								{ type: "switch", id: "freeform", label: "Allow free-form values", value: d.freeform, description: "Tasks can use new values, which join the list." },
-							],
-						},
-						{
-							type: "form",
-							id: "label-color",
-							fields: [
-								{
-									type: "select",
-									id: "valueColors",
-									label: "Colors",
-									value: d.valueColors ? "each" : "one",
-									options: [
-										{ value: "one", label: "One color for every value" },
-										{ value: "each", label: "Each value its own color" },
-									],
-									description: d.valueColors ? "Change a value's color with its dot. New values get the color the label uses least." : undefined,
-								},
-								...(d.valueColors ? [] : [color]),
-								...(!d.valueColors && d.values.length > 1
-									? ([
-											{
-												type: "select",
-												id: "shades",
-												label: "Intensity",
-												value: d.shades || NONE,
-												options: [
-													{ value: NONE, label: "The same for every value" },
-													{ value: "strongest-first", label: "Strongest first, then lighter" },
-													{ value: "lightest-first", label: "Lightest first, then stronger" },
-												],
-												description: "Shades the values in list order (High · Medium · Low).",
-											},
-										] satisfies Field[])
-									: []),
-							],
-						},
-					] satisfies Node[])
-				: ([{ type: "form", id: "label-color", fields: [color] }] satisfies Node[])),
+			ui.form("label", { values: { name: d.name, type: d.type }, fields: { name: { placeholder: "Priority" } } }),
+			...(d.type === "string"
+				? [
+						ui.form("label-values", {
+							facts,
+							values: { values: d.values.map((v) => ({ key: v.key, text: v.text, ...(d.valueColors && { color: v.color }), ...(label && { count: counts.get(v.from ?? "") ?? 0 }) })), freeform: d.freeform },
+							fields: {
+								values: { colors: d.valueColors, reorder: true, placeholder: "Add value", ...(label && { description: "Renaming a value renames it on its tasks; removing one takes it off them." }) },
+								freeform: { description: "Tasks can use new values, which join the list." },
+							},
+						}),
+					]
+				: []),
+			ui.form("label-color", {
+				facts,
+				values: { valueColors: d.valueColors ? "each" : "one", color: d.color, shades: d.shades || NONE },
+				fields: {
+					valueColors: { ...(d.valueColors && { description: "Change a value's color with its dot. New values get the color the label uses least." }) },
+					color: { label: d.type === "string" ? "Label color" : "Color" },
+					shades: { description: "Shades the values in list order (High · Medium · Low)." },
+				},
+			}),
 		],
-	};
+	});
+}
+
+/** The label editor's facts: which of its settings apply to the draft, and whether saving it takes values off tasks. */
+export function labelFacts(data: Data, dialog: Extract<Dialog, { kind: "label" }>): Facts {
+	const d = dialog.draft;
+	const text = d.type === "string";
+	const loses = dialog.id !== undefined && data.labels.some((l) => l.id === dialog.id) && labelLosses(data, dialog.id, labelInput(d)).tasks > 0;
+	return { text, ownColors: text && d.valueColors, several: d.values.length > 1, loses };
 }

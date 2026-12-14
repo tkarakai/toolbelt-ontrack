@@ -145,15 +145,15 @@ test("a label edit records one change per task it touched and the label's own; r
 	const { task, data } = await start();
 	await event("edit-label", { rowId: "l3" }, "screen:labels");
 	await event("field", { form: "label-values", field: "values", value: [{ key: "v:High", text: "Top", color: "red" }, { key: "v:Medium", text: "Medium", color: "amber" }, { key: "v:Low", text: "Low", color: "sky" }] }, "screen:labels");
-	const r = await event("save", undefined, "screen:labels");
+	const r = await event("save-label", undefined, "screen:labels");
 	expect(shown(r.records)).toEqual([
 		{ row: "1", field: "Priority", from: "High", to: "Top" },
 		{ row: "2", field: "Priority", from: "High", to: "Top" },
 		{ row: "l3", field: "Values", from: "High, Medium, Low", to: "Top, Medium, Low" },
 	]);
 	// A task's value alone can't go back while the label lacks it.
-	expect((await revert("save", r.records[0]!, "screen:labels")).error).toBe("High is not a value of Priority.");
-	const results = await revertAll("save", r.records, "screen:labels");
+	expect((await revert("save-label", r.records[0]!, "screen:labels")).error).toBe("High is not a value of Priority.");
+	const results = await revertAll("save-label", r.records, "screen:labels");
 	expect(results.map((x) => x.handled)).toEqual([true, true, true]);
 	expect(data().labels.find((l) => l.id === 3)!.values.map((v) => v.text)).toEqual(["High", "Medium", "Low"]);
 	expect([task(1)!.labels[3], task(2)!.labels[3], task(3)!.labels[3]]).toEqual(["High", "High", "Low"]);
@@ -249,7 +249,7 @@ test("making a text label yes/no records the lost values; reverting the whole ed
 	const { task, data } = await start();
 	await event("edit-label", { rowId: "l3" }, "screen:labels");
 	await event("field", { form: "label", field: "type", value: "bool" }, "screen:labels");
-	const r = await event("save", undefined, "screen:labels");
+	const r = await event("save-label-losing", undefined, "screen:labels");
 	expect(shown(r.records)).toEqual([
 		{ row: "1", field: "Priority", from: "High", to: "—" },
 		{ row: "2", field: "Priority", from: "High", to: "—" },
@@ -258,7 +258,7 @@ test("making a text label yes/no records the lost values; reverting the whole ed
 		{ row: "l3", field: "Intensity", from: "Strongest first, then lighter", to: "The same for every value" },
 		{ row: "l3", field: "Type", from: "Text", to: "Yes/no" },
 	]);
-	expect((await revertAll("save", r.records, "screen:labels")).map((x) => x.error ?? "ok")).toEqual(["ok", "ok", "ok", "ok", "ok", "ok"]);
+	expect((await revertAll("save-label-losing", r.records, "screen:labels")).map((x) => x.error ?? "ok")).toEqual(["ok", "ok", "ok", "ok", "ok", "ok"]);
 	expect(data().labels.find((l) => l.id === 3)).toEqual(fixture().labels.find((l) => l.id === 3)!);
 	expect([task(1)!.labels[3], task(2)!.labels[3], task(3)!.labels[3]]).toEqual(["High", "High", "Low"]);
 });

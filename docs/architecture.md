@@ -519,19 +519,26 @@ and `src/ui.ts` draws from it (`ui.rowActions`, `ui.row`, `ui.form`, `ui.dialog`
 
 - **A task's facts** (`taskFacts`): its state, and what is true of it among archived, accepted,
   unread, stalling (the setting), settleStop, itsTime, freesDate, canIndent, canOutdent, warns,
-  repeats and appears. Each row action's rule names facts (`work`: not archived, state Inbox or
+  repeats and appears, and of what its drawer holds: updates, related, linked, nextPlanned,
+  seriesCut and seriesWhole (`drawerFacts` in `ui.ts`). Each row action's rule names facts (`work`: not archived, state Inbox or
   To do); a row offers exactly the actions its facts call for, in `ROW_ORDER`. The rules replace
   the code that derived a row's actions from `TRANSITIONS`; `test/declared.test.ts` checks that
-  they reach exactly the states `TRANSITIONS` allows, with one action per state.
+  they reach exactly the states `TRANSITIONS` allows, with one action per state. The drawer's
+  actions have rules too (Edit and Delete of an update: `updates`; Remove relation: `related`;
+  Make now: `nextPlanned`), and ToolBelt checks a drawer offers each exactly when they pass.
+  Going to a related task and showing more or less of a series are the person's (`agent: false`).
 - **One route per change for agents.** A task's fields are set in its drawer (form `task`), so
   the Edit dialog (`task-edit`) and its opener are `agent: false`; a relation goes in the drawer's
   Related field (`task-related`), so the Relate dialog, `relate`, `add-related` and `new-related`
   are; an update is `add-update` with its text (on a stalled task it is the next step), so the
-  Updates dialog, `write-update`, `resume` and `edit-update` are. The label editor (`label`,
-  `new-label`, `edit-label`) is the person's too: its Save asks only when values would come off
-  tasks, which one action id can't declare.
+  Updates dialog, `write-update`, `resume` and `edit-update` are.
 - **Dialogs agents fill**: New task (`task`), Schedule (`snooze`), Watch (`watch`) and the relation
-  type editor (`relationType`), each with its form and `save` as its submit. Fields that come and
+  type editor (`relationType`), each with its form and `save` as its submit, and the label editor
+  (`label`: forms `label`, `label-values`, `label-color`). The label editor's Save asks only when
+  tasks would lose a value, and one action id asks always or never, so it has two: `save-label`
+  and `save-label-losing` (with the confirmation), both the dialog's `submit`, chosen by its fact
+  `loses` (`labelFacts`). The plugin runs each only in its own case, so the plain one can't save
+  what should have asked. Fields that come and
   go follow the dialog's facts (`repeats`, `appears`; `reminders`, `checkIn`).
 - **Vocabularies**: `labels` (a tags key per label with its values), `label-filters` (a filter per
   label), `relations` (the Related field's keys), `appears` and `waiting-on`, read from the data

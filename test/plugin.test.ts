@@ -532,7 +532,7 @@ test("labels use the color field", async () => {
 	expect(color).toMatchObject({ type: "color", value: "blue" });
 	await event("field", { form: "label", field: "name", value: "Area" }, "screen:labels");
 	await event("field", { form: "label-color", field: "color", value: "teal" }, "screen:labels");
-	await event("save", { dialog: "label" }, "screen:labels");
+	await event("save-label", { dialog: "label" }, "screen:labels");
 	expect(saved.at(-1)!.labels.at(-1)).toMatchObject({ name: "Area", color: "teal" });
 });
 
@@ -554,7 +554,7 @@ test("Settings has a New button above each table, and labels can shade their val
 	await event("field", { form: "label-values", field: "values", value: [{ text: "S" }, { text: "M" }, { text: "L" }] }, "screen:labels");
 	expect(shades()).toMatchObject({ type: "select", value: "__none" });
 	await event("field", { form: "label-color", field: "shades", value: "lightest-first" }, "screen:labels");
-	await event("save", { dialog: "label" }, "screen:labels");
+	await event("save-label", { dialog: "label" }, "screen:labels");
 	expect(saved.at(-1)!.labels.at(-1)).toMatchObject({ name: "Effort", shades: "lightest-first" });
 	expect(saved.at(-1)!.labels.at(-1)!.values.map((v) => v.text)).toEqual(["S", "M", "L"]);
 	const values = tree("screen:labels").children[0].children[0].rows.at(-1).cells.values.tags;
@@ -563,7 +563,7 @@ test("Settings has a New button above each table, and labels can shade their val
 	await event("edit-label", { rowId: `l${saved.at(-1)!.labels.at(-1)!.id}` }, "screen:labels");
 	expect(shades().value).toBe("lightest-first");
 	await event("field", { form: "label-color", field: "shades", value: "__none" }, "screen:labels");
-	await event("save", { dialog: "label" }, "screen:labels");
+	await event("save-label", { dialog: "label" }, "screen:labels");
 	expect(saved.at(-1)!.labels.at(-1)!.shades).toBeUndefined();
 });
 
@@ -617,8 +617,8 @@ test("the label editor renames, merges, recolors, reorders and removes values", 
 	);
 	expect(list().value.map((v: any) => v.key)).toEqual(["v:Low", "v:High", "v:Medium", "n:1"]);
 	// Renames and merges keep every task's value: Save doesn't ask.
-	expect(tree("screen:labels").dialog.actions[0].confirm).toBeUndefined();
-	await event("save", { dialog: "label" }, "screen:labels");
+	expect(tree("screen:labels").dialog.actions).toEqual([{ id: "save-label", label: "Save", primary: true }]);
+	await event("save-label", { dialog: "label" }, "screen:labels");
 	const after = saved.at(-1)!;
 	const priority = after.labels.find((l) => l.id === 3)!;
 	const labelRow = (id: string) => tree("screen:labels").children[0].children[0].rows.find((r: any) => r.id === id);
@@ -635,8 +635,12 @@ test("the label editor renames, merges, recolors, reorders and removes values", 
 	await event("edit-label", { rowId: "l3" }, "screen:labels");
 	await event("field", { form: "label-values", field: "values", value: list().value.filter((v: any) => v.text !== "Urgent") }, "screen:labels");
 	// Taking a value off tasks asks first: Toolbelt confirms before Save is sent.
-	expect(tree("screen:labels").dialog.actions[0]).toMatchObject({ id: "save", confirm: "1 task loses its Priority value (Urgent). Save anyway?" });
-	await event("save", { dialog: "label" }, "screen:labels");
+	// The Save that asks is an action of its own: one id asks always or never.
+	expect(tree("screen:labels").dialog.actions).toEqual([{ id: "save-label-losing", label: "Save", confirm: "1 task loses its Priority value (Urgent). Save anyway?", primary: true }]);
+	await event("save-label", { dialog: "label" }, "screen:labels");
+	expect(saved.at(-1)!.tasks.some((t) => t.labels[3] === "Urgent")).toBe(true);
+	expect(tree("screen:labels").dialog.id).toBe("label");
+	await event("save-label-losing", { dialog: "label" }, "screen:labels");
 	expect(saved.at(-1)!.tasks.map((t): unknown => t.labels[3])).toEqual(["High", undefined, undefined, undefined, "High"]);
 	expect(toasts().at(-1)).toMatchObject({ text: "Saved Priority; 1 task lost its value", action: { id: "undo" } });
 	await event("undo", undoPayload(), "toast");
@@ -1131,7 +1135,7 @@ test("labels added, deleted or brought back by Undo send the view declarations a
 	await event("field", { form: "label", field: "name", value: "Area" }, "screen:labels");
 	// A draft declares nothing.
 	expect(sent()).toBe(0);
-	await event("save", { dialog: "label" }, "screen:labels");
+	await event("save-label", { dialog: "label" }, "screen:labels");
 	expect(sent()).toBe(1);
 	expect(declared().filters["label:5"]).toEqual([]);
 	expect(declared().arrange.order).toEqual(["workflow-state", "label:5", "due", "label:1", "label:2", "label:3", "label:4"]);
@@ -1141,7 +1145,7 @@ test("labels added, deleted or brought back by Undo send the view declarations a
 	// Renaming changes no declaration; deleting takes the filter away.
 	await event("edit-label", { rowId: "l5" }, "screen:labels");
 	await event("field", { form: "label", field: "name", value: "Areas" }, "screen:labels");
-	await event("save", { dialog: "label" }, "screen:labels");
+	await event("save-label", { dialog: "label" }, "screen:labels");
 	expect(sent()).toBe(1);
 	expect(tree("screen:tasks").filters.find((f: any) => f.id === "label:5").label).toBe("Areas");
 	await event("delete-label", { rowId: "l5" }, "screen:labels");
@@ -1781,7 +1785,7 @@ test("an agent edits a label's values as texts: kept values keep their colors, a
 	await agent("field", { form: "label-values", field: "values", value: [{ text: "Low" }, { text: "Medium" }, { text: "Someday" }] }, "screen:labels", SETTINGS);
 	expect(dialog().actions[0].confirm).toBe("1 task loses its Priority value (High). Save anyway?");
 	expect(tree("screen:labels").dialog).toBeUndefined();
-	const r = await agent("save", { dialog: "label" }, "screen:labels", SETTINGS);
+	const r = await agent("save-label-losing", { dialog: "label" }, "screen:labels", SETTINGS);
 	expect(r.toasts[0]).toMatchObject({ text: "Saved Priority; 1 task lost its value", action: { id: "undo" } });
 	const after = saved.at(-1)!.labels.find((l) => l.id === 3)!;
 	const color = (text: string) => priority.values.find((v) => v.text === text)!.color;
@@ -1791,6 +1795,43 @@ test("an agent edits a label's values as texts: kept values keep their colors, a
 		["Someday", expect.any(String)],
 	]);
 	expect(saved.at(-1)!.tasks.map((t): unknown => t.labels[3])).toEqual([undefined, "Low", undefined]);
+});
+
+test("an agent creates a label and edits it: every state of the editor is one the declaration describes", async () => {
+	const { saved } = await start(fixture());
+	const SETTINGS = "agent:s1:labels";
+	await host!.open("screen:labels", SETTINGS);
+	const dialog = () => tree("screen:labels", SETTINGS).dialog;
+	const fill = (form: string, field: string, value: unknown) => agent("field", { form, field, value }, "screen:labels", SETTINGS);
+	const last = () => saved.at(-1)!.labels.at(-1)!;
+	// New label: a text label with its own values, each in its own color.
+	await agent("new-label", undefined, "screen:labels", SETTINGS);
+	expect(dialog().actions).toEqual([{ id: "save-label", label: "Save", primary: true }]);
+	await fill("label", "name", "Area");
+	await fill("label-values", "values", [{ text: "Home" }, { text: "Work" }]);
+	await fill("label-color", "valueColors", "each");
+	await agent("save-label", { dialog: "label" }, "screen:labels", SETTINGS);
+	expect(dialog()).toBeUndefined();
+	expect(last()).toMatchObject({ name: "Area", type: "string", valueColors: true });
+	expect(last().values.map((v) => v.text)).toEqual(["Home", "Work"]);
+	// A yes/no label: the values and their colors leave the editor.
+	await agent("new-label", undefined, "screen:labels", SETTINGS);
+	await fill("label", "name", "Billable");
+	await fill("label", "type", "bool");
+	expect(dialog().children.map((c: any) => c.id)).toEqual(["label", "label-color"]);
+	await agent("save-label", { dialog: "label" }, "screen:labels", SETTINGS);
+	expect(last()).toMatchObject({ name: "Billable", type: "bool" });
+	// Editing: a rename and one more value lose nothing, so the plain Save is the one offered.
+	const area = saved.at(-1)!.labels.find((l) => l.name === "Area")!;
+	await agent("edit-label", { rowId: `l${area.id}` }, "screen:labels", SETTINGS);
+	await fill("label", "name", "Areas");
+	await fill("label-values", "values", [{ text: "Home" }, { text: "Work" }, { text: "Errands" }]);
+	expect(dialog().actions.map((a: any) => a.id)).toEqual(["save-label"]);
+	await agent("save-label", { dialog: "label" }, "screen:labels", SETTINGS);
+	const after = saved.at(-1)!.labels.find((l) => l.id === area.id)!;
+	expect([after.name, after.values.map((v) => v.text)]).toEqual(["Areas", ["Home", "Work", "Errands"]]);
+	// Each state above was checked against the declaration (afterEach: nothing rejected).
+	expect(host!.rejected).toEqual([]);
 });
 
 test("Add update: the row's item only opens a dialog (a view); the composer's add-update is the change", async () => {

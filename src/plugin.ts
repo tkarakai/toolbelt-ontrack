@@ -15,7 +15,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, SETTLED_SHOWN, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, SETTLED_SHOWN, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
@@ -27,6 +27,8 @@ export const UNDO_MS = 8_000;
  * selection has rested 400 ms, so a task reads about two seconds after you land on it.
  */
 export const READ_AFTER_MS = 1_600;
+/** A dialog's main button: Save, and the label editor's two (the one that asks first is an action of its own). */
+const SAVES = ["save", "save-label", "save-label-losing"];
 /** The longest wait between checks, so a sleeping Mac catches up soon after waking. */
 const TICK_MS = 60_000;
 /** ToolBelt opens a revert's form-field edit in an instance of its own, named so. */
@@ -734,8 +736,14 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				offerUndo(c, `Deleted the relation type “${rt.name}”`, before);
 				return true;
 			}
+			// The label editor's two Saves (the one that asks first, and the one that needn't) are Save too.
+			case "save-label":
+			case "save-label-losing":
 			case "save":
-				if (!dialog) return (unknown = true), false;
+				// The label editor is saved by its own two actions, every other dialog by Save.
+				if (!dialog || (dialog.kind === "label") !== (name !== "save")) return (unknown = true), false;
+				// Each of the two is the Save of its own case: the plain one never saves what should have asked.
+				if (dialog.kind === "label" && (name === "save-label-losing") !== labelFacts(data, dialog).loses) return (unknown = true), false;
 				if (dialog.kind === "task") {
 					if (dialog.id) {
 						model.updateTask(data, dialog.id, dialog.draft, t);
@@ -948,7 +956,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				// The message shows where the sender acted: in the open dialog on Save, else as a toast
 				// (an agent gets it in the result instead), and the event reports it as its error.
 				const dialog = dialogs.get(ev.instance);
-				if (dialog && name === "save") dialog.error = e.message;
+				if (dialog && SAVES.includes(name)) dialog.error = e.message;
 				else if (ev.origin === "person") c.toast(e.message, "error");
 				throw new Error(e.message);
 			} finally {

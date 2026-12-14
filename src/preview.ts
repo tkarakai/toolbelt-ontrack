@@ -715,6 +715,8 @@ export function describe(stored: Data, dialog: Dialog | undefined, name: string,
 			case "settle-stop":
 				return describeSettleStop(data, rowTask(payload), now);
 			case "save":
+			case "save-label":
+			case "save-label-losing":
 				return describeSave(data, dialog, now);
 		}
 		return null;

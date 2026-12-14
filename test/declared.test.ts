@@ -44,12 +44,37 @@ test("an archived task offers only what an archived task can do", () => {
 
 test("agents get one way to make each change", () => {
 	const { actions, dialogs, forms } = ui.declarations;
-	// The Edit, Relate, Updates and label dialogs are the person's; their openers too.
-	for (const id of ["edit", "write-update", "relate", "resume", "edit-update", "new-related", "add-related", "new-label", "edit-label"]) expect(actions[id]!.agent).toBe(false);
-	for (const id of ["task-edit", "relate", "updates", "label"]) expect(dialogs![id]!.agent).toBe(false);
+	// The Edit, Relate and Updates dialogs are the person's; their openers too.
+	for (const id of ["edit", "write-update", "relate", "resume", "edit-update", "new-related", "add-related"]) expect(actions[id]!.agent).toBe(false);
+	for (const id of ["task-edit", "relate", "updates"]) expect(dialogs![id]!.agent).toBe(false);
+	// The label editor is agents' too. Its Save asks only when tasks would lose a value, and one id
+	// asks always or never, so the asking Save is an action of its own and the dialog's facts choose.
+	expect(actions["new-label"]).toMatchObject({ opens: "label", on: ["page:labels"] });
+	expect(actions["edit-label"]).toMatchObject({ opens: "label", on: ["rows:labels"] });
+	expect(dialogs!.label).toMatchObject({ submit: ["save-label", "save-label-losing"], forms: ["label", "label-values", "label-color"] });
+	expect(actions["save-label"]).toMatchObject({ when: { loses: [false] } });
+	expect(actions["save-label"]!.confirm).toBeUndefined();
+	expect(actions["save-label-losing"]).toMatchObject({ when: { loses: [true] }, confirm: true });
 	// What they use instead.
 	expect(actions["new-task"]).toMatchObject({ opens: "task", on: ["toolbar:tasks"] });
 	expect(actions["add-update"]).toMatchObject({ text: true, on: ["details:tasks"] });
 	expect(forms["task-related"]!.fields!.related).toMatchObject({ keys: { vocabulary: "relations" }, values: { rows: "tasks" } });
 	expect(actions.snooze).toMatchObject({ opens: "snooze", alternates: ["snooze:3h", "snooze:evening", "snooze:tomorrow", "snooze:monday"] });
+});
+
+test("a drawer's actions follow what the task's drawer holds", () => {
+	const { actions } = ui.declarations;
+	const ruled = Object.entries(actions).filter(([, a]) => a.on?.includes("details:tasks") && a.when).map(([id, a]) => [id, Object.keys(a.when!)]);
+	expect(ruled).toEqual([
+		["edit-update-text", ["updates"]],
+		["delete-update", ["updates"]],
+		["open-task", ["linked"]],
+		["unrelate", ["related"]],
+		["series-make-next", ["nextPlanned"]],
+		["series-all", ["seriesCut"]],
+		["series-fewer", ["seriesWhole"]],
+	]);
+	// A task with nothing in its drawer has none of them true.
+	const facts = taskFacts(task("todo", true), false);
+	for (const [, keys] of ruled) for (const k of keys as string[]) expect(facts[k] ?? false).toBe(false);
 });

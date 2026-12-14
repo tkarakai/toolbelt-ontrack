@@ -7,6 +7,10 @@
 // Where two ways make the same change, agents get one and the other is `agent: false`: a task's
 // fields are set in its drawer, not the Edit dialog; a relation in the drawer's Related field, not
 // the Relate dialog; an update with add-update and its text, not the Updates dialog.
+//
+// One id has one meaning: an action asks first always or never. The label editor's Save asks only
+// when tasks would lose a value, so it is two actions (`save-label`, `save-label-losing`) and the
+// dialog's facts say which one finishes it.
 import { declarePlugin, type ActionDefinition, type Facts, type VocabularyEntry } from "@toolbelt/sdk";
 import { DUE, DUE_BUCKETS, filterValues, labelFilterId, NO_VALUE, STATUS, STATUS_LABELS, YES, type StatusValue } from "./display";
 import { homeOf, STATES } from "./lifecycle";
@@ -109,6 +113,21 @@ const SNOOZE_THEN = [
 	{ value: "inbox", label: "Inbox: I'll review it then" },
 ];
 
+/** The label editor's choices. */
+export const LABEL_TYPES = [
+	{ value: "string", label: "Text" },
+	{ value: "bool", label: "Yes/no" },
+];
+export const LABEL_COLORS = [
+	{ value: "one", label: "One color for every value" },
+	{ value: "each", label: "Each value its own color" },
+];
+export const LABEL_SHADES = [
+	{ value: NO_VALUE, label: "The same for every value" },
+	{ value: "strongest-first", label: "Strongest first, then lighter" },
+	{ value: "lightest-first", label: "Lightest first, then stronger" },
+];
+
 /** A label filter's choices: its values, then none. */
 export const labelFilterOptions = (data: Pick<Data, "labels">, label: Label) =>
 	filterValues(data, labelFilterId(label)).map((value) => ({ value, label: value === NO_VALUE ? (label.type === "bool" ? "No" : `No ${label.name}`) : value === YES && label.type === "bool" ? "Yes" : value }));
@@ -136,8 +155,8 @@ let leadLabel: (minutes: number) => string = (m) => `${m} minutes before`;
 export const leadsReadAs = (label: (minutes: number) => string) => void (leadLabel = label);
 const leads = (): VocabularyEntry[] => leadChoices(source(), leadLabel).map((l) => ({ id: String(l.value), label: l.label }));
 
-/** Who or what tasks have waited on, as the Watch dialog suggests them (a vocabulary's words are at most 200 characters). */
-export const waitingOn = (data: Pick<Data, "tasks"> | undefined) => [...new Set((data?.tasks ?? []).map((t) => t.watch?.on).filter((v): v is string => !!v && v.length <= 200))].sort((a, b) => a.localeCompare(b));
+/** Who or what tasks have waited on, as the Watch dialog suggests them. */
+export const waitingOn = (data: Pick<Data, "tasks"> | undefined) => [...new Set((data?.tasks ?? []).map((t) => t.watch?.on).filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b));
 
 // ── a task's facts ──────────────────────────────────────────────────────
 
@@ -145,12 +164,14 @@ export const waitingOn = (data: Pick<Data, "tasks"> | undefined) => [...new Set(
 export type Offers = { settleStop?: boolean; scheduleForItsTime?: boolean; freesDate?: boolean };
 /** Where a row stands in its group's tree, and what its drawer's fields depend on. */
 export type RowExtras = { canIndent?: boolean; canOutdent?: boolean; warns?: boolean; repeats?: boolean; appears?: boolean };
+/** What a task's drawer holds, which its drawer's actions depend on (`drawerFacts` in ui.ts). */
+export type DrawerFacts = { updates?: boolean; related?: boolean; linked?: boolean; nextPlanned?: boolean; seriesCut?: boolean; seriesWhole?: boolean };
 
 /**
  * A task's facts, which the rules below read: its row offers exactly the actions they call for,
  * and its drawer shows the fields they call for.
  */
-export function taskFacts(task: Task, stallOn: boolean, offers: Offers = {}, extras: RowExtras = {}): Facts {
+export function taskFacts(task: Task, stallOn: boolean, offers: Offers = {}, extras: RowExtras = {}, drawer: DrawerFacts = {}): Facts {
 	// Accepted follows the state where the state decides it: never in the Inbox, always once taken on.
 	const accepted = task.state === "inbox" ? false : task.state === "snoozed" || task.state === "settled" ? !!task.accepted : true;
 	const flags = {
@@ -166,6 +187,12 @@ export function taskFacts(task: Task, stallOn: boolean, offers: Offers = {}, ext
 		warns: !!extras.warns,
 		repeats: !!extras.repeats,
 		appears: !!extras.appears,
+		updates: !!drawer.updates,
+		related: !!drawer.related,
+		linked: !!drawer.linked,
+		nextPlanned: !!drawer.nextPlanned,
+		seriesCut: !!drawer.seriesCut,
+		seriesWhole: !!drawer.seriesWhole,
 	};
 	// Only what is true goes on the row: a true-or-false fact left out is false, and a thousand rows carry these.
 	return { state: task.state, ...Object.fromEntries(Object.entries(flags).filter(([, on]) => on)) };
@@ -203,14 +230,21 @@ export const ui = declarePlugin({
 						accepted: { describe: "The person took it on: it comes back to To do, not the Inbox." },
 						unread: {},
 						stalling: { describe: "Stalling is on in Settings." },
-						settleStop: { describe: "It is the newest occurrence of a repeating series that can end here." },
-						itsTime: { describe: "It is an occurrence made ahead of its time." },
-						freesDate: { describe: "Deleting it frees its date: a fresh occurrence comes then." },
+						settleStop: { describe: "The newest occurrence of a series that can end here." },
+						itsTime: { describe: "An occurrence made ahead of its time." },
+						freesDate: { describe: "Deleting it frees its date for a fresh occurrence." },
 						canIndent: { describe: "A task is right above it in its group." },
-						canOutdent: { describe: "It is a subtask." },
-						warns: { describe: "It has a due date that due-date reminders warn about." },
-						repeats: { describe: "It repeats: Repeats holds a rule." },
+						canOutdent: { label: "is a subtask" },
+						warns: { describe: "Its due date is one reminders warn about." },
+						repeats: { describe: "Repeats holds a rule." },
 						appears: { describe: "Its occurrences have due dates." },
+						// What its drawer holds: the drawer's actions are on these parts.
+						updates: { label: "has updates" },
+						related: { label: "has relations" },
+						linked: { describe: "It has relations or is in a series." },
+						nextPlanned: { label: "its series' next occurrence is planned" },
+						seriesCut: { describe: "Its series is long and shown in part." },
+						seriesWhole: { describe: "Its series is long and shown whole." },
 					},
 					forms: ["task", "task-related"],
 				},
@@ -242,9 +276,9 @@ export const ui = declarePlugin({
 		stall: { ...revertible(previewed("Marks a task you're working on stalled.")), label: "Mark stalled", on: ROWS, when: { ...OPEN, state: "working", stalling: true }, icon: "hourglass", key: "shift+p", group: "flow" },
 		settle: { ...revertible(previewed("Marks the task done: it moves to Settled. Reopen (reopen) brings it back. On a repeating task set to After I settle the last one, it dates the next occurrence.")), label: "Settle", on: ROWS, when: { ...OPEN, state: UNSETTLED }, icon: "check", key: "s", group: "flow" },
 		// A repeating task's newest copy: settled, with no next copy.
-		"settle-stop": { ...previewed("Settles an occurrence of a repeating task and stops its series: it ends with its newest occurrence (a series of one becomes a plain task). Changing the rule later lets it go on."), label: "Settle and stop repeating", on: ROWS, when: { ...OPEN, settleStop: true }, icon: "check-check", group: "flow" },
+		"settle-stop": { ...previewed("Settles it and ends its repeating series here. A series of one becomes a plain task; changing the rule later lets it go on."), label: "Settle and stop repeating", on: ROWS, when: { ...OPEN, settleStop: true }, icon: "check-check", group: "flow" },
 		// An occurrence made ahead of its time: Scheduled until it would have appeared.
-		"schedule-for-its-time": { ...revertible(previewed("Schedule for its time: schedules an occurrence of a repeating task made ahead of its time (Make now, or a long Appears) until it would have appeared, keeping its number, date and everything added to it.")), label: "Schedule for its time", on: ROWS, when: { ...OPEN, itsTime: true }, icon: "calendar-clock", group: "flow" },
+		"schedule-for-its-time": { ...revertible(previewed("Schedules an occurrence made ahead of its time until it would have appeared. It keeps its number, date and everything added to it.")), label: "Schedule for its time", on: ROWS, when: { ...OPEN, itsTime: true }, icon: "calendar-clock", group: "flow" },
 		snooze: { ...view("Schedules the task out of sight until a time of your own, coming back to To do or the Inbox."), label: "Schedule…", on: ROWS, when: { ...OPEN, state: ["inbox", "todo", "working", "stalled", "snoozed"] }, opens: "snooze", alternates: SNOOZE_CHOICE_IDS.map((id) => `snooze:${id}`), icon: "calendar-clock", key: "z", group: "flow" },
 		...Object.fromEntries(SNOOZE_CHOICE_IDS.map((id) => [`snooze:${id}`, { ...revertible(previewed("Schedules the task out of sight until this time.")), label: SNOOZE_LABELS[id], icon: "calendar-clock" } satisfies ActionDefinition])),
 		watch: { ...view("Moves the task to Watching: who it waits on and when to check in."), label: "Watch…", on: ROWS, when: OPEN, opens: "watch", icon: "eye", key: "w", group: "flow" },
@@ -270,7 +304,7 @@ export const ui = declarePlugin({
 		"delete-early": {
 			effect: "destructive",
 			preview: true,
-			describe: "Delete on the newest occurrence of a repeating task made ahead of its time: deletes it, and its date comes round again, making a fresh occurrence with its number, copied from the one before, when its time comes. What was added to it goes; schedule-for-its-time keeps it instead.",
+			describe: "Deletes an occurrence made ahead of its time; a fresh one comes on its date. It has its number and is copied from the one before; what was added to this one goes, and schedule-for-its-time keeps it instead.",
 			label: "Delete",
 			on: ROWS,
 			when: { freesDate: true },
@@ -282,30 +316,33 @@ export const ui = declarePlugin({
 		// ── the Tasks screen ──
 		// The map gives agents a describe's first sentence: a subtask is a new task with a parent, by the relation's id.
 		"new-task": { ...view('Adds a task; a subtask of X takes Related {"parent": "<the person\'s words for X>"}, with no read to find X. It opens the New task dialog, whose Save adds the task.'), label: "New task", on: "toolbar:tasks", opens: "task", icon: "plus", primary: true, key: "n" },
-		"show-older": { ...view("The Older section's button: shows 100 more of the settled and archived tasks the list leaves out (it shows the most recent ones)."), label: "Show {count} more", on: "page:tasks", icon: "chevrons-down" },
+		"show-older": { ...view("Shows 100 more of the older settled and archived tasks the list leaves out."), label: "Show {count} more", on: "page:tasks", icon: "chevrons-down" },
 		// ── a task's drawer ──
 		"add-update": { ...previewed("Adds an update to the task, its text as `text`. On a stalled task it is the next step: the task moves back to Working on."), label: "Add update", on: DETAILS, text: true, icon: "send-horizontal" },
-		"edit-update-text": { ...revertible(write("Changes an update's text to `text`.")), label: "Edit", on: DETAILS, text: true, icon: "pencil", key: "e" },
+		"edit-update-text": { ...revertible(write("Changes an update's text to `text`.")), label: "Edit", on: DETAILS, when: { updates: true }, text: true, icon: "pencil", key: "e" },
 		// Its times are the person's to correct, in the Updates dialog.
 		"edit-update": { ...view("Opens an update to change its text and times."), agent: false },
 		"update-back": { ...view(), agent: false },
-		"delete-update": { effect: "destructive", label: "Delete", on: DETAILS, confirm: "Delete this update?", icon: "trash-2", tone: "destructive" },
-		// Following a relation selects that task.
-		"open-task": { ...view(), label: "Go to this task", on: DETAILS, icon: "arrow-up-right" },
+		"delete-update": { effect: "destructive", label: "Delete", on: DETAILS, when: { updates: true }, confirm: "Delete this update?", icon: "trash-2", tone: "destructive" },
+		// Following a relation, or an occurrence of its series, selects that task: the person's way
+		// around their screen, like showing more or less of a series. An agent reads a row by its id.
+		"open-task": { ...view(), agent: false, label: "Go to this task", on: DETAILS, when: { linked: true }, icon: "arrow-up-right" },
 		"new-related": { ...view("Opens the New task dialog related to the drawer's task."), agent: false },
 		"add-related": { ...view("A relation section's Add button: opens the Related picker there."), agent: false },
-		unrelate: { ...write("Removes one relation of the drawer's task: `item` is the row of its relation section (`rel:<id>@<key>`), `list` that section."), label: "Remove relation", on: DETAILS, icon: "unlink", key: "x" },
-		"series-make-next": { ...write("Makes the next occurrence of the drawer task's repeating series now, ahead of its date (still due on it); the series' next date moves on. Not while the next waits on settling the newest occurrence."), label: "Make now", on: DETAILS, icon: "plus" },
-		"series-all": { ...view(), label: "Show all {count}", on: DETAILS, icon: "chevrons-up-down" },
-		"series-fewer": { ...view(), label: "Show fewer", on: DETAILS, icon: "chevrons-down-up" },
+		unrelate: { ...write("Removes one of the task's relations. `item` is the row of its relation section (`rel:<id>@<key>`), `list` that section."), label: "Remove relation", on: DETAILS, when: { related: true }, icon: "unlink", key: "x" },
+		"series-make-next": { ...write("Makes its series' next occurrence now, ahead of its date. It is still due on that date, and the series' next date moves on."), label: "Make now", on: DETAILS, when: { nextPlanned: true }, icon: "plus" },
+		"series-all": { ...view(), agent: false, label: "Show all {count}", on: DETAILS, when: { seriesCut: true }, icon: "chevrons-up-down" },
+		"series-fewer": { ...view(), agent: false, label: "Show fewer", on: DETAILS, when: { seriesWhole: true }, icon: "chevrons-down-up" },
 		"go-to-task": view("Selects task `id` in the list (a toast's Show)."),
 		// ── dialogs and toasts ──
 		save: revertible(previewed("The dialog's main button: saves it.")),
 		undo: write(),
 		// ── Settings ──
-		// The label editor's Save asks only when values would come off tasks, so it stays the person's for now.
-		"new-label": { ...view("Opens the New label dialog."), agent: false, label: "New label", on: "page:labels", icon: "tag", primary: true },
-		"edit-label": { ...view("Opens the label editor."), agent: false, label: "Edit", on: "rows:labels", icon: "pencil", key: "e", inline: true },
+		"new-label": { ...view("Adds a label tasks can carry."), label: "New label", on: "page:labels", opens: "label", icon: "tag", primary: true },
+		"edit-label": { ...view("Changes a label: its name, values and colors."), label: "Edit", on: "rows:labels", opens: "label", icon: "pencil", key: "e", inline: true },
+		// The label editor's Save, and the one that asks first: saving would take values off tasks.
+		"save-label": { ...revertible(previewed("The label editor's Save.")), when: { loses: false } },
+		"save-label-losing": { ...revertible(previewed("The label editor's Save when tasks lose their value of the label: it asks first.")), when: { loses: true }, confirm: "Tasks lose their value of this label. Save anyway?" },
 		"delete-label": { effect: "destructive", label: "Delete", on: "rows:labels", confirm: "Delete this label and remove it from every task?", icon: "trash-2", tone: "destructive" },
 		"new-relation-type": { ...view("Adds a way tasks relate."), label: "New relation type", on: "page:labels", opens: "relationType", icon: "link" },
 		"edit-relation-type": { ...view("Renames a relation type."), label: "Edit", on: "rows:relation-types", opens: "relationType", icon: "pencil", key: "e", inline: true },
@@ -316,7 +353,17 @@ export const ui = declarePlugin({
 		"task-edit": { agent: false },
 		relate: { agent: false },
 		updates: { agent: false },
-		label: { agent: false },
+		label: {
+			title: "{title}",
+			forms: ["label", "label-values", "label-color"],
+			submit: ["save-label", "save-label-losing"],
+			facts: {
+				text: { label: "Type is Text" },
+				ownColors: { label: "Colors is Each value its own color" },
+				several: { label: "it has two values or more" },
+				loses: { label: "tasks would lose their value of the label" },
+			},
+		},
 		snooze: { title: "Schedule {task}", forms: ["snooze"], submit: "save" },
 		watch: { title: "{title}", forms: ["watch"], submit: "save", facts: { reminders: { label: "Check in isn't No reminders" }, checkIn: { describe: "It is a check-in on a task being watched." } } },
 		relationType: { title: "{title}", forms: ["relationType"], submit: "save" },
@@ -347,7 +394,7 @@ export const ui = declarePlugin({
 			effect: "view",
 			fields: {
 				name: { label: "Name", type: "text" },
-				state: { label: "Workflow", type: "select", options: NEW_STATES, describe: "Where it starts: the Inbox unless said otherwise." },
+				state: { label: "Workflow", type: "select", options: NEW_STATES },
 				due: { label: "Due", type: "datetime" },
 				repeat: { label: "Repeats", type: "recurrence", none: "Doesn't repeat" },
 				repeatFrom: { label: "Next one", type: "select", options: REPEAT_FROM, when: { repeats: true } },
@@ -372,9 +419,25 @@ export const ui = declarePlugin({
 		},
 		"update-new": { effect: "view", agent: false },
 		"update-edit": { effect: "view", agent: false },
-		label: { effect: "view", agent: false },
-		"label-values": { effect: "view", agent: false },
-		"label-color": { effect: "view", agent: false },
+		// The label editor: what it is, its values (a text label's), and how it is colored.
+		label: { effect: "view", fields: { name: { label: "Name", type: "text" }, type: { label: "Type", type: "select", options: LABEL_TYPES } } },
+		"label-values": {
+			effect: "view",
+			when: { text: true },
+			fields: {
+				values: { label: "Values", type: "options", describe: "All its values, in order, as texts. One left out comes off the tasks that have it." },
+				freeform: { label: "Allow free-form values", type: "switch" },
+			},
+		},
+		"label-color": {
+			effect: "view",
+			fields: {
+				valueColors: { label: "Colors", type: "select", options: LABEL_COLORS, when: { text: true } },
+				// "Label color" on a text label, else "Color".
+				color: { label: "{color}", type: "color", when: { ownColors: false } },
+				shades: { label: "Intensity", type: "select", options: LABEL_SHADES, when: { text: true, ownColors: false, several: true } },
+			},
+		},
 		relationType: { effect: "view", fields: { name: { label: "Name", type: "text" }, inverse: { label: "From the other task", type: "text", describe: "How it reads from the other task; empty when it reads the same both ways." } } },
 		stall: {
 			effect: "write",
