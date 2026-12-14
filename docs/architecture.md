@@ -553,8 +553,7 @@ only opens a dialog, which would cost an agent two approvals; so the field is th
 and `resume` open the same dialogs without asking. Dialog forms (`task-draft`, `relate`, `snooze`,
 `watch`, `update-new`, `update-edit`, `label`, `label-values`, `label-color`, `relationType`) are
 `view`: drafts until Save. The drawer's `task` and Settings' `stall` and `dueSoon` are `write`. The New task
-and Edit dialogs' form is `task-draft`, apart from the drawer's `task`. No action is `agent:
-false`.
+and Edit dialogs' form is `task-draft`, apart from the drawer's `task`.
 
 What a name doesn't tell an agent is declared too, and ToolBelt's map of OnTrack gives it. The
 Related field of `task-draft` and `task-related` has a `describe` (`RELATIONS`): what a relation
