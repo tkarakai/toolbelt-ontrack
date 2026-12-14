@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- OnTrack now tells ToolBelt exactly what its screens offer, and agents connected to ToolBelt learn OnTrack from that instead of from what its screens happened to show: which tasks offer each action (by a task's state and whether it is archived, accepted, repeating and so on), the fields of the New task, Schedule and Watch windows, and what a task's drawer takes. ToolBelt checks every OnTrack screen against it. Needs a ToolBelt newer than 0.34.1.
+- OnTrack now tells ToolBelt exactly what its screens offer, and agents connected to ToolBelt learn OnTrack from that instead of from what its screens happened to show: which tasks offer each action (by a task's state and whether it is archived, accepted, repeating and so on), the fields of the New task, Schedule and Watch windows, and what a task's drawer takes. ToolBelt checks every OnTrack screen against it. Needs ToolBelt 0.35.0 or newer.
 - Agents have one way to make each change: they set a task's fields in its drawer, relate tasks with its Related field and add an update with its text. The Edit, Relate and Updates windows are for you. Agents create and edit labels in Settings as before; when an edit would take a value off tasks, you are asked first.
 
 ## 0.33.1 — 2026-12-14
