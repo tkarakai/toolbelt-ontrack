@@ -3,11 +3,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, PREVIEW_LIMITS, type PluginMessage } from "@toolbelt/sdk";
 import { fakeHost } from "@toolbelt/sdk/testing";
-import { WORKFLOW_ACTIONS } from "../src/declarations";
+import { RELATIONS, WORKFLOW_ACTIONS } from "../src/declarations";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { moment } from "../src/preview";
-import { friendlyDue } from "../src/ui";
+import { friendlyDue, relatedKeys } from "../src/ui";
 
 const START = new Date(2026, 10, 14, 12, 0).getTime(); // Saturday noon
 const AGENT = "agent:s1:screen:tasks";
@@ -59,6 +59,24 @@ const workflow = (id: number) => {
 	const field = form.fields.find((f: any) => f.id === "state");
 	return field.options.find((o: any) => o.value === field.value).label as string;
 };
+
+test("what a subtask and the other relations are is declared for agents, by relation type id", async () => {
+	await start();
+	const { actions, forms } = host!.declarations;
+	// The Related field of the New task dialog and of the drawer says what its relations mean; agents may still fill it.
+	expect(forms["task-draft"]).toEqual({ effect: "view", fields: { related: { describe: RELATIONS } } });
+	expect(forms["task-related"]).toEqual({ effect: "write", fields: { related: { describe: RELATIONS } } });
+	// It names relation types by the keys the Related field takes (a type's id, "~" for its other side), which stay when the person renames a type.
+	const keys = relatedKeys(seed()).map((k) => k.key);
+	const named = [...RELATIONS.matchAll(/(~?\w+) makes /g)].map((m) => m[1]!);
+	expect(named).toEqual(["parent", "~parent", "~blocks", "blocks", "supersedes", "~supersedes"]);
+	for (const key of named) expect(keys).toContain(key);
+	// ToolBelt's map gives 400 characters of a field's describe, and the first sentence of an action's, up to 110.
+	expect(RELATIONS.length).toBeLessThanOrEqual(400);
+	const first = (actions["new-task"] as any).describe.split(/(?<=[.!?])\s/)[0];
+	expect(first).toBe('Adds a task; a subtask of X takes Related {"parent": "<the person\'s words for X>"}, with no read to find X.');
+	expect(first.length - 1).toBeLessThanOrEqual(110);
+});
 
 test("the previewed actions and the person-only Workflow field are declared", async () => {
 	await start();

@@ -77,7 +77,8 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 	unarchive: revertible(write()),
 	delete: { effect: "destructive", preview: true },
 	"delete-early": { effect: "destructive", preview: true, describe: "Delete on the newest occurrence of a repeating task made ahead of its time: deletes it, and its date comes round again, making a fresh occurrence with its number, copied from the one before, when its time comes. What was added to it goes; schedule-for-its-time keeps it instead." },
-	"new-task": view("Opens the New task dialog."),
+	// The map gives agents a describe's first sentence: a subtask is a new task with a parent, by the relation's id.
+	"new-task": view('Adds a task; a subtask of X takes Related {"parent": "<the person\'s words for X>"}, with no read to find X. It opens the New task dialog, whose Save adds the task.'),
 	"new-related": view("Opens the New task dialog related to the drawer's task: `key` is the Related key picked on that task, `text` (optional) the new task's name."),
 	// ── updates ──
 	"edit-update-text": revertible(write("Changes the update's text to `text` (the drawer's timeline). Change times… (edit-update) opens the editor instead.")),
@@ -110,6 +111,14 @@ export const ACTIONS: Record<string, ActionDeclaration> = {
 export const WORKFLOW_ACTIONS =
 	"change the workflow with the task's actions: work, accept, inbox, done, stall, unstall, snooze:3h, snooze:evening, snooze:tomorrow, snooze:monday or snooze (a time of your own), watch, wake, unwatch, settle, settle-stop, schedule-for-its-time (an occurrence made ahead of its time, until it would have appeared) and reopen. A task's repeat is the drawer's Repeats, Next one (repeatFrom), Appears (repeatLead) and Subtasks (repeatSubtasks: copy, or none to start each occurrence without subtasks) fields: its series' rule, the same on every occurrence; Doesn't repeat stops it. Occurrences are made when their date comes.";
 
+/**
+ * What the Related field's relations mean, for agents: the map lists them by name only, and a name
+ * doesn't say which task becomes whose subtask. By relation type id (the person can rename the
+ * types; the map gives an id next to a name that differs), for the built-in types that have a meaning.
+ */
+export const RELATIONS =
+	"A relation links this task to another, given in the person's words for it with no read to find it: parent makes this task a subtask of it, ~parent makes it a subtask of this task, ~blocks makes this task wait for it, blocks makes it wait for this task, supersedes makes this task replace it, ~supersedes makes it replace this task.";
+
 /** Dialog forms edit a draft until Save (`view`); the drawer and Settings save as they change. */
 export const FORMS: Record<string, FormDeclaration> = {
 	// Choosing Scheduled or Watching in the drawer's Workflow field only opens a dialog (two
@@ -119,8 +128,8 @@ export const FORMS: Record<string, FormDeclaration> = {
 		fields: { state: { agent: false, describe: WORKFLOW_ACTIONS } },
 	},
 	// The drawer's Add relationship: the Related field on its own, saved as it changes.
-	"task-related": { effect: "write" },
-	"task-draft": { effect: "view" },
+	"task-related": { effect: "write", fields: { related: { describe: RELATIONS } } },
+	"task-draft": { effect: "view", fields: { related: { describe: RELATIONS } } },
 	relate: { effect: "view" },
 	snooze: { effect: "view" },
 	watch: { effect: "view" },
