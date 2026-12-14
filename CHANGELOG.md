@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.33.1 — 2026-12-14
 - Agents connected to ToolBelt, the Assistant included, more often create a subtask in one step when you ask for one ("add ordering the catering as a subtask of the team offsite"), instead of first searching for the other task (and then copying that task's labels onto the new one). OnTrack now tells them what its relations mean (Parent makes the new task a subtask of the task named, Needs makes it wait for it) and that the other task goes by your words for it. The relations' meanings reach agents on a ToolBelt newer than 0.34.0; nothing changes on your screens.
 - The `ontrack-tasks` skill reads OnTrack's map (`toolbelt map ontrack`) once per session to learn its actions, the fields of their dialogs and the values each label takes. A ToolBelt that has the map leaves those out of what it prints for a task or a list; on an older ToolBelt the skill finds them there, as before. Copy the template into your agent's skills folder again to get it.
 
