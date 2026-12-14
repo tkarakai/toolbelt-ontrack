@@ -394,7 +394,7 @@ export const ui = declarePlugin({
 			effect: "view",
 			fields: {
 				name: { label: "Name", type: "text" },
-				state: { label: "Workflow", type: "select", options: NEW_STATES },
+				state: { label: "Workflow", type: "select", options: NEW_STATES, describe: "Where it starts: the Inbox unless said otherwise." },
 				due: { label: "Due", type: "datetime" },
 				repeat: { label: "Repeats", type: "recurrence", none: "Doesn't repeat" },
 				repeatFrom: { label: "Next one", type: "select", options: REPEAT_FROM, when: { repeats: true } },
