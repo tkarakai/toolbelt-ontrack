@@ -184,7 +184,7 @@ const ROWS = "rows:tasks";
 const DETAILS = "details:tasks";
 
 export const ui = declarePlugin({
-	purpose: "Tasks the person manages: an Inbox to review, To do, Working on, Scheduled, Watching, Stalled and Settled. A shopping list, a reminder, a chore or a note to self is a task here.",
+	purpose: "Tasks you manage yourself: an Inbox to review, To do, Working on, Scheduled, Watching, Stalled and Settled, repeating tasks, colored labels, due dates and related tasks.",
 	surfaces: {
 		"screen:tasks": {
 			purpose: "Every task, in a section per workflow state; a task's drawer holds its fields, relations and updates.",
