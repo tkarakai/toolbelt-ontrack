@@ -528,7 +528,18 @@ and `resume` open the same dialogs without asking. Dialog forms (`task-draft`, `
 `watch`, `update-new`, `update-edit`, `label`, `label-values`, `label-color`, `relationType`) are
 `view`: drafts until Save. The drawer's `task` and Settings' `stall` and `dueSoon` are `write`. The New task
 and Edit dialogs' form is `task-draft`, apart from the drawer's `task`. No action is `agent:
-false`. Toolbelt rejects a render that uses an undeclared id; the tests fail on any.
+false`.
+
+What a name doesn't tell an agent is declared too, and ToolBelt's map of OnTrack gives it. The
+Related field of `task-draft` and `task-related` has a `describe` (`RELATIONS`): what a relation
+is, that the other task goes by the person's words for it with no read to find it, and what each
+built-in type does (`parent` makes this task a subtask of the other, `~blocks` makes it wait for
+it). `new-task`'s `describe` starts with how a subtask is made (`Related {"parent": …}` in the
+same call), because the map gives an action's first sentence, at most 110 characters. Both name
+relation types by id (`parent`, `~parent`), never by name: the person can rename a type, the id
+stays, ToolBelt takes a tag by either, and the map prints the id beside a name that differs.
+These texts were chosen by measuring a local model (the host's `evals/agent-models`,
+`one-call-subtask*`): reword them with a run of those cases, not by taste. Toolbelt rejects a render that uses an undeclared id; the tests fail on any.
 
 **Approval previews.** The moves (`work`, `accept`, `inbox`, `done`, `wake`, `unwatch`, `reopen`,
 `unstall`, `stall`, `settle`), `settle-stop`, `schedule-for-its-time`, the Schedule menu's times, `add-update`, `delete`,
