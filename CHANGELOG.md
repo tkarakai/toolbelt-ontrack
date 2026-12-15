@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.36.0 — 2026-12-15
 - Relation types read from the task that has the relation: Parent / Child is now **Child of** / **Parent of**, so "#23 Child of #12" says what it means. On a task's page the sections still read Parent and Children: each side of a relation type can be shown under a short name of its own ("called"). A Parent / Child type you renamed keeps your names.
 - A relation type can say **When to use** it, in a sentence written from the task that has it (optional). It shows in Settings and tells agents when to choose it. New installs start with one for each relation type they come with.
 - A relation type can limit how many tasks each side takes: one or many (many is the default). "Duplicate of" can take one original while an original has many duplicates; one that reads the same both ways can pair tasks up. Adding one more is refused, naming the one there, and the Related picker shows such tasks as unavailable ("Has its Parent"). Child of keeps its one Parent and Needed for stays unlimited; built-in limits can't change.
