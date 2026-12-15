@@ -50,6 +50,12 @@ export const targetOf = (name: string, task: Pick<Task, "accepted">): TaskState 
 export const WORKFLOW_ACTIONS =
 	"change the workflow with the task's actions: work, accept, inbox, done, stall, unstall, snooze:3h, snooze:evening, snooze:tomorrow, snooze:monday or snooze (a time of your own), watch, wake, unwatch, settle, settle-stop, schedule-for-its-time (an occurrence made ahead of its time, until it would have appeared) and reopen. A task's repeat is the drawer's Repeats, Next one (repeatFrom), Appears (repeatLead) and Subtasks (repeatSubtasks: copy, or none to start each occurrence without subtasks) fields: its series' rule, the same on every occurrence; Doesn't repeat stops it. Occurrences are made when their date comes.";
 
+/**
+ * What else a task is, for agents. Asked to start a shopping list, a small model otherwise looks
+ * for a plugin of that kind, asks whether it should be a task or what goes on it, or makes a label.
+ */
+export const KEPT_AS_A_TASK = "Starting or keeping a list (shopping, packing, reading) means adding one task named for the list, now and empty. A reminder, a note to self or an idea is one task too.";
+
 /** What the Related field's relations mean, for agents: a name doesn't say which task becomes whose subtask. */
 export const RELATIONS =
 	"A relation links this task to another, given in the person's words for it with no read to find it: parent makes this task a subtask of it, ~parent makes it a subtask of this task, ~blocks makes this task wait for it, blocks makes it wait for this task, supersedes makes this task replace it, ~supersedes makes it replace this task.";
@@ -172,11 +178,9 @@ export type DrawerFacts = { updates?: boolean; related?: boolean; linked?: boole
  * and its drawer shows the fields they call for.
  */
 export function taskFacts(task: Task, stallOn: boolean, offers: Offers = {}, extras: RowExtras = {}, drawer: DrawerFacts = {}): Facts {
-	// Accepted follows the state where the state decides it: never in the Inbox, always once taken on.
-	const accepted = task.state === "inbox" ? false : task.state === "snoozed" || task.state === "settled" ? !!task.accepted : true;
 	const flags = {
 		archived: !!task.archived,
-		accepted,
+		accepted: !!task.accepted,
 		unread: !!task.unread,
 		stalling: stallOn,
 		settleStop: !!offers.settleStop,
@@ -227,7 +231,7 @@ export const ui = declarePlugin({
 					facts: {
 						state: { values: STATE_CHOICES },
 						archived: {},
-						accepted: { describe: "The person took it on: it comes back to To do, not the Inbox." },
+						accepted: { describe: "The person took it on: a scheduled or settled task comes back to To do when accepted, to the Inbox when not." },
 						unread: {},
 						stalling: { describe: "Stalling is on in Settings." },
 						settleStop: { describe: "The newest occurrence of a series that can end here." },
@@ -264,7 +268,7 @@ export const ui = declarePlugin({
 	actions: {
 		// ── a task's row, in the order its menu shows them: the state machine (TRANSITIONS in lifecycle.ts) first ──
 		work: { ...revertible(previewed("Starts working on the task: it moves to Working on.")), label: "Start working on it", on: ROWS, when: { ...OPEN, state: ["inbox", "todo"] }, icon: "play", key: "p", inline: true, group: "flow" },
-		accept: { ...revertible(previewed("Accepts the task: it moves to To do, reviewed and taken on but not started.")), label: "Accept", on: ROWS, when: { ...OPEN, state: ["inbox", "snoozed", "settled"], accepted: false }, icon: "list-todo", key: "t", inline: true, group: "flow" },
+		accept: { ...revertible(previewed("Accepts the task: it moves to To do, reviewed and taken on but not started.")), label: "Accept", on: ROWS, when: [{ ...OPEN, state: "inbox" }, { ...OPEN, state: ["snoozed", "settled"], accepted: false }], icon: "list-todo", key: "t", inline: true, group: "flow" },
 		done: { ...revertible(previewed("Stops working on it for now: back to To do. It doesn't finish the task; Settle does.")), label: "Done for now", on: ROWS, when: { ...OPEN, state: "working" }, icon: "list-todo", key: "p", inline: true, group: "flow" },
 		wake: { ...revertible(previewed("Ends the schedule now: back to To do, or to the Inbox if it wasn't accepted.")), label: "Bring back now", on: ROWS, when: { ...OPEN, state: "snoozed" }, icon: "calendar-x", key: "p", inline: true, group: "flow" },
 		unwatch: { ...revertible(previewed("Stops watching it: back to To do.")), label: "Stop watching", on: ROWS, when: { ...OPEN, state: "watching" }, icon: "eye-off", key: "p", inline: true, group: "flow" },
@@ -283,7 +287,7 @@ export const ui = declarePlugin({
 		...Object.fromEntries(SNOOZE_CHOICE_IDS.map((id) => [`snooze:${id}`, { ...revertible(previewed("Schedules the task out of sight until this time.")), label: SNOOZE_LABELS[id], icon: "calendar-clock" } satisfies ActionDefinition])),
 		watch: { ...view("Moves the task to Watching: who it waits on and when to check in."), label: "Watch…", on: ROWS, when: OPEN, opens: "watch", icon: "eye", key: "w", group: "flow" },
 		// Un-accepting: rare, so it has no key; the ⋯ menu, the drawer's Workflow and drags do it.
-		inbox: { ...revertible(previewed("Sends the task back to the Inbox, as not reviewed yet.")), label: "Back to Inbox", on: ROWS, when: { ...OPEN, state: ["todo", "working", "stalled", "snoozed", "settled"], accepted: true }, icon: "inbox", group: "flow" },
+		inbox: { ...revertible(previewed("Sends the task back to the Inbox, as not reviewed yet.")), label: "Back to Inbox", on: ROWS, when: [{ ...OPEN, state: ["todo", "working", "stalled"] }, { ...OPEN, state: ["snoozed", "settled"], accepted: true }], icon: "inbox", group: "flow" },
 		// Both go into the details drawer when it's showing; otherwise they open a dialog. Agents set a task's fields in its drawer.
 		edit: { ...view("Opens the Edit dialog."), agent: false, label: "Edit", on: ROWS, icon: "pencil", key: "e", group: "edit", focus: "name" },
 		// Its own id, a view: it goes to the drawer's composer (add-update, which takes the text and
@@ -393,7 +397,7 @@ export const ui = declarePlugin({
 		"task-draft": {
 			effect: "view",
 			fields: {
-				name: { label: "Name", type: "text" },
+				name: { label: "Name", type: "text", describe: KEPT_AS_A_TASK },
 				state: { label: "Workflow", type: "select", options: NEW_STATES, describe: "Where it starts: the Inbox unless said otherwise." },
 				due: { label: "Due", type: "datetime" },
 				repeat: { label: "Repeats", type: "recurrence", none: "Doesn't repeat" },

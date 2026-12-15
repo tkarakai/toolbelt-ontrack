@@ -20,8 +20,6 @@ test("the declaration holds together, with a surface for each screen of the mani
 test("a task's facts call for exactly the moves the state machine allows from its state", () => {
 	for (const state of STATES)
 		for (const accepted of [false, true]) {
-			// The state decides accepted where it can: never in the Inbox, always once taken on.
-			if ((state === "inbox" && accepted) || (["todo", "working", "stalled", "watching"].includes(state) && !accepted)) continue;
 			for (const stalling of [false, true]) {
 				const t = task(state, accepted);
 				const moves = ui.offers("tasks", taskFacts(t, stalling)).filter((id) => id in MOVES);
@@ -32,6 +30,29 @@ test("a task's facts call for exactly the moves the state machine allows from it
 				expect(moves.length).toBe(allowed.length);
 			}
 		}
+});
+
+test("Accept and Back to Inbox are offered by the same rows as when accepted followed the state", () => {
+	// How the accepted fact was worked out before it became the task's own flag: never in the
+	// Inbox, always once taken on, the flag itself only in Scheduled and Settled. Each action then
+	// had one rule over that fact; now each says its two cases as a list of rules over the flag.
+	const followed = (t: Task) => (t.state === "inbox" ? false : t.state === "snoozed" || t.state === "settled" ? !!t.accepted : true);
+	const before = (t: Task) => ({
+		accept: !t.archived && ["inbox", "snoozed", "settled"].includes(t.state) && !followed(t),
+		inbox: !t.archived && ["todo", "working", "stalled", "snoozed", "settled"].includes(t.state) && followed(t),
+	});
+	let rows = 0;
+	for (const state of STATES)
+		for (const accepted of [false, true])
+			for (const archived of [false, true]) {
+				const t = { ...task(state, accepted), ...(archived && { archived: true }) } as Task;
+				const facts = taskFacts(t, true);
+				expect(!!facts.accepted).toBe(accepted);
+				const offers = ui.offers("tasks", facts);
+				expect({ state, accepted, archived, accept: offers.includes("accept"), inbox: offers.includes("inbox") }).toEqual({ state, accepted, archived, ...before(t) });
+				rows++;
+			}
+	expect(rows).toBe(STATES.length * 4);
 });
 
 test("an archived task offers only what an archived task can do", () => {
