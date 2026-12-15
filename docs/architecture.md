@@ -188,7 +188,8 @@ an update directly is asked once. `edit` focuses the name.
 Both open their dialogs when the host sends them instead (the window too narrow for the drawer).
 
 The Related field (`related`, in the drawer's `task-related` form and the New task dialog) is a `tags` field whose keys
-are the relation types and their inverses (`~<type>`), `multiple` except Parent, and whose values
+are the relation types and their inverses (`~<type>`), labeled as this task relates (Child of,
+Parent of), `multiple` unless that side takes one task (`takesOne`), and whose values
 are tasks as `#<id> <name>` (`relatedKeys`, `relatedEntries`, `relatedId`). It is declared to add
 to the task's Related list (`adds: "related"`), so in the drawer `ui.form` draws it
 `addOnly`: only its Add button, labeled *Add relationship* and filled (`add`), alone on its line
@@ -206,8 +207,8 @@ description or an update 5, the same parent or, for Parent, the grandparent 3, d
 or after (Needed for) 2, already having subtasks (Parent) or in the Inbox with no parent (Child)
 2, made within ten minutes 2, each shared label value 1; the best five scoring 3 or more, the
 reason being the top one or two) and `unavailable` (`unavailableFor`: what the key holds already,
-and Parent/Child loops). The New task dialog's keys name the catalog only. Each pick arrives on its own as `[{ key, value }]` and `addRelations` makes it (a
-relation the task already has stays; a new Parent replaces the old one), one Undo for the
+Parent/Child loops, and tasks whose own side takes one and has it: *Has its Parent*). The New task dialog's keys name the catalog only. Each pick arrives on its own as `[{ key, value }]` and `addRelations` makes it (a
+relation the task already has stays; one over a limit is refused, never replacing), one Undo for the
 change; an agent setting the field adds each tag it names. In the New task dialog the field
 keeps its pills, as the dialog's draft. `relate` focuses it (`focus: "related"`); the Relate dialog
 remains for narrow windows. With
@@ -218,11 +219,38 @@ named the typed search (`text`), its Related holding the drawer's task under the
 `NewTaskStart.from` remembers the drawer's task, so Save keeps it selected instead of landing on
 the new task.
 
+A relation type is named from the task holding it: `name` is how that task relates to the other
+(Child of, Supersedes, Needed for), `inverse` how the other relates back (Parent of); a type that
+reads the same both ways (Related to) has `inverse` equal to `name` (`readsBothWays`). Optional
+`called` and `inverseCalled` are what each task calls the other on its page (Parent, Children:
+`calledFrom`, else the names): the drawer's section titles, history's field names and the
+preview's chips use them, while the Related keys, the Relate dialog and the vocabulary use the
+names, which read as sentences ("Child of #12"). `use` is When to use, written from the holding
+task; it reaches agents with the holding side's key and shows in Settings. `one` and
+`inverseOne` are the limits: a task holds the type to one other task at most, or is held by one
+at most (reading the same both ways, `one` pairs tasks up). `relate` refuses one more over a
+limit from either side, naming the one there (`partnersOf`), and never replaces it.
+
+The relation type dialog (`relationTypeDialog`, its draft `RelationTypeDraft`) is one sentence
+per task, top to bottom: the `relationType` form (name, To how many, Called on this task, When to
+use, Reads the same both ways) and `relationType-other` (Relates back as, To how many, Called on
+the other task), left out while it reads the same both ways; then what it will read like
+(`relationTypeExample`, Markdown) in a titled card, How it reads, which ToolBelt 0.38 draws as
+a dialog section (a box before). A built-in type's counts and the switch aren't drawn (fact
+`builtIn`); a line says its limits instead. Tightening a limit tasks are over
+(`relationConflicts`) adds a `relationType-keep` form, titled Over the new limit, one select per task over it (`agent:
+false`), whose choice is the relation it keeps (the first, unchosen), and Save becomes *Save and
+remove N relations*. `saveRelationType` removes the rest in the same change, offered with Undo.
+The host's sentence rows and an animated height for the switch are still to come (Toolbelt);
+until then the sentences are stacked fields.
+
 `BUILT_IN_RELATIONS` in `src/model.ts` names the relation types code relies on: `parent`
 (subtasks: `parentOf`, `setParent`, `forest`, the settled count, "All subtasks are settled"),
-`blocks`, read Needs / Needed for (`afterSettle`: "Ready" once everything a task needs is settled). A repeating task's occurrences aren't related: they name their
+read Child of / Parent of and called Parent / Children, one Parent per task;
+`blocks`, read Needed for / Needs (`afterSettle`: "Ready" once everything a task needs is settled), unlimited. A repeating task's occurrences aren't related: they name their
 series (see [Repeating tasks](#repeating-tasks)). `deleteRelationType` refuses them, Settings offers them
-only Edit, and `parseData` adds back one that's missing.
+only Edit, `saveRelationType` keeps their limits and refuses making them read the same both ways,
+and `parseData` adds back one that's missing and puts their limits back.
 
 The drawer's `relationCards` gives every relation the task has a section, by Related key
 (`sectionKeys`: `parent`, `~parent`, `~blocks`, `blocks`, then the other types in Settings order,
@@ -658,10 +686,11 @@ Dec 2 at 9:00 AM"), Archived, Name, Due (a date, never "Today": records are read
 Repeats (the rule in words, what it counts from, how early copies appear, "continued by #58";
 recorded without a way back),
 each label by its name ("Priority: High → Urgent", one record per task, so a label edit or delete
-reports a record for every task it touched), each relation by how this task reads it ("Parent",
-"Child"; a relation is recorded on both tasks), Update (added, edited, deleted text), and on
+reports a record for every task it touched), each relation by what this task calls the other ("Parent",
+"Children"; a relation is recorded on both tasks), Update (added, edited, deleted text), and on
 Settings rows a label's Name, Values, Colors, Color, Intensity, Allow free-form values and Type
-and a relation type's Name and From the other task. Added and removed tasks, labels and relation
+and a relation type's Name, The other way, Called on this task, Called on the other task, When to
+use and How many. Added and removed tasks, labels and relation
 types are `add`/`remove` records. When nothing else changed on the task the event names, its
 Unread or Position ("2 of 5 in Working on") is recorded. Clock-driven fields (touched, reminders)
 and other tasks merely marked unread aren't recorded.
@@ -723,13 +752,13 @@ is written whole by write-then-rename, so every snapshot keeps all of it. It kee
 | `src/preview.ts` | Approval previews: what an agent's event would do, computed on copies of the data. Pure. |
 | `src/records.ts` | Per-record history: the records a change makes (`changes`) and putting one back (`revertChange`). Pure. |
 | `src/index.ts` | Production entry: binds the plugin to `dataDir()`. |
-| `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12. |
+| `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13. |
 | `scripts/` | Build, package and clean-archive verification. |
 | `templates/ontrack-tasks/` | A template of the agent skill for coding agents taking development tasks from OnTrack (`SKILL.md`) and its `tb` wrapper around the installed Toolbelt's `toolbelt` command; people copy it into their agent's skills folder. Not packaged, and not loaded from here. Its commands use the Tasks screen's action ids (`work`, `stall`, `done`, `settle`) and filter labels (Workflow, Project): renaming those breaks it. |
 
 ## Data
 
-Schema 12 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `nextSeriesId`, `tasks`, `series` (repeating tasks, above), `labels`,
+Schema 13 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `nextSeriesId`, `tasks`, `series` (repeating tasks, above), `labels`,
 `relationTypes`, `order` (`inbox`, `todo`, `working`: task ids in the person's order), `filters` (the
 stored filter row where views start, above), `subtasks` (where the Subtasks choice starts), `stall` (stalling settings, above)
 and `dueSoon` (due-date reminder settings, above). IDs
@@ -750,7 +779,8 @@ asks before saving. The values field's items carry the editor's keys (`applyValu
 without one, as agents send the list, is the existing value with that text, keeping its color. `due` is a local
 wall-clock string, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, deliberately without a time zone. A relation
 `{task, type}` is stored on one task and read from both sides through the relation type's `name`
-and `inverse`.
+and `inverse`. A relation type is `{id, name, inverse}` with optional `called`, `inverseCalled`,
+`use` (texts) and `one`, `inverseOne` (`true` or absent; above).
 
 Each task has `state` (`inbox`, `todo`, `working`, `stalled`, `snoozed`, `watching`, `settled`),
 `accepted` (`true` or absent, above), `archived` with `archivedAt`, `unread` with `unreadReason`,
@@ -813,7 +843,10 @@ series, numbered as they were, with the newest copy's rule; a chain whose newest
 running one gets `next` after its newest copy; Previous / Next relations within a chain go, and the
 `previous` type too unless other relations use it) and schema 11 (`upgrade11to12`: the `blocks`
 type reads Needed for / Needs when it still had the old default names, Blocks / Blocked by; names
-set by hand stay). `parseData` refuses damaged series.
+set by hand stay) and schema 12 (`upgrade12to13`: the `parent` type, still named Parent / Child,
+reads Child of / Parent of called Parent / Children; renamed by hand it keeps its names, an inverse
+still named Child being called Children; it takes one Parent, every other type stays unlimited).
+`parseData` refuses damaged series.
 
 ## Tests
 

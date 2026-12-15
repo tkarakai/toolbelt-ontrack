@@ -231,7 +231,7 @@ test("a relation is recorded on both tasks, as each reads it", async () => {
 	const r = await event("indent", { rowId: "1", target: "2" });
 	expect(r.records).toEqual([
 		{ row: "1", field: "Parent", from: "—", to: "#2 Reply to Anna" },
-		{ row: "2", field: "Child", from: "—", to: "#1 Write spec" },
+		{ row: "2", field: "Children", from: "—", to: "#1 Write spec" },
 	]);
 });
 

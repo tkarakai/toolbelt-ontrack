@@ -18,7 +18,7 @@
 import { declarePlugin, type ActionDefinition, type Facts, type VocabularyEntry } from "@toolbelt/sdk";
 import { DUE, DUE_BUCKETS, filterValues, labelFilterId, NO_VALUE, STATUS, STATUS_LABELS, YES, type StatusValue } from "./display";
 import { homeOf, STATES } from "./lifecycle";
-import type { Data, Label, SubtaskMode, Task, TaskState } from "./model";
+import { calledFrom, readsBothWays, takesOne, type Data, type Label, type RelationType, type SubtaskMode, type Task, type TaskState } from "./model";
 
 /** The Schedule menu's times (`snoozeChoices` in lifecycle.ts offers those still ahead). */
 export const SNOOZE_CHOICE_IDS = ["3h", "evening", "tomorrow", "monday"] as const;
@@ -65,23 +65,38 @@ export const RELATIONS = "A relation links this task to another, given in the pe
 
 /**
  * What each built-in relation does, by the Related field's key: a name doesn't say which task
- * becomes whose subtask, or that a task has one parent. The person's own types only link.
+ * becomes whose subtask. The person's own types only link. Each entry also says its limit, what
+ * the task calls the other, and when to use it (`relationMeans`).
  */
 export const RELATION_MEANS: Record<string, string> = {
-	parent: "makes this task a subtask of that one (one Parent at most)",
-	"~parent": "makes that task a subtask of this one (it must have no Parent yet)",
+	parent: "makes this task a subtask of that one",
+	"~parent": "makes that task a subtask of this one",
 	blocks: "that task waits for this one",
 	"~blocks": "this task waits for that one",
 	supersedes: "this task replaces that one",
 	"~supersedes": "that task replaces this one",
 };
 const ONLY_LINKS = "a plain link";
-/** Said once for all of them: which make subtasks, and that only Parent has a limit. */
-export const RELATION_TYPES = "How a task relates to another, as the Related field names it. Only Parent and Child make subtasks, and only Parent has a limit";
+/** Said once for all of them: how they read, which make subtasks, and where limits are said. */
+export const RELATION_TYPES = "How a task relates to another, read from this task, as the Related field names it. Only the parent type (key parent, ~parent) makes subtasks; each relation says its limit, if it has one";
 
-/** The Related list, for agents: the one limit, and how a subtask moves (there is no change action). */
+/** The Related list, for agents: limits, and how a subtask moves (there is no change action). */
 export const RELATED_LIST =
-	"A task has one Parent at most: a second is refused. To move a subtask to another parent, remove its Parent item, then add the new Parent, as two steps of one change.";
+	"A relation may take one task at most from a side (a task has one Parent): one more is refused, never replaced. To move a subtask to another parent, remove its Parent item, then add the new one, as two steps of one change.";
+
+/** What a Related key means for agents: what it does, its limit, what the task calls the other, and when to use it. */
+export function relationMeans(t: RelationType, inverse: boolean): string {
+	const key = `${inverse ? "~" : ""}${t.id}`;
+	const called = calledFrom(t, inverse);
+	const parts = [RELATION_MEANS[key] ?? ONLY_LINKS];
+	if (takesOne(t, inverse)) parts.push(`a task has one at most${readsBothWays(t) ? ", the two pairing up" : ""}`);
+	// The other task's side: refused when that task has its one already.
+	if (!readsBothWays(t) && takesOne(t, !inverse)) parts.push(`that task must not have its ${calledFrom(t, !inverse)} yet (it takes one)`);
+	if (called !== (inverse ? t.inverse : t.name)) parts.push(`the task shows the other as its ${called}`);
+	if (inverse) parts.push(`the other side of ${t.name}`);
+	// When to use it is written from the holding task: said on its own side.
+	return `${parts.join("; ")}${t.use && !inverse ? `. ${t.use}` : ""}`;
+}
 
 /** Delete's question on an occurrence whose date frees (`freesItsDate`): what comes back, and what doesn't. */
 export const DELETE_EARLY =
@@ -151,6 +166,11 @@ export const LABEL_COLORS = [
 	{ value: "one", label: "One color for every value" },
 	{ value: "each", label: "Each value its own color" },
 ];
+/** A relation side's count. */
+export const COUNTS = [
+	{ value: "many", label: "Many" },
+	{ value: "one", label: "One" },
+];
 export const LABEL_SHADES = [
 	{ value: NO_VALUE, label: "The same for every value" },
 	{ value: "strongest-first", label: "Strongest first, then lighter" },
@@ -174,8 +194,8 @@ const labelFilters = (): VocabularyEntry[] => {
 };
 const relations = (): VocabularyEntry[] =>
 	(source()?.relationTypes ?? []).flatMap((t) => [
-		{ id: t.id, label: t.name, describe: RELATION_MEANS[t.id] ?? ONLY_LINKS },
-		...(t.inverse === t.name ? [] : [{ id: `~${t.id}`, label: t.inverse, describe: RELATION_MEANS[`~${t.id}`] ?? ONLY_LINKS }]),
+		{ id: t.id, label: t.name, describe: relationMeans(t, false) },
+		...(readsBothWays(t) ? [] : [{ id: `~${t.id}`, label: t.inverse, describe: relationMeans(t, true) }]),
 	]);
 /** Appears' choices: the usual ones, and any other a series already has. */
 export const leadChoices = (data: Pick<Data, "series"> | undefined, label: (minutes: number) => string) => {
@@ -286,7 +306,7 @@ export const ui = declarePlugin({
 			facts: { stalling: { label: "tasks stall" }, reminders: { label: "due-date reminders are on" } },
 			tables: {
 				labels: { row: "A label tasks can carry." },
-				"relation-types": { row: "A way one task relates to another.", facts: { builtIn: { describe: "Built in: it can be renamed, not deleted." } } },
+				"relation-types": { row: "A way one task relates to another, read from the task that holds it, with how many tasks each side takes.", facts: { builtIn: { describe: "Built in: it can be renamed, not deleted, and its limits are fixed." } } },
 			},
 			forms: ["stall", "dueSoon"],
 		},
@@ -374,8 +394,8 @@ export const ui = declarePlugin({
 		"save-label": { ...revertible(previewed("The label editor's Save.")), when: { loses: false } },
 		"save-label-losing": { ...revertible(previewed("The label editor's Save when tasks lose their value of the label: it asks first.")), when: { loses: true }, confirm: "Tasks lose their value of this label. Save anyway?" },
 		"delete-label": { effect: "destructive", label: "Delete", on: "rows:labels", confirm: "Delete this label and remove it from every task?", icon: "trash-2", tone: "destructive" },
-		"new-relation-type": { ...view("Adds a way tasks relate."), label: "New relation type", on: "page:labels", opens: "relationType", icon: "link" },
-		"edit-relation-type": { ...view("Renames a relation type."), label: "Edit", on: "rows:relation-types", opens: "relationType", icon: "pencil", key: "e", inline: true },
+		"new-relation-type": { ...view("Adds a way tasks relate, named from the task that holds it."), label: "New relation type", on: "page:labels", opens: "relationType", icon: "link", primary: true },
+		"edit-relation-type": { ...view("Changes a relation type: its names, when to use it and, unless built in, how many tasks each side takes."), label: "Edit", on: "rows:relation-types", opens: "relationType", icon: "pencil", key: "e", inline: true },
 		"delete-relation-type": { effect: "destructive", label: "Delete", on: "rows:relation-types", when: { builtIn: false }, confirm: "Delete this relation type?", icon: "trash-2", tone: "destructive" },
 	},
 	dialogs: {
@@ -396,7 +416,12 @@ export const ui = declarePlugin({
 		},
 		snooze: { title: "Schedule {task}", forms: ["snooze"], submit: "save" },
 		watch: { title: "{title}", forms: ["watch"], submit: "save", facts: { reminders: { label: "Check in isn't No reminders" }, checkIn: { describe: "It is a check-in on a task being watched." } } },
-		relationType: { title: "{title}", forms: ["relationType"], submit: "save" },
+		relationType: {
+			title: "{title}",
+			forms: ["relationType", "relationType-other", "relationType-keep"],
+			submit: "save",
+			facts: { both: { label: "Reads the same both ways is on" }, builtIn: { describe: "Built in: its limits are fixed." } },
+		},
 	},
 	forms: {
 		// The drawer's fields, each saved as it changes. Choosing Scheduled or Watching in its
@@ -468,7 +493,27 @@ export const ui = declarePlugin({
 				shades: { label: "Intensity", type: "select", options: LABEL_SHADES, when: { text: true, ownColors: false, several: true } },
 			},
 		},
-		relationType: { effect: "view", fields: { name: { label: "Name", type: "text" }, inverse: { label: "From the other task", type: "text", describe: "How it reads from the other task; empty when it reads the same both ways." } } },
+		relationType: {
+			effect: "view",
+			fields: {
+				name: { label: "Relates to the other as", type: "text", describe: "How the task holding it relates to the other, read from that task: Child of, Supersedes, Needed for." },
+				one: { label: "To how many", type: "select", options: COUNTS, when: { builtIn: false }, describe: "How many other tasks the holding task can relate to this way. Saving One while tasks have more removes the extra relations: each task keeps its first (the person can choose another in the window), and the approval says how many go." },
+				called: { label: "Called on this task", type: "text", describe: "Optional: what the holding task calls the other one (Parent); empty shows the name." },
+				use: { label: "When to use", type: "textarea", describe: "Optional: when to choose this relation, from the holding task's side." },
+				both: { label: "Reads the same both ways", type: "switch", when: { builtIn: false } },
+			},
+		},
+		"relationType-other": {
+			effect: "view",
+			when: { both: false },
+			fields: {
+				inverse: { label: "Relates back as", type: "text", describe: "How the other task relates back to the holding one: Parent of, Superseded by, Needs." },
+				inverseOne: { label: "To how many", type: "select", options: COUNTS, when: { builtIn: false }, describe: "How many tasks can relate this way to one other task. Saving One while tasks have more removes the extra relations, each task keeping its first." },
+				inverseCalled: { label: "Called on the other task", type: "text", describe: "Optional: what the other task calls the holding ones (Children); empty shows its name." },
+			},
+		},
+		// Which relation each task over a tightened limit keeps: one field per task, for the person.
+		"relationType-keep": { effect: "view", agent: false },
 		stall: {
 			effect: "write",
 			fields: {

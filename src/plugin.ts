@@ -15,7 +15,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, SETTLED_SHOWN, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, SETTLED_SHOWN, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
@@ -537,8 +537,15 @@ else if (p.field === "related") {
 					if (p.field === "freeform") d.freeform = value === true;
 					if (p.field === "valueColors") d.valueColors = value === "each";
 					if (p.field === "values") applyValues(d, value);
-				} else if (dialog?.kind === "relationType" && p?.form === "relationType") {
-					if (p.field === "name" || p.field === "inverse") dialog[p.field as "name"] = String(value);
+				} else if (dialog?.kind === "relationType" && (p?.form === "relationType" || p?.form === "relationType-other")) {
+					const d = dialog.draft;
+					const field = String(p.field);
+					if (field === "name" || field === "inverse" || field === "called" || field === "inverseCalled" || field === "use") d[field] = String(value);
+					else if (field === "one" || field === "inverseOne") d[field] = value === "one";
+					else if (field === "both") d.both = value === true;
+					else unknown = true;
+				} else if (dialog?.kind === "relationType" && p?.form === "relationType-keep") {
+					dialog.keep[String(p.field)] = Number(value);
 				} else if (dialog?.kind === "updates" && p?.form === "update-new") {
 					dialog.draft = String(value);
 				} else if (dialog?.kind === "updates" && dialog.editing && p?.form === "update-edit") {
@@ -733,11 +740,11 @@ else if (p.field === "related") {
 				return true;
 			}
 			case "new-relation-type":
-				setDialog({ kind: "relationType", name: "", inverse: "" });
+				setDialog({ kind: "relationType", draft: relationTypeDraft(), keep: {} });
 				return false;
 			case "edit-relation-type": {
 				const rt = model.findRelationType(data, String(p?.rowId ?? "").slice(1));
-				setDialog({ kind: "relationType", id: rt.id, name: rt.name, inverse: rt.inverse === rt.name ? "" : rt.inverse });
+				setDialog({ kind: "relationType", id: rt.id, draft: relationTypeDraft(rt), keep: {} });
 				return false;
 			}
 			case "delete-relation-type": {
@@ -827,7 +834,13 @@ else if (p.field === "related") {
 						}
 					} else answer = { label: model.addLabel(data, input).id };
 				} else if (dialog.kind === "relationType") {
-					model.saveRelationType(data, { id: dialog.id, name: dialog.name, inverse: dialog.inverse });
+					// A tightened limit removes relations: Undo brings them back with the old limit.
+					const { type, removed } = model.saveRelationType(data, relationTypeInput(dialog.id, dialog.draft), t, dialog.keep);
+					if (removed) {
+						setDialog(undefined);
+						offerUndo(c, `Saved ${type.name}; removed ${removed} relation${removed === 1 ? "" : "s"}`, before);
+						return true;
+					}
 				}
 				setDialog(undefined);
 				return true;

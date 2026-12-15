@@ -5,7 +5,7 @@ import { appearsAt, autoWarnWindow, warnsAt, freesItsDate, itsTime, localStamp, 
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import { labelFilterOptions, leadChoices, leadsReadAs, REPEAT_CHOICES, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { DELETE_EARLY, type Offers } from "./declared";
-import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, childrenOf, colorOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
+import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
 
 export type Dialog =
 	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; repeat?: RepeatDraft; error?: string }
@@ -13,8 +13,26 @@ export type Dialog =
 	| SnoozeDialog
 	| WatchDialog
 	| { kind: "label"; id?: number; draft: LabelDraft; error?: string }
-	| { kind: "relationType"; id?: string; name: string; inverse: string; error?: string }
+	| { kind: "relationType"; id?: string; draft: RelationTypeDraft; keep: Record<string, number>; error?: string }
 	| { kind: "updates"; id: number; draft: string; editing?: UpdateDraft; resume?: boolean; error?: string };
+
+/**
+ * A relation type as its dialog holds it until Save: one sentence from each task ("This task →
+ * Child of → one other task, called Parent"), when to use it, and whether it reads the same both
+ * ways. `keep`, beside it in the dialog, is which relation each task over a tightened limit keeps.
+ */
+export type RelationTypeDraft = { name: string; inverse: string; called: string; inverseCalled: string; use: string; one: boolean; inverseOne: boolean; both: boolean };
+export const relationTypeDraft = (t?: RelationType): RelationTypeDraft => ({
+	name: t?.name ?? "",
+	inverse: t && !readsBothWays(t) ? t.inverse : "",
+	called: t?.called ?? "",
+	inverseCalled: t?.inverseCalled ?? "",
+	use: t?.use ?? "",
+	one: !!t?.one,
+	inverseOne: !!t?.inverseOne,
+	both: !!t && readsBothWays(t),
+});
+export const relationTypeInput = (id: string | undefined, d: RelationTypeDraft): RelationTypeInput => ({ ...(id && { id }), ...d, inverse: d.both ? "" : d.inverse });
 
 /**
  * What a new task starts with besides its fields: its workflow state and relations, as the
@@ -269,6 +287,22 @@ export function unavailableFor(data: Data, task: Task, key: string): Record<stri
 		const t = name(id);
 		if (t && out[relatedValue(t)] === undefined) out[relatedValue(t)] = key === "parent" ? "Under this task: would loop" : "Above this task: would loop";
 	}
+	// A task whose side of the relation takes one and has it: "Has its Parent".
+	const type = data.relationTypes.find((t) => t.id === key.replace(/^~/, ""));
+	const theirs = !key.startsWith("~");
+	if (type && takesOne(type, theirs)) {
+		const full = new Set<number>();
+		for (const t of data.tasks)
+			for (const r of t.relations)
+				if (r.type === type.id) {
+					if (!theirs || readsBothWays(type)) full.add(t.id);
+					if (theirs || readsBothWays(type)) full.add(r.task);
+				}
+		for (const id of full) {
+			const t = name(id);
+			if (t && out[relatedValue(t)] === undefined) out[relatedValue(t)] = `Has its ${calledFrom(type, theirs)}`;
+		}
+	}
 	return out;
 }
 
@@ -324,8 +358,9 @@ export function relationSuggestions(data: Data, task: Task, key: string, unavail
 }
 
 /**
- * Relation types as the Related field's keys: each type, and its inverse when it reads
- * differently ("Child" for Parent). A task has one parent; the rest take several tasks. Their
+ * Relation types as the Related field's keys, named as this task relates: each type, and its
+ * inverse when it reads differently ("Parent of" for Child of). A side that takes one task (one
+ * Parent) takes one value; the rest take several. Their
  * values are the page's task catalog's (`TASK_CATALOG`, `ui.catalog-values`): listing a
  * thousand tasks on each of seven keys would be most of what a screen can carry. With `task`
  * (the drawer's), each key also says what it suggests and what it can't take (itself among them).
@@ -338,14 +373,14 @@ export function relatedKeys(data: Data, task?: Task): TagKey[] {
 		return { catalog: TASK_CATALOG, ...(suggested.length && { suggested }), ...(Object.keys(unavailable).length && { unavailable }) };
 	};
 	return data.relationTypes.flatMap((t): TagKey[] => [
-		{ key: t.id, label: t.name, ...(t.id !== "parent" && { multiple: true }), ...rich(t.id) },
-		...(t.inverse === t.name ? [] : [{ key: `~${t.id}`, label: t.inverse, multiple: true, ...rich(`~${t.id}`) }]),
+		{ key: t.id, label: t.name, ...(!takesOne(t, false) && { multiple: true }), ...rich(t.id) },
+		...(readsBothWays(t) ? [] : [{ key: `~${t.id}`, label: t.inverse, ...(!takesOne(t, true) && { multiple: true }), ...rich(`~${t.id}`) }]),
 	]);
 }
 
 /**
  * The Related key that reads a relation from its other side: a task related under `key` to a new
- * one is, to the new task, under this key ("Needed for" ↔ "Needs", "Parent" ↔ "Child"; a type
+ * one is, to the new task, under this key ("Needed for" ↔ "Needs", "Child of" ↔ "Parent of"; a type
  * that reads the same both ways keeps its key). Undefined for a key no relation type has.
  */
 export function reverseRelatedKey(data: Data, key: string): string | undefined {
@@ -1100,10 +1135,10 @@ function sectionKeys(data: Data): { key: string; title: string }[] {
 	const sides = (id: string): { key: string; title: string }[] => {
 		const t = type(id);
 		if (!t) return [];
-		const name = { key: t.id, title: t.name };
-		// Children, for the built-in name; a renamed inverse reads as it was named.
-		const inverse = { key: `~${t.id}`, title: t.id === "parent" && t.inverse === "Child" ? "Children" : t.inverse };
-		return t.inverse === t.name ? [name] : id === "blocks" ? [inverse, name] : [name, inverse];
+		// Titled as this task calls the others: Parent, Children.
+		const name = { key: t.id, title: calledFrom(t, false) };
+		const inverse = { key: `~${t.id}`, title: calledFrom(t, true) };
+		return readsBothWays(t) ? [name] : id === "blocks" ? [inverse, name] : [name, inverse];
 	};
 	return [...sides("parent"), ...sides("blocks"), ...data.relationTypes.filter((t) => !isBuiltInRelation(t.id)).flatMap((t) => sides(t.id))];
 }
@@ -1663,8 +1698,9 @@ export function settingsScreen(data: Data, view: View, now: number): Node {
 						type: "table",
 						id: "relation-types",
 						columns: [
-							{ key: "name", title: "Relation", grow: true },
-							{ key: "inverse", title: "Read from the other task", grow: true },
+							{ key: "name", title: "This task…", grow: true },
+							{ key: "inverse", title: "…and back", grow: true },
+							{ key: "limit", title: "How many", width: 170 },
 							{ key: "uses", title: "Uses", align: "right", width: 70 },
 						],
 						rows: data.relationTypes.map((t) =>
@@ -1673,8 +1709,9 @@ export function settingsScreen(data: Data, view: View, now: number): Node {
 								id: `r${t.id}`,
 								facts: { builtIn: isBuiltInRelation(t.id) },
 								cells: {
-									name: { text: t.name, sub: BUILT_IN_RELATIONS.find((b) => b.id === t.id)?.role ?? t.id, ...(isBuiltInRelation(t.id) && { marks: [{ icon: "lock", tooltip: "Built in: it can be renamed, not deleted" }] }) },
-									inverse: t.inverse,
+									name: { text: t.name, sub: relationTypeSub(t), ...(isBuiltInRelation(t.id) && { marks: [{ icon: "lock", tooltip: "Built in: it can be renamed, not deleted, and its limits are fixed" }] }) },
+									inverse: readsBothWays(t) ? { text: "The same both ways" } : { text: t.inverse, ...(t.inverseCalled && { sub: `Shown as ${t.inverseCalled}` }) },
+									limit: limitCell(t),
 									uses: data.tasks.reduce((n, task) => n + task.relations.filter((r) => r.type === t.id).length, 0),
 								},
 							}),
@@ -1690,6 +1727,19 @@ export function settingsScreen(data: Data, view: View, now: number): Node {
 		dialog: view.dialog && ["label", "relationType"].includes(view.dialog.kind) ? dialogNode(data, view.dialog, now) : undefined,
 	};
 }
+
+/** A relation type's second line in Settings: what a built-in one does or when to use it, and what this task calls the other. */
+const relationTypeSub = (t: RelationType) => [BUILT_IN_RELATIONS.find((b) => b.id === t.id)?.role ?? t.use, t.called && `Shown as ${t.called}`].filter(Boolean).join(" · ") || undefined;
+
+/** How many tasks each side of a relation type takes: "Child of one · Parent of many". */
+/** The same in Settings' How many column, one side per line. */
+const limitCell = (t: RelationType): Cell => {
+	const [text, sub] = relationLimits(t).split(" · ");
+	return { text: text!, ...(sub && { sub }) };
+};
+
+export const relationLimits = (t: Pick<RelationType, "name" | "inverse" | "one" | "inverseOne">) =>
+	readsBothWays(t) ? `${t.name} ${t.one ? "one" : "many"}` : `${t.name} ${t.one ? "one" : "many"} · ${t.inverse} ${t.inverseOne ? "one" : "many"}`;
 
 // ── dialogs ─────────────────────────────────────────────────────────────
 
@@ -1879,17 +1929,7 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 		case "updates":
 			return updatesDialog(data, dialog);
 		case "relationType":
-			return ui.dialog("relationType", {
-				values: { title: dialog.id ? "Edit relation type" : "New relation type" },
-				submit: { label: "Save" },
-				children: [
-					...error(dialog.error),
-					ui.form("relationType", {
-						values: { name: dialog.name, inverse: dialog.inverse },
-						fields: { name: { placeholder: "Needed for" }, inverse: { placeholder: "Needs", description: "Leave empty when it reads the same both ways." } },
-					}),
-				],
-			});
+			return relationTypeDialog(data, dialog);
 	}
 }
 
@@ -2103,4 +2143,118 @@ export function labelFacts(data: Data, dialog: Extract<Dialog, { kind: "label" }
 	const text = d.type === "string";
 	const loses = dialog.id !== undefined && data.labels.some((l) => l.id === dialog.id) && labelLosses(data, dialog.id, labelInput(d)).tasks > 0;
 	return { text, ownColors: text && d.valueColors, several: d.values.length > 1, loses };
+}
+
+/** How many, as the count selects hold it. */
+const COUNT = (one: boolean) => (one ? "one" : "many");
+
+/**
+ * The relation type editor: one sentence from each task, top to bottom (how this task relates,
+ * to how many, what it calls the other one), When to use, Reads the same both ways (which leaves
+ * out the other task's sentence), and what it will read like. A built-in type's limits are fixed
+ * and said instead. Tightening a limit that tasks are over lists them, each choosing the relation
+ * it keeps; Save removes the rest.
+ */
+function relationTypeDialog(data: Data, dialog: Extract<Dialog, { kind: "relationType" }>): DialogNode {
+	const d = dialog.draft;
+	const builtIn = BUILT_IN_RELATIONS.find((b) => b.id === dialog.id);
+	const facts = relationTypeFacts(dialog);
+	const conflicts = relationConflicts(data, relationTypeInput(dialog.id, d));
+	const names = draftNames(d);
+	const ref = (id: number) => {
+		const t = taskById(data, id);
+		return t ? `#${t.id} ${t.name}` : `#${id}`;
+	};
+	const removed = conflicts.reduce((n, c) => n + c.partners.length - 1, 0);
+	return ui.dialog("relationType", {
+		values: { title: dialog.id ? "Edit relation type" : "New relation type" },
+		facts,
+		submit: { label: removed ? `Save and remove ${plural(removed, "relation")}` : "Save" },
+		children: [
+			...error(dialog.error),
+			ui.form("relationType", {
+				facts,
+				title: "This task",
+				values: { name: d.name, one: COUNT(d.one), called: d.called, use: d.use, both: d.both },
+				fields: {
+					name: { placeholder: "Child of", description: "How this task relates to the other one, read from this task." },
+					one: { ...(d.both && { description: "One: tasks pair up, each related this way to one other at most." }) },
+					called: { placeholder: d.one ? "Parent" : "Parents", description: `Optional. What this task calls the other ${d.one ? "one" : "ones"}. Empty: the name.` },
+					use: { placeholder: "Use when this task is one step of a bigger task.", description: "Optional. Shown when choosing a relation, and read by agents." },
+					both: { description: "Like Related to: one name, the same from either task." },
+				},
+			}),
+			// Its declaration shows it only while the type reads differently each way.
+			...(d.both
+				? []
+				: [
+						ui.form("relationType-other", {
+							facts,
+							title: "The other task",
+							values: { inverse: d.inverse, inverseOne: COUNT(d.inverseOne), inverseCalled: d.inverseCalled },
+							fields: {
+								inverse: { placeholder: "Parent of", description: "How the other task relates back to this one." },
+								inverseCalled: { placeholder: d.inverseOne ? "Child" : "Children", description: `Optional. What the other task calls ${d.inverseOne ? "this one" : "these"}. Empty: the name.` },
+							},
+						}),
+					]),
+			...(builtIn ? [{ type: "text" as const, text: `Built in: ${relationLimits({ ...names, one: builtIn.one, inverseOne: builtIn.inverseOne })}. Its names can change, not its limits.` }] : []),
+			// A section of its own (a titled card: a dialog section on ToolBelt 0.38, a box before).
+			{ type: "card", id: "relationType-example", title: "How it reads", children: [{ type: "markdown", text: relationTypeExample(d) }] },
+			...(conflicts.length
+				? [
+						{
+							type: "form" as const,
+							id: "relationType-keep",
+							title: "Over the new limit",
+							description: `${plural(conflicts.length, "task")} ${conflicts.length === 1 ? "has" : "have"} more than the new limit. Choose the relation each keeps: Save removes the other ${plural(removed, "relation")}.`,
+							fields: conflicts.map((c) => ({
+								type: "select" as const,
+								id: c.key,
+								label: `${ref(c.task)} keeps${(c.inverse ? names.inverseCalled : names.called) ? ` its ${c.inverse ? names.inverseCalled : names.called}` : ""}`,
+								value: String(c.partners.includes(dialog.keep[c.key]!) ? dialog.keep[c.key] : c.partners[0]),
+								options: c.partners.map((p) => ({ value: String(p), label: ref(p) })),
+							})),
+						},
+					]
+				: []),
+		],
+	});
+}
+
+/** A draft's names as a relation type's, for wording: "…" for one not given yet. */
+const draftNames = (d: RelationTypeDraft): Pick<RelationType, "name" | "inverse" | "called" | "inverseCalled" | "one" | "inverseOne"> => {
+	const name = d.name.trim() || "…";
+	return {
+		name,
+		inverse: d.both ? name : d.inverse.trim() || "…",
+		...(d.called.trim() && { called: d.called.trim() }),
+		...(!d.both && d.inverseCalled.trim() && { inverseCalled: d.inverseCalled.trim() }),
+		...(d.one && { one: true as const }),
+		...(!d.both && d.inverseOne && { inverseOne: true as const }),
+	};
+};
+
+/** The relation type editor's facts: whether it reads the same both ways, and whether it's built in (its limits fixed). */
+export const relationTypeFacts = (dialog: Extract<Dialog, { kind: "relationType" }>): Facts => ({ both: dialog.draft.both, builtIn: !!dialog.id && isBuiltInRelation(dialog.id) });
+
+/**
+ * What a relation type will read like, with example tasks, and its limits: "**#23** Child of
+ * **#12** (its Parent) · **#12** Parent of **#23**, #24 (its Children)".
+ */
+export function relationTypeExample(d: RelationTypeDraft): string {
+	const t = { id: "", ...draftNames(d) };
+	const md = (s: string) => s.replace(/[\\*_`[\]<>#]/g, "\\$&");
+	const its = (inverse: boolean) => {
+		const called = calledFrom(t, inverse);
+		return called === (inverse ? t.inverse : t.name) ? "" : ` (its ${md(called)})`;
+	};
+	const lines = [`**#23** ${md(t.name)} **#12**${d.one ? "" : ", **#13**"}${its(false)}`];
+	if (!d.both) lines.push(`**#12** ${md(t.inverse)} **#23**${d.inverseOne ? "" : ", **#24**"}${its(true)}`);
+	const limits = d.both
+		? d.one
+			? "Each task is related this way to one other at most."
+			: "Any number of tasks."
+		: [d.one && `${md(t.name)}: one task at most.`, d.inverseOne && `${md(t.inverse)}: one task at most.`].filter(Boolean).join(" ") || "Any number of tasks each way.";
+	return [...lines, limits].join("\n\n");
 }
