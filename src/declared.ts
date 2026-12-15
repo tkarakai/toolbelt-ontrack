@@ -90,6 +90,8 @@ export function relationMeans(t: RelationType, inverse: boolean): string {
 	const called = calledFrom(t, inverse);
 	const parts = [RELATION_MEANS[key] ?? ONLY_LINKS];
 	if (takesOne(t, inverse)) parts.push(`a task has one at most${readsBothWays(t) ? ", the two pairing up" : ""}`);
+	// The other task's side: refused when that task has its one already.
+	if (!readsBothWays(t) && takesOne(t, !inverse)) parts.push(`that task must not have its ${calledFrom(t, !inverse)} yet (it takes one)`);
 	if (called !== (inverse ? t.inverse : t.name)) parts.push(`the task shows the other as its ${called}`);
 	if (inverse) parts.push(`the other side of ${t.name}`);
 	// When to use it is written from the holding task: said on its own side.
@@ -304,7 +306,7 @@ export const ui = declarePlugin({
 			facts: { stalling: { label: "tasks stall" }, reminders: { label: "due-date reminders are on" } },
 			tables: {
 				labels: { row: "A label tasks can carry." },
-				"relation-types": { row: "A way one task relates to another.", facts: { builtIn: { describe: "Built in: it can be renamed, not deleted." } } },
+				"relation-types": { row: "A way one task relates to another, read from the task that holds it, with how many tasks each side takes.", facts: { builtIn: { describe: "Built in: it can be renamed, not deleted, and its limits are fixed." } } },
 			},
 			forms: ["stall", "dueSoon"],
 		},
@@ -392,7 +394,7 @@ export const ui = declarePlugin({
 		"save-label": { ...revertible(previewed("The label editor's Save.")), when: { loses: false } },
 		"save-label-losing": { ...revertible(previewed("The label editor's Save when tasks lose their value of the label: it asks first.")), when: { loses: true }, confirm: "Tasks lose their value of this label. Save anyway?" },
 		"delete-label": { effect: "destructive", label: "Delete", on: "rows:labels", confirm: "Delete this label and remove it from every task?", icon: "trash-2", tone: "destructive" },
-		"new-relation-type": { ...view("Adds a way tasks relate."), label: "New relation type", on: "page:labels", opens: "relationType", icon: "link", primary: true },
+		"new-relation-type": { ...view("Adds a way tasks relate, named from the task that holds it."), label: "New relation type", on: "page:labels", opens: "relationType", icon: "link", primary: true },
 		"edit-relation-type": { ...view("Changes a relation type: its names, when to use it and, unless built in, how many tasks each side takes."), label: "Edit", on: "rows:relation-types", opens: "relationType", icon: "pencil", key: "e", inline: true },
 		"delete-relation-type": { effect: "destructive", label: "Delete", on: "rows:relation-types", when: { builtIn: false }, confirm: "Delete this relation type?", icon: "trash-2", tone: "destructive" },
 	},
@@ -495,7 +497,7 @@ export const ui = declarePlugin({
 			effect: "view",
 			fields: {
 				name: { label: "Relates to the other as", type: "text", describe: "How the task holding it relates to the other, read from that task: Child of, Supersedes, Needed for." },
-				one: { label: "To how many", type: "select", options: COUNTS, when: { builtIn: false }, describe: "How many tasks a task can relate to this way. Tightening it removes the relations over it (the dialog lists them)." },
+				one: { label: "To how many", type: "select", options: COUNTS, when: { builtIn: false }, describe: "How many other tasks the holding task can relate to this way. Saving One while tasks have more removes the extra relations: each task keeps its first (the person can choose another in the window), and the approval says how many go." },
 				called: { label: "Called on this task", type: "text", describe: "Optional: what the holding task calls the other one (Parent); empty shows the name." },
 				use: { label: "When to use", type: "textarea", describe: "Optional: when to choose this relation, from the holding task's side." },
 				both: { label: "Reads the same both ways", type: "switch", when: { builtIn: false } },
@@ -506,7 +508,7 @@ export const ui = declarePlugin({
 			when: { both: false },
 			fields: {
 				inverse: { label: "Relates back as", type: "text", describe: "How the other task relates back to the holding one: Parent of, Superseded by, Needs." },
-				inverseOne: { label: "To how many", type: "select", options: COUNTS, when: { builtIn: false }, describe: "How many tasks can hold it to one task." },
+				inverseOne: { label: "To how many", type: "select", options: COUNTS, when: { builtIn: false }, describe: "How many tasks can relate this way to one other task. Saving One while tasks have more removes the extra relations, each task keeping its first." },
 				inverseCalled: { label: "Called on the other task", type: "text", describe: "Optional: what the other task calls the holding ones (Children); empty shows its name." },
 			},
 		},

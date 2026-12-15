@@ -76,7 +76,7 @@ test("what a subtask and the other relations are is declared for agents, by rela
 	const words = Object.fromEntries(host!.vocabularies.relations.map((e) => [e.id, e.describe]));
 	// With its limit, what the task calls the other, and when to use it (said on the holding side only).
 	expect(words.parent).toBe("makes this task a subtask of that one; a task has one at most; the task shows the other as its Parent. Use when this task is one step of a bigger task.");
-	expect(words["~parent"]).toBe("makes that task a subtask of this one; the task shows the other as its Children; the other side of Child of");
+	expect(words["~parent"]).toBe("makes that task a subtask of this one; that task must not have its Parent yet (it takes one); the task shows the other as its Children; the other side of Child of");
 	expect(words.relatedTo).toBe("a plain link. Use when the tasks are connected but neither depends on the other.");
 	for (const key of keys) expect(words[key]).toBeTruthy();
 	expect(host!.declarations.vocabularies!.relations.describe).toContain("Only the parent type (key parent, ~parent) makes subtasks; each relation says its limit, if it has one");
@@ -502,4 +502,20 @@ test("each action's summary: a verb, the task as it is with what changes marked,
 	await agent("field", { form: "label", field: "name", value: "Area" }, "screen:labels", SETTINGS_AGENT);
 	const label = await sum("save-label", { dialog: "label" }, "screen:labels", SETTINGS_AGENT);
 	expect(label).toMatchObject({ verb: "Add a label", tone: "add", item: "label", changes: [], subjects: [{ title: "Area", new: true }] });
+});
+
+test("an agent tightening a relation type is told what goes, and each task keeps its first relation", async () => {
+	const d = fixture();
+	const one = d.tasks.find((t) => t.id === 1)!;
+	one.relations.push({ type: "supersedes", task: 2 }, { type: "supersedes", task: 3 });
+	const saved = await start(d);
+	await agent("edit-relation-type", { rowId: "rsupersedes" }, "screen:labels", SETTINGS_AGENT);
+	await agent("field", { form: "relationType", field: "one", value: "one" }, "screen:labels", SETTINGS_AGENT);
+	await agent("field", { form: "relationType", field: "called", value: "Replaced" }, "screen:labels", SETTINGS_AGENT);
+	const said = await preview("save", { dialog: "relationType" }, "screen:labels", SETTINGS_AGENT);
+	expect(said.text).toBe("Saves the relation type *Supersedes* (the other way: *Superseded by*) and removes 1 relation over its new limit.");
+	expect(said.summary).toMatchObject({ verb: "Tighten a relation type", tone: "remove", changes: [{ field: "Called on this task", from: "—", to: "Replaced" }, { field: "How many", from: "Supersedes many · Superseded by many", to: "Supersedes one · Superseded by many" }] });
+	await agent("save", { dialog: "relationType" }, "screen:labels", SETTINGS_AGENT);
+	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)!.relations).toEqual([{ type: "supersedes", task: 2 }]);
+	expect(saved.at(-1)!.relationTypes.find((t) => t.id === "supersedes")).toMatchObject({ called: "Replaced", one: true });
 });

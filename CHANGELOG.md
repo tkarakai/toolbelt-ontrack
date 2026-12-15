@@ -5,6 +5,7 @@
 - A relation type can say **When to use** it, in a sentence written from the task that has it (optional). It shows in Settings and tells agents when to choose it. New installs start with one for each relation type they come with.
 - A relation type can limit how many tasks each side takes: one or many (many is the default). "Duplicate of" can take one original while an original has many duplicates; one that reads the same both ways can pair tasks up. Adding one more is refused, naming the one there, and the Related picker shows such tasks as unavailable ("Has its Parent"). Child of keeps its one Parent and Needed for stays unlimited; built-in limits can't change.
 - Tightening a limit that tasks are already over lists them in the relation type's window, each choosing the relation it keeps; Save removes the others, and Undo brings them back.
+- Agents connected to ToolBelt learn each relation's limits from both sides (a task has one Parent; the other task must not have one yet), what each task calls the other, and when to use it. They can create and edit relation types too; when an agent tightens a limit, the approval says how many relations go, and each task keeps its first.
 - The relation type window is now one part per task: how this task relates, to how many, and what it calls the other; then the same for the other task (left out when it reads the same both ways), with an example of how it will read. Settings lists both sides and how many each takes, and its New relation type button is filled like New label.
 
 ## 0.35.0 — 2026-12-15
