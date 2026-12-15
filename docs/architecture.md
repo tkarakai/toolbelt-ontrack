@@ -57,7 +57,9 @@ lists), `ui.duration-field` (the Stalling settings), `ui.recurrence-field`
 (the Repeats field), `ui.cell-suffix` (an occurrence's period after its name),
 `ui.collapsible-cards`, `ui.card-segments` and `ui.list-rail-dot` (the drawer's relation
 sections: closed until opened, a bar in the header, each row's dot its mark's color),
-`ui.tag-add-only` (the drawer's Related field is only its Add button), `ui.focus-tag-key` (a
+`ui.tag-add-only` (the drawer's Related field is only its Add button), `agent.lists` and
+`event.unchanged` (a task's relations and updates as lists, and "nothing changed" as an answer;
+"Agents" below), `ui.focus-tag-key` (a
 section's Add opens the Related picker at its relation, there), `ui.tag-add-button` (that button
 reads Add relationship, filled), `ui.card-pinned` (the Updates composer stays while its section
 is closed), `ui.card-description-at` (the times in the Updates and History summaries),
@@ -69,7 +71,7 @@ groups the Workflow filter's menu, `ui.history` adds the drawer's History sectio
 [History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), and `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before). The package is portable JavaScript, uses SDK 0.26.0 (plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
 the `recurrence` field and its rule helpers, `ui.cell-suffix`, card `segments`, list `railDot`,
-tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values, declared mode) and needs ToolBelt 0.36.0 or newer (`requires.host`; the release tooling probes
+tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values, declared mode, lists on a row, `unchanged` results) and needs ToolBelt 0.37.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Long lists
@@ -187,7 +189,8 @@ Both open their dialogs when the host sends them instead (the window too narrow 
 
 The Related field (`related`, in the drawer's `task-related` form and the New task dialog) is a `tags` field whose keys
 are the relation types and their inverses (`~<type>`), `multiple` except Parent, and whose values
-are tasks as `#<id> <name>` (`relatedKeys`, `relatedEntries`, `relatedId`). In the drawer it is
+are tasks as `#<id> <name>` (`relatedKeys`, `relatedEntries`, `relatedId`). It is declared to add
+to the task's Related list (`adds: "related"`), so in the drawer `ui.form` draws it
 `addOnly`: only its Add button, labeled *Add relationship* and filled (`add`), alone on its line
 (the field's `label` is empty) just above the relation sections, with no pills (the sections show
 them) and `value: []`. Its form is `task-related`, a `write` form like `task`, and `editInPlace`
@@ -232,7 +235,7 @@ are the same `SEGMENTS` mark per standing, in that order, so a row reads as its 
 bar. Its `description` and `descriptionTone` come from `relationSummary`: one task named,
 several counted, the most overdue (then stalled) one named after with "+n more", `warning`;
 all settled, `success`; Needs "Ready"; Needed for who waits, how many on nothing else, and
-when one is due before this task. The card's action (`add-related`) has `focus: "related"` and
+when one is due before this task. The card's action (`add-related`; none on Parent, which holds one task at most) has `focus: "related"` and
 `focusKey` (the section's key), so ToolBelt opens the Related picker at that relation; sent
 instead (no Related field in reach), it opens the Relate dialog. Adding through the Related
 field sets `View.openedRelation` for that instance until its next event, and
@@ -519,7 +522,7 @@ and `src/ui.ts` draws from it (`ui.rowActions`, `ui.row`, `ui.form`, `ui.dialog`
 
 - **A task's facts** (`taskFacts`): its state, and what is true of it among archived, accepted,
   unread, stalling (the setting), settleStop, itsTime, freesDate, canIndent, canOutdent, warns,
-  repeats and appears, and of what its drawer holds: updates, related, linked, nextPlanned,
+  repeats and appears, and of what its drawer holds: linked, nextPlanned,
   seriesCut and seriesWhole (`drawerFacts` in `ui.ts`). `accepted` is the task's own flag, as stored.
   Each row action's rule names facts (`work`: not archived, state Inbox or
   To do); a row offers exactly the actions its facts call for, in `ROW_ORDER`. A rule with two
@@ -528,9 +531,27 @@ and `src/ui.ts` draws from it (`ui.rowActions`, `ui.row`, `ui.form`, `ui.dialog`
   accepted (`test/declared.test.ts` checks both over every state, accepted or not, archived or not). The rules replace
   the code that derived a row's actions from `TRANSITIONS`; `test/declared.test.ts` checks that
   they reach exactly the states `TRANSITIONS` allows, with one action per state. The drawer's
-  actions have rules too (Edit and Delete of an update: `updates`; Remove relation: `related`;
-  Make now: `nextPlanned`), and ToolBelt checks a drawer offers each exactly when they pass.
+  actions have rules too (Make now: `nextPlanned`), and ToolBelt checks a drawer offers each
+  exactly when they pass.
   Going to a related task and showing more or less of a series are the person's (`agent: false`).
+- **Lists** (`lists` on the tasks table, capability `agent.lists`): a task's relations
+  (`related`) and its updates (`updates`) are collections of things with actions of their own, so
+  agents read them as lists and never set them. The Related field `adds` to `related` and
+  `add-update` to `updates`; `unrelate` is on `items:related`, `edit-update-text` and
+  `delete-update` on `items:updates`. Each relation section's `list` names the list (`of:
+  "related"`) and its section title as `group`, so an item reads `Parent → #130 Donation list`;
+  the Updates timeline has `of: "updates"`. An agent names an item by the person's words. There is
+  no action that changes or moves a relation: `RELATED_LIST` tells agents to move a subtask by
+  removing its Parent item and adding the new one, as two steps of one change.
+- **One parent, never replaced.** `model.relate` refuses a second Parent, from either side,
+  naming the task and the parent it has ("#2 Reply to Anna already has a parent, #1 Write spec: a
+  task has one. Remove that Parent relation first, then add this one."). A new task's Related
+  never holds two parents (the draft's field refuses them). `setParent`, which replaces, is only the
+  list's own moves (drag, indent, outdent).
+- **Done, already so, refused.** An event that asks for what is so already (a relation the task
+  has, the state it is in) is answered `{ unchanged: true }` (`same` in `plugin.ts`, capability
+  `event.unchanged`): ToolBelt tells an agent nothing changed and records nothing. What can't be
+  done is `InvalidInput` saying what to do instead.
 - **One route per change for agents.** A task's fields are set in its drawer (form `task`), so
   the Edit dialog (`task-edit`) and its opener are `agent: false`; a relation goes in the drawer's
   Related field (`task-related`), so the Relate dialog, `relate`, `add-related` and `new-related`
@@ -568,9 +589,10 @@ and Edit dialogs' form is `task-draft`, apart from the drawer's `task`.
 
 What a name doesn't tell an agent is declared too, and ToolBelt's map of OnTrack gives it. The
 Related field of `task-draft` and `task-related` has a `describe` (`RELATIONS`): what a relation
-is, that the other task goes by the person's words for it with no read to find it, and what each
-built-in type does (`parent` makes this task a subtask of the other, `~blocks` makes it wait for
-it). `new-task`'s `describe` starts with how a subtask is made (`Related {"parent": …}` in the
+is and that the other task goes by the person's words for it with no read to find it. What each
+type does is said with its name in the `relations` vocabulary (`RELATION_MEANS`; a type the
+person made is "a plain link"), whose own line says which make subtasks and that only Parent has
+a limit (`RELATION_TYPES`). `new-task`'s `describe` starts with how a subtask is made (`Related {"parent": …}` in the
 same call), because the map gives an action's first sentence, at most 110 characters. Both name
 relation types by id (`parent`, `~parent`), never by name: the person can rename a type, the id
 stays, ToolBelt takes a tag by either, and the map prints the id beside a name that differs.

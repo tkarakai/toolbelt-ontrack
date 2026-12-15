@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Agents now see a task's relations and its updates as lists of things, each with actions of its own, instead of as a value to overwrite. They add a relation or an update, and remove a relation or edit or delete an update by naming that one in your words ("remove the relation to the donation list"). An agent that tried to remove a relation by clearing the Related field used to be told it was done when nothing had changed; it is now told to remove that relation itself.
+- A task has one parent, and adding a second is now refused, naming the parent it has, for you and for agents: remove that relation first, then add the new one. Before, a second Parent was added next to the first, though the Parent section's button read Change parent…; that button is gone. Moving a subtask in the list (dragging, indenting, outdenting) works as before. A new task can't be given two parents either.
+- Asked to add a relation a task already has, an agent is told it was there already and nothing changed, instead of "done". When it adds several and one can't be added, it is told which were added, which were there and which failed, with the reason.
+- Agents read with each relation whether it makes a subtask and whether it has a limit, and that moving a subtask to another parent is two steps: remove its Parent, add the new one.
+- Asking to put a task under its own subtask is refused as the loop it would be, naming both tasks, instead of as a relation the tasks "already have"; two tasks already related the other way round (one needed for the other) are told so.
+- Needs ToolBelt 0.37.0 or newer.
 
 ## 0.34.0 — 2026-12-15
 - OnTrack now tells ToolBelt exactly what its screens offer, and agents connected to ToolBelt learn OnTrack from that instead of from what its screens happened to show: which tasks offer each action (by a task's state and whether it is archived, accepted, repeating and so on), the fields of the New task, Schedule and Watch windows, and what a task's drawer takes. ToolBelt checks every OnTrack screen against it. Needs ToolBelt 0.36.0 or newer.

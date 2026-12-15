@@ -141,7 +141,29 @@ describe("relations", () => {
 		m.relate(d, b.id, "parent", a.id, false, NOW);
 		m.relate(d, c.id, "parent", b.id, false, NOW);
 		expect(() => m.relate(d, b.id, "parent", a.id, false, NOW)).toThrow("already related");
-		expect(() => m.relate(d, a.id, "parent", c.id, false, NOW)).toThrow("own ancestor");
+		expect(() => m.relate(d, a.id, "parent", c.id, false, NOW)).toThrow("That would make a task its own ancestor: #" + c.id + " c is under #" + a.id + " a.");
+		// A task under another can't take it as a subtask: that is a loop, not a relation they have already.
+		expect(() => m.relate(d, a.id, "parent", b.id, false, NOW)).toThrow("own ancestor");
+		// Another kind the other way round is said as that; one that reads the same both ways is the same relation.
+		m.relate(d, a.id, "blocks", b.id, false, NOW);
+		expect(() => m.relate(d, b.id, "blocks", a.id, false, NOW)).toThrow("already related the other way round (Needed for: #" + a.id + " a → #" + b.id + " b). Remove that relation first.");
+		m.relate(d, a.id, "relatedTo", b.id, false, NOW);
+		expect(() => m.relate(d, b.id, "relatedTo", a.id, false, NOW)).toThrow("already related that way");
+	});
+	test("a task has one parent: a second is refused from either side, naming the one it has, and nothing replaces it", () => {
+		const d = m.seed();
+		const [a, b, c] = [task(d, "Epic"), task(d, "Other"), task(d, "Step")];
+		m.relate(d, c.id, "parent", a.id, false, NOW);
+		const refusal = `#${c.id} Step already has a parent, #${a.id} Epic: a task has one. Remove that Parent relation first, then add this one.`;
+		expect(() => m.relate(d, c.id, "parent", b.id, false, NOW)).toThrow(refusal);
+		expect(() => m.relate(d, b.id, "parent", c.id, true, NOW)).toThrow(refusal);
+		expect(c.relations).toEqual([{ task: a.id, type: "parent" }]);
+		// Removed first, the new one is taken; other relations have no such limit.
+		m.unrelate(d, c.id, "parent", a.id, NOW);
+		m.relate(d, c.id, "parent", b.id, false, NOW);
+		m.relate(d, c.id, "relatedTo", a.id, false, NOW);
+		m.relate(d, c.id, "relatedTo", b.id, false, NOW);
+		expect(c.relations).toEqual([{ task: b.id, type: "parent" }, { task: a.id, type: "relatedTo" }, { task: b.id, type: "relatedTo" }]);
 	});
 	test("deleting a task removes relations pointing at it; unrelate removes one", () => {
 		const d = m.seed();

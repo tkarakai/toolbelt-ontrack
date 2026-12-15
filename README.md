@@ -121,7 +121,10 @@ text, what a delete takes with it and which tasks lose a label value, and **View
 highlights the task's Workflow field as it will read. An agent moves tasks with their actions
 (Start, Accept, Schedule…, Watch…, Settle, Reopen…), not the drawer's Workflow field, which stays yours.
 An agent's dialogs are its own, so your open drafts stay yours, and a task an agent opens stays
-unread for you. Its changes offer you Undo like your own.
+unread for you. Its changes offer you Undo like your own. An agent sees a task's relations and its
+updates as lists: it adds to them, and removes a relation or edits or deletes an update by naming
+that one in your words ("remove the relation to the donation list"). Asked for something that is
+so already, it is told nothing changed rather than that it was done.
 
 Groups show only when they have tasks, except at the top of a Workflow grouping, where each state
 you show is there even when empty, as before. Settled and Archived start collapsed. Grouping
@@ -554,9 +557,10 @@ so a row reads as its place in the bar. On a row:
   tasks, with Undo.
 
 The section's **+** opens the Add relationship picker right there, already set to that relation
-(**Add to Children…**), where **New task** makes one on the spot. On Parent it reads **Change parent…**: a
-task has one parent, so picking another replaces it. A section opens by itself when you add to
-it, and goes away with its last relation.
+(**Add to Children…**), where **New task** makes one on the spot. The Parent section has none: a
+task has one parent, and adding a second is refused, naming the one it has. To give a task another
+parent, remove the relation and add the new one (or drag the task, or indent and outdent it, in
+the list). A section opens by itself when you add to it, and goes away with its last relation.
 
 ### Relations
 
