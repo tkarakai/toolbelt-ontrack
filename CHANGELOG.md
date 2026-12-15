@@ -7,6 +7,7 @@
 - Agents read with each relation whether it makes a subtask and whether it has a limit, and that moving a subtask to another parent is two steps: remove its Parent, add the new one.
 - Asking to put a task under its own subtask is refused as the loop it would be, naming both tasks, instead of as a relation the tasks "already have"; two tasks already related the other way round (one needed for the other) are told so.
 - Needs ToolBelt 0.37.0 or newer.
+- Built with ToolBelt SDK 0.27.0 (was 0.26.0).
 
 ## 0.34.0 — 2026-12-15
 - OnTrack now tells ToolBelt exactly what its screens offer, and agents connected to ToolBelt learn OnTrack from that instead of from what its screens happened to show: which tasks offer each action (by a task's state and whether it is archived, accepted, repeating and so on), the fields of the New task, Schedule and Watch windows, and what a task's drawer takes. ToolBelt checks every OnTrack screen against it. Needs ToolBelt 0.36.0 or newer.
