@@ -684,11 +684,11 @@ export function drawerFacts(data: Data, task: Task, now: number, whole = false):
 	const keys = new Set(sectionKeys(data).map((k) => k.key));
 	const related = relatedEntries(data, task.id).some((e) => keys.has(e.value.key));
 	const s = seriesOf(data, task);
-	if (!s) return { updates: updatesOf(task).length > 0, related, linked: related };
+	if (!s) return { linked: related };
 	const all = occurrencesOf(data, s.id);
 	const long = all.length > SERIES_LISTED;
 	const next = seriesWindow(all, task, whole).at(-1) === all.at(-1) ? nextItem(data, s, task, now) : undefined;
-	return { updates: updatesOf(task).length > 0, related, linked: true, nextPlanned: !!next && "actions" in next, seriesCut: long && !whole, seriesWhole: long && whole };
+	return { linked: true, nextPlanned: !!next && "actions" in next, seriesCut: long && !whole, seriesWhole: long && whole };
 }
 
 /**
@@ -1029,7 +1029,7 @@ export function relatedItemRef(item: string): { id: number; key?: string } {
 }
 
 /** Removing a relation from its section: the row's button, or X on the selected row. */
-const UNRELATE: Action = ui.action("unrelate");
+const UNRELATE: Action[] = ui.itemActions("related");
 
 const isDone = (t: Task) => t.state === "settled" || t.archived;
 
@@ -1137,11 +1137,12 @@ export function relationCards(data: Data, task: Task, now: number): Node[] {
 				...(summary.tone && { descriptionTone: summary.tone }),
 				segments: tasks.map((t) => SEGMENTS[standingOf(t, now)]),
 				collapsible: true,
-				// A task has one parent: adding another replaces it.
+				// A task has one parent, and nothing replaces it: its section offers no Add (remove it, then add another).
 				// Filled (`primary`), so it can't pass for the section's chevron; its picker opens right here.
-				actions: [{ id: "add-related", label: key === "parent" ? `Change ${title.toLowerCase()}…` : `Add to ${title}…`, icon: key === "parent" ? "replace" : "plus", primary: true, focus: "related", focusKey: key }],
-				// No icons (the state pill says it); the section's line sets the rows in.
-				children: [{ type: "list", id, open: GO_TO_TASK, items: tasks.map((t) => ({ ...relatedItem(data, t, now), id: relatedItemId(t.id, key), railDot: SEGMENTS[standingOf(t, now)], actions: [UNRELATE] })) }],
+				...(key !== "parent" && { actions: [{ id: "add-related", label: `Add to ${title}…`, icon: "plus", primary: true, focus: "related", focusKey: key }] }),
+				// No icons (the state pill says it); the section's line sets the rows in. Each row is an
+				// item of the task's Related list (`of`), read by agents as "<section> → <task>".
+				children: [{ type: "list", id, of: "related", group: title, open: GO_TO_TASK, items: tasks.map((t) => ({ ...relatedItem(data, t, now), id: relatedItemId(t.id, key), railDot: SEGMENTS[standingOf(t, now)], actions: UNRELATE })) }],
 			},
 		];
 	});
@@ -1279,12 +1280,12 @@ function factsLine(task: Task, now: number) {
 export const RELATED_FORM = "task-related";
 
 /**
- * Add relationship: the Related field as one filled button of its own (`addOnly`, `add`), left
+ * Add relationship: the Related field as one filled button of its own (it `adds` to the Related list, so `ui.form` draws it `addOnly`; `add`), left
  * on its line just above the relation sections. Picking a relation, then a task, relates them;
  * the relation shows in its section below. A section's own + opens the same picker there.
  */
 function relatedForm(data: Data, task: Task): Node[] {
-	return [ui.form(RELATED_FORM, { appearance: "inline", values: { related: [] }, fields: { related: { label: "", keys: relatedKeys(data, task), addOnly: true, add: { label: "Add relationship", primary: true } } } })];
+	return [ui.form(RELATED_FORM, { appearance: "inline", values: { related: [] }, fields: { related: { label: "", keys: relatedKeys(data, task), add: { label: "Add relationship", primary: true } } } })];
 }
 
 /**
@@ -1306,6 +1307,7 @@ function updatesCard(task: Task): Node {
 			{
 				type: "timeline",
 				id: "updates",
+				of: "updates",
 				entries: updates.map((u) => ({ id: String(u.id), at: u.added, edited: u.updated, text: u.text })),
 				edit: ui.action("edit-update-text"),
 				actions: [{ id: "edit-update", label: "Change times…", icon: "clock" }, ui.action("delete-update")],

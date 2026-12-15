@@ -8,6 +8,10 @@
 // fields are set in its drawer, not the Edit dialog; a relation in the drawer's Related field, not
 // the Relate dialog; an update with add-update and its text, not the Updates dialog.
 //
+// A task's relations and its updates are lists (`lists`, capability `agent.lists`): things with
+// actions of their own, read as lists and never set. The Related field and add-update add to
+// them; removing a relation, and editing or deleting an update, are the item's own actions.
+//
 // One id has one meaning: an action asks first always or never. The label editor's Save asks only
 // when tasks would lose a value, so it is two actions (`save-label`, `save-label-losing`) and the
 // dialog's facts say which one finishes it.
@@ -56,9 +60,28 @@ export const WORKFLOW_ACTIONS =
  */
 export const KEPT_AS_A_TASK = "Starting or keeping a list (shopping, packing, reading) means adding one task named for the list, now and empty. A reminder, a note to self or an idea is one task too.";
 
-/** What the Related field's relations mean, for agents: a name doesn't say which task becomes whose subtask. */
-export const RELATIONS =
-	"A relation links this task to another, given in the person's words for it with no read to find it: parent makes this task a subtask of it, ~parent makes it a subtask of this task, ~blocks makes this task wait for it, blocks makes it wait for this task, supersedes makes this task replace it, ~supersedes makes it replace this task.";
+/** What the Related field takes, for agents; what each relation does is said with its name (`RELATION_MEANS`). */
+export const RELATIONS = "A relation links this task to another, given in the person's words for it with no read to find it; Vocabulary says what each relation does.";
+
+/**
+ * What each built-in relation does, by the Related field's key: a name doesn't say which task
+ * becomes whose subtask, or that a task has one parent. The person's own types only link.
+ */
+export const RELATION_MEANS: Record<string, string> = {
+	parent: "makes this task a subtask of that one (one Parent at most)",
+	"~parent": "makes that task a subtask of this one (it must have no Parent yet)",
+	blocks: "that task waits for this one",
+	"~blocks": "this task waits for that one",
+	supersedes: "this task replaces that one",
+	"~supersedes": "that task replaces this one",
+};
+const ONLY_LINKS = "a plain link";
+/** Said once for all of them: which make subtasks, and that only Parent has a limit. */
+export const RELATION_TYPES = "How a task relates to another, as the Related field names it. Only Parent and Child make subtasks, and only Parent has a limit";
+
+/** The Related list, for agents: the one limit, and how a subtask moves (there is no change action). */
+export const RELATED_LIST =
+	"A task has one Parent at most: a second is refused. To move a subtask to another parent, remove its Parent item, then add the new Parent, as two steps of one change.";
 
 /** Delete's question on an occurrence whose date frees (`freesItsDate`): what comes back, and what doesn't. */
 export const DELETE_EARLY =
@@ -150,7 +173,10 @@ const labelFilters = (): VocabularyEntry[] => {
 	return (data?.labels ?? []).map((l) => ({ id: labelFilterId(l), label: l.name, values: labelFilterOptions(data!, l) }));
 };
 const relations = (): VocabularyEntry[] =>
-	(source()?.relationTypes ?? []).flatMap((t) => [{ id: t.id, label: t.name }, ...(t.inverse === t.name ? [] : [{ id: `~${t.id}`, label: t.inverse }])]);
+	(source()?.relationTypes ?? []).flatMap((t) => [
+		{ id: t.id, label: t.name, describe: RELATION_MEANS[t.id] ?? ONLY_LINKS },
+		...(t.inverse === t.name ? [] : [{ id: `~${t.id}`, label: t.inverse, describe: RELATION_MEANS[`~${t.id}`] ?? ONLY_LINKS }]),
+	]);
 /** Appears' choices: the usual ones, and any other a series already has. */
 export const leadChoices = (data: Pick<Data, "series"> | undefined, label: (minutes: number) => string) => {
 	const own = [...new Set((data?.series ?? []).map((s) => s.lead))].filter((lead) => !LEADS.some((l) => l.value === lead)).sort((a, b) => a - b);
@@ -171,7 +197,7 @@ export type Offers = { settleStop?: boolean; scheduleForItsTime?: boolean; frees
 /** Where a row stands in its group's tree, and what its drawer's fields depend on. */
 export type RowExtras = { canIndent?: boolean; canOutdent?: boolean; warns?: boolean; repeats?: boolean; appears?: boolean };
 /** What a task's drawer holds, which its drawer's actions depend on (`drawerFacts` in ui.ts). */
-export type DrawerFacts = { updates?: boolean; related?: boolean; linked?: boolean; nextPlanned?: boolean; seriesCut?: boolean; seriesWhole?: boolean };
+export type DrawerFacts = { linked?: boolean; nextPlanned?: boolean; seriesCut?: boolean; seriesWhole?: boolean };
 
 /**
  * A task's facts, which the rules below read: its row offers exactly the actions they call for,
@@ -191,8 +217,6 @@ export function taskFacts(task: Task, stallOn: boolean, offers: Offers = {}, ext
 		warns: !!extras.warns,
 		repeats: !!extras.repeats,
 		appears: !!extras.appears,
-		updates: !!drawer.updates,
-		related: !!drawer.related,
 		linked: !!drawer.linked,
 		nextPlanned: !!drawer.nextPlanned,
 		seriesCut: !!drawer.seriesCut,
@@ -243,14 +267,16 @@ export const ui = declarePlugin({
 						repeats: { describe: "Repeats holds a rule." },
 						appears: { describe: "Its occurrences have due dates." },
 						// What its drawer holds: the drawer's actions are on these parts.
-						updates: { label: "has updates" },
-						related: { label: "has relations" },
 						linked: { describe: "It has relations or is in a series." },
 						nextPlanned: { label: "its series' next occurrence is planned" },
 						seriesCut: { describe: "Its series is long and shown in part." },
 						seriesWhole: { describe: "Its series is long and shown whole." },
 					},
 					forms: ["task", "task-related"],
+					lists: {
+						related: { label: "Related", item: "<relation> → <task>", describe: RELATED_LIST },
+						updates: { label: "Updates", item: "an update's text, newest first" },
+					},
 				},
 			},
 		},
@@ -322,18 +348,18 @@ export const ui = declarePlugin({
 		"new-task": { ...view('Adds a task; a subtask of X takes Related {"parent": "<the person\'s words for X>"}, with no read to find X. It opens the New task dialog, whose Save adds the task.'), label: "New task", on: "toolbar:tasks", opens: "task", icon: "plus", primary: true, key: "n" },
 		"show-older": { ...view("Shows 100 more of the older settled and archived tasks the list leaves out."), label: "Show {count} more", on: "page:tasks", icon: "chevrons-down" },
 		// ── a task's drawer ──
-		"add-update": { ...previewed("Adds an update to the task, its text as `text`. On a stalled task it is the next step: the task moves back to Working on."), label: "Add update", on: DETAILS, text: true, icon: "send-horizontal" },
-		"edit-update-text": { ...revertible(write("Changes an update's text to `text`.")), label: "Edit", on: DETAILS, when: { updates: true }, text: true, icon: "pencil", key: "e" },
+		"add-update": { ...previewed("Adds an update to the task, its text as `text`. On a stalled task it is the next step: the task moves back to Working on."), label: "Add update", on: DETAILS, adds: "updates", text: true, icon: "send-horizontal" },
+		"edit-update-text": { ...revertible(write("Changes an update's text to `text`.")), label: "Edit", on: "items:updates", text: true, icon: "pencil", key: "e" },
 		// Its times are the person's to correct, in the Updates dialog.
 		"edit-update": { ...view("Opens an update to change its text and times."), agent: false },
 		"update-back": { ...view(), agent: false },
-		"delete-update": { effect: "destructive", label: "Delete", on: DETAILS, when: { updates: true }, confirm: "Delete this update?", icon: "trash-2", tone: "destructive" },
+		"delete-update": { effect: "destructive", label: "Delete", on: "items:updates", confirm: "Delete this update?", icon: "trash-2", tone: "destructive" },
 		// Following a relation, or an occurrence of its series, selects that task: the person's way
 		// around their screen, like showing more or less of a series. An agent reads a row by its id.
 		"open-task": { ...view(), agent: false, label: "Go to this task", on: DETAILS, when: { linked: true }, icon: "arrow-up-right" },
 		"new-related": { ...view("Opens the New task dialog related to the drawer's task."), agent: false },
 		"add-related": { ...view("A relation section's Add button: opens the Related picker there."), agent: false },
-		unrelate: { ...write("Removes one of the task's relations. `item` is the row of its relation section (`rel:<id>@<key>`), `list` that section."), label: "Remove relation", on: DETAILS, when: { related: true }, icon: "unlink", key: "x" },
+		unrelate: { ...write("Removes that relation; both tasks stay."), label: "Remove relation", on: "items:related", icon: "unlink", key: "x" },
 		"series-make-next": { ...write("Makes its series' next occurrence now, ahead of its date. It is still due on that date, and the series' next date moves on."), label: "Make now", on: DETAILS, when: { nextPlanned: true }, icon: "plus" },
 		"series-all": { ...view(), agent: false, label: "Show all {count}", on: DETAILS, when: { seriesCut: true }, icon: "chevrons-up-down" },
 		"series-fewer": { ...view(), agent: false, label: "Show fewer", on: DETAILS, when: { seriesWhole: true }, icon: "chevrons-down-up" },
@@ -392,7 +418,7 @@ export const ui = declarePlugin({
 			},
 		},
 		// The drawer's Add relationship: the Related field on its own, saved as it changes.
-		"task-related": { effect: "write", fields: { related: { label: "Related", type: "tags", keys: { vocabulary: "relations" }, values: { rows: "tasks" }, describe: RELATIONS } } },
+		"task-related": { effect: "write", fields: { related: { label: "Related", type: "tags", keys: { vocabulary: "relations" }, values: { rows: "tasks" }, adds: "related", describe: RELATIONS } } },
 		// Dialog forms edit a draft until Save (`view`).
 		"task-draft": {
 			effect: "view",
@@ -405,7 +431,7 @@ export const ui = declarePlugin({
 				repeatLead: { label: "Appears", type: "select", options: { vocabulary: "appears" }, when: { appears: true } },
 				repeatSubtasks: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS, when: { repeats: true } },
 				labels: { label: "Labels", type: "tags", keys: { vocabulary: "labels" } },
-				related: { label: "Related", type: "tags", keys: { vocabulary: "relations" }, values: { rows: "tasks" }, describe: RELATIONS },
+				related: { label: "Related", type: "tags", keys: { vocabulary: "relations" }, values: { rows: "tasks" }, adds: "related", describe: RELATIONS },
 				desc: { label: "Description", type: "textarea" },
 			},
 		},
@@ -465,7 +491,7 @@ export const ui = declarePlugin({
 	vocabularies: {
 		labels: { describe: "The person's labels: a task carries one value of each", entries: labels },
 		"label-filters": { describe: "A filter per label, by its values", entries: labelFilters },
-		relations: { describe: "How a task relates to another, as the Related field names it", entries: relations },
+		relations: { describe: RELATION_TYPES, entries: relations },
 		appears: { describe: "How early an occurrence of a repeating task appears", entries: leads },
 		"waiting-on": { describe: "Who or what tasks have waited on; any text is taken", entries: () => waitingOn(source()).map((v) => ({ id: v, label: v })) },
 	},

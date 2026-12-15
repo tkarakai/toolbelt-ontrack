@@ -79,6 +79,8 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	let answer: Record<string, unknown> | undefined;
 	/** The event being handled names nothing OnTrack does (not handled). */
 	let unknown = false;
+	/** The event asked for what is so already (a relation the task has): answered `unchanged`. */
+	let same = false;
 	/** The event being handled already said, in its own toast, which occurrence it made. */
 	let saidMade = false;
 	/** The hour the list was last drawn for: due groups move on at midnight, the Idle column's words ("5 hours") by the hour. */
@@ -295,7 +297,8 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 		const t = now();
 		if (field === "state") {
 			const to = String(value) as model.TaskState;
-			if (to === task.state || !life.STATES.includes(to)) return false;
+			if (to === task.state) return (same = true), false;
+			if (!life.STATES.includes(to)) return false;
 			const asks = to === "snoozed" || to === "watching" || (to === "working" && task.state === "stalled");
 			// ToolBelt reverting a Workflow field edit can't fill the dialog these open.
 			if (asks && instance.startsWith(REVERT_INSTANCE))
@@ -325,8 +328,9 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 	}
 
 	/**
-	 * The drawer's Related field, which only adds (`addOnly`): each tag it sends is a relation to
-	 * make (a new Parent replaces the old one); one this task already has stays as it is. The
+	 * The drawer's Related field, which only adds to the Related list: each tag it sends is a
+	 * relation to make. One this task already has stays as it is, and the sender is told nothing
+	 * changed (`same`); a second Parent is refused (model.relate), never a replacement. The
 	 * relation's section opens, so the new row shows. One Undo covers it.
 	 */
 	function addRelations(task: model.Task, tags: TagValue[], c: Context, instance: string, before: Data): boolean {
@@ -340,7 +344,7 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		}
 		const last = tags.filter((n) => typeof n?.key === "string").at(-1);
 		if (last) openedRelations.set(instance, { task: task.id, section: relationSectionId(last.key) });
-		if (!added.length) return false;
+		if (!added.length) return (same = tags.length > 0), false;
 		offerUndo(c, `Changed the relations of #${task.id}`, before);
 		return true;
 	}
@@ -502,7 +506,13 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 				if (dialog?.kind === "task" && p?.form === "task-draft") {
 					if (p.field === "labels") dialog.draft.labels = fromTagValues(Array.isArray(value) ? value : []);
 else if (p.field === "state" && life.STATES.includes(value as model.TaskState)) dialog.start = { ...(dialog.start ?? newTaskStart()), state: value as model.TaskState };
-else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStart()), related: Array.isArray(value) ? (value as TagValue[]).filter((v) => typeof v?.key === "string") : [] };
+else if (p.field === "related") {
+						const related = Array.isArray(value) ? (value as TagValue[]).filter((v) => typeof v?.key === "string") : [];
+						// A task has one parent: the draft never holds two, so Save has nothing to choose between.
+						const parents = related.filter((v) => v.key === "parent");
+						if (parents.length > 1) throw new InvalidInput(`A task has one parent: Related names ${parents.length} (${parents.map((v) => v.value).join(", ")}). Give Parent one task.`);
+						dialog.start = { ...(dialog.start ?? newTaskStart()), related };
+					}
 					else if (dialog.repeat && p.field === "repeat") dialog.repeat = { ...dialog.repeat, rule: (value || null) as Recurrence | null };
 					else if (dialog.repeat && p.field === "repeatFrom") dialog.repeat = { ...dialog.repeat, from: value === "settled" ? "settled" : "schedule" };
 					else if (dialog.repeat && p.field === "repeatLead" && Number.isInteger(Number(value))) dialog.repeat = { ...dialog.repeat, lead: Number(value) };
@@ -908,6 +918,7 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 			const offered = undo;
 			answer = undefined;
 			unknown = false;
+			same = false;
 			saidMade = false;
 			try {
 				// Catch up with the clock first (a start date may have come since the last timer).
@@ -948,6 +959,8 @@ else if (p.field === "related") dialog.start = { ...(dialog.start ?? newTaskStar
 				}
 				if (made.length && !saidMade) announce(c, made, undo && undo !== offered ? undo : undefined);
 				if (unknown) return false;
+				// Understood, and so already: ToolBelt tells an agent nothing changed and records nothing.
+				if (same && !changed) return { unchanged: true };
 				return answer && { data: answer };
 			} catch (e) {
 				data = before;

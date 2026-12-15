@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, PREVIEW_LIMITS, type PluginMessage } from "@toolbelt/sdk";
 import { fakeHost } from "@toolbelt/sdk/testing";
-import { RELATIONS, WORKFLOW_ACTIONS, KEPT_AS_A_TASK } from "../src/declared";
+import { RELATIONS, RELATION_MEANS, WORKFLOW_ACTIONS, KEPT_AS_A_TASK } from "../src/declared";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { moment } from "../src/preview";
@@ -63,15 +63,22 @@ const workflow = (id: number) => {
 test("what a subtask and the other relations are is declared for agents, by relation type id", async () => {
 	await start();
 	const { actions, forms } = host!.declarations;
-	// The Related field of the New task dialog and of the drawer says what its relations mean; agents may still fill it.
-	const related = { label: "Related", type: "tags" as const, keys: { vocabulary: "relations" }, values: { rows: "tasks" }, describe: RELATIONS };
+	// The Related field of the New task dialog and of the drawer adds to the task's Related list; agents may fill it.
+	const related = { label: "Related", type: "tags" as const, keys: { vocabulary: "relations" }, values: { rows: "tasks" }, adds: "related", describe: RELATIONS };
 	expect(forms["task-draft"]).toMatchObject({ effect: "view", fields: { related } });
 	expect(forms["task-related"]).toEqual({ effect: "write", fields: { related } });
 	// It names relation types by the keys the Related field takes (a type's id, "~" for its other side), which stay when the person renames a type.
 	const keys = relatedKeys(seed()).map((k) => k.key);
-	const named = [...RELATIONS.matchAll(/(~?\w+) makes /g)].map((m) => m[1]!);
-	expect(named).toEqual(["parent", "~parent", "~blocks", "blocks", "supersedes", "~supersedes"]);
+	// What each does is said with its name in the vocabulary: whether it makes a subtask, and any limit.
+	const named = Object.keys(RELATION_MEANS);
+	expect(named).toEqual(["parent", "~parent", "blocks", "~blocks", "supersedes", "~supersedes"]);
 	for (const key of named) expect(keys).toContain(key);
+	const words = Object.fromEntries(host!.vocabularies.relations.map((e) => [e.id, e.describe]));
+	expect(words.parent).toBe("makes this task a subtask of that one (one Parent at most)");
+	expect(words["~parent"]).toBe("makes that task a subtask of this one (it must have no Parent yet)");
+	expect(words.relatedTo).toBe("a plain link");
+	for (const key of keys) expect(words[key]).toBeTruthy();
+	expect(host!.declarations.vocabularies!.relations.describe).toContain("Only Parent and Child make subtasks, and only Parent has a limit");
 	// ToolBelt's map gives 400 characters of a field's describe, and the first sentence of an action's, up to 110.
 	expect(RELATIONS.length).toBeLessThanOrEqual(400);
 	const first = (actions["new-task"] as any).describe.split(/(?<=[.!?])\s/)[0];

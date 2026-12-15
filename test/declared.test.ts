@@ -87,10 +87,7 @@ test("a drawer's actions follow what the task's drawer holds", () => {
 	const { actions } = ui.declarations;
 	const ruled = Object.entries(actions).filter(([, a]) => a.on?.includes("details:tasks") && a.when).map(([id, a]) => [id, Object.keys(a.when!)]);
 	expect(ruled).toEqual([
-		["edit-update-text", ["updates"]],
-		["delete-update", ["updates"]],
 		["open-task", ["linked"]],
-		["unrelate", ["related"]],
 		["series-make-next", ["nextPlanned"]],
 		["series-all", ["seriesCut"]],
 		["series-fewer", ["seriesWhole"]],

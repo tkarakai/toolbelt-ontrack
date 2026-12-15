@@ -3,6 +3,7 @@ import { PERSON, type Node, type PluginMessage, type Recurrence } from "@toolbel
 import { fakeHost } from "@toolbelt/sdk/testing";
 import { normalizeFilters } from "../src/display";
 import { addTask, seed, type Data } from "../src/model";
+import { ui } from "../src/declared";
 import { ontrack } from "../src/plugin";
 import { friendlyDue, occurrenceDate, STATE_ICONS } from "../src/ui";
 
@@ -22,7 +23,7 @@ afterEach(() => {
 	expect(invalid).toEqual([]);
 });
 
-const CAPS = ["agent.declared-map", "ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "move-on", "ui.lines"];
+const CAPS = ["agent.declared-map", "ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "move-on", "ui.lines", "agent.lists", "event.unchanged"];
 
 async function start(initial: Data = seed()) {
 	const saved: Data[] = [];
@@ -1243,10 +1244,17 @@ test("the drawer's Related field only adds relations; a section's row removes on
 	// The section just added to opens, until the next event.
 	expect(section("2", "rel-relatedTo").open).toBe(true);
 	expect(section("2", "rel-parent").open).toBeUndefined();
-	// One it already has changes nothing.
+	// One it already has changes nothing, and says so.
 	const writes = saved.length;
-	await event("field", { form: "task-related", field: "related", value: [{ key: "parent", value: "#1 Write spec" }], rowId: "2" });
+	expect(await event("field", { form: "task-related", field: "related", value: [{ key: "parent", value: "#1 Write spec" }], rowId: "2" })).toMatchObject({ handled: true, unchanged: true });
 	expect(saved.length).toBe(writes);
+	// A second parent is refused, naming the one it has: nothing replaces a relation.
+	const second = await event("field", { form: "task-related", field: "related", value: [{ key: "parent", value: "#3 Fix login bug" }], rowId: "2" });
+	expect(second.error).toBe("#2 Reply to Anna already has a parent, #1 Write spec: a task has one. Remove that Parent relation first, then add this one.");
+	expect(saved.length).toBe(writes);
+	// From the other side too: #2 can't become a child of #3 while it is #1's.
+	expect((await event("field", { form: "task-related", field: "related", value: [{ key: "~parent", value: "#2 Reply to Anna" }], rowId: "3" })).error).toContain("#2 Reply to Anna already has a parent, #1 Write spec");
+	await event("field", { form: "task-related", field: "related", value: [{ key: "parent", value: "#1 Write spec" }], rowId: "2" });
 	expect(section("2", "rel-parent").open).toBe(true);
 	expect(section("2", "rel-relatedTo").open).toBeUndefined();
 	// #1 lists #2 under Children; removed from there, the relation #2 holds goes.
@@ -1285,7 +1293,8 @@ test("the drawer has a section per relation, summarized while closed, and follow
 	expect(kids.items[1].railDot).toEqual({ hollow: true });
 	expect(kids.items[0].icon).toBeUndefined();
 	expect(cards("3").map((c: any) => [c.title, c.description])).toEqual([["Parent", "#1 Write spec"], ["Needed for", "#2 Reply to Anna · waiting only on this"]]);
-	expect(cards("3")[0].actions[0]).toMatchObject({ label: "Change parent…", icon: "replace", focusKey: "parent" });
+	// A task has one parent and nothing replaces it: its section offers no Add.
+	expect(cards("3")[0].actions).toBeUndefined();
 	expect(cards("2").map((c: any) => [c.title, c.description])).toEqual([["Parent", "#1 Write spec"], ["Needs", "#3 Fix login bug"]]);
 	// Clicking a row goes to that task.
 	await event("open-task", { list: "rel-parent", item: "rel:1@parent", rowId: "2" });
@@ -1894,4 +1903,26 @@ test("sending a task out of the way moves the list on; moves you keep working wi
 	await event("wake", { rowId: "2" });
 	expect((await event("settle", { rowId: "2" })).movedOn).toEqual(["2"]);
 	expect((await event("archive", { rowId: "2" })).movedOn).toEqual(["2"]);
+});
+
+test("a task's relations and updates are lists: their nodes name the list, and each item offers its actions", async () => {
+	const { event, saved } = await start(fixture());
+	expect(ui.declarations.surfaces!["screen:tasks"].tables!.tasks.lists).toMatchObject({ related: { label: "Related", item: "<relation> → <task>" }, updates: { label: "Updates" } });
+	expect(ui.declarations.actions).toMatchObject({ unrelate: { on: ["items:related"] }, "edit-update-text": { on: ["items:updates"] }, "delete-update": { on: ["items:updates"] }, "add-update": { adds: "updates" } });
+	await event("field", { form: "task-related", field: "related", value: [{ key: "parent", value: "#1 Write spec" }], rowId: "2" });
+	await event("add-update", { rowId: "2", composer: "update", text: "Called Anna" });
+	const pane = rows().find((r) => r.id === "2").pane;
+	const section = pane.find((n: any) => n.id === "rel-parent");
+	// An agent reads the item as "Parent → #1 Write spec".
+	expect(section.children[0]).toMatchObject({ type: "list", of: "related", group: "Parent", items: [{ id: "rel:1@parent", actions: [{ id: "unrelate" }] }] });
+	expect(pane.find((n: any) => n.id === "updates").children[0]).toMatchObject({ type: "timeline", of: "updates", entries: [{ text: "Called Anna" }] });
+	// A new task's Related never holds two parents.
+	const tasks = saved.at(-1)!.tasks.length;
+	await event("new-task");
+	await event("field", { form: "task-draft", field: "name", value: "Two parents" });
+	expect((await event("field", { form: "task-draft", field: "related", value: [{ key: "parent", value: "#1 Write spec" }, { key: "parent", value: "#3 Fix login bug" }] })).error).toBe("A task has one parent: Related names 2 (#1 Write spec, #3 Fix login bug). Give Parent one task.");
+	await event("field", { form: "task-draft", field: "related", value: [{ key: "parent", value: "#1 Write spec" }, { key: "relatedTo", value: "#3 Fix login bug" }] });
+	await event("save", { dialog: "task" });
+	expect(saved.at(-1)!.tasks.length).toBe(tasks + 1);
+	expect(saved.at(-1)!.tasks.at(-1)!.relations).toEqual([{ task: 1, type: "parent" }, { task: 3, type: "relatedTo" }]);
 });

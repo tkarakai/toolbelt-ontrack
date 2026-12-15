@@ -676,15 +676,26 @@ export function fromLocalInput(value: string, was: number, what: string): number
 
 /**
  * Relates two tasks. `inverse` records it from the other side ("Child of #7" is stored on #7 as
- * "Parent of" this task) so each relation exists exactly once.
+ * "Parent of" this task) so each relation exists exactly once. A task has one parent: a second is
+ * refused, naming the one it has, and never replaces it (`setParent`, the tree's own moves, does).
  */
 export function relate(data: Data, from: number, type: string, to: number, inverse: boolean, now: number) {
 	findRelationType(data, type);
 	if (from === to) fail("A task can't be related to itself.");
 	const [holder, target] = inverse ? [findTask(data, to), findTask(data, from)] : [findTask(data, from), findTask(data, to)];
-	if (relationsOf(data, holder.id).some((r) => r.task === target.id && r.type === type)) fail("These tasks are already related that way.");
-	if (type === "parent" && wouldCycle(data, holder.id, target.id)) fail("That would make a task its own ancestor.");
-	if (type === "parent") noNestedRepeats(data, holder.id, target.id);
+	// The same relation again, from either task: one that reads the same both ways is the same from the other side too.
+	const kind = findRelationType(data, type);
+	const between = relationsOf(data, holder.id).filter((r) => r.task === target.id && r.type === type);
+	if (between.some((r) => !r.inverse) || (between.length && kind.inverse === kind.name)) fail("These tasks are already related that way.");
+	if (type !== "parent" && between.length) fail(`These tasks are already related the other way round (${kind.name}: #${target.id} ${target.name} → #${holder.id} ${holder.name}). Remove that relation first.`);
+	if (type === "parent") {
+		// A task has one parent, and relating never replaces it: the person or agent removes it first.
+		const has = holder.relations.find((r) => r.type === "parent");
+		const parent = has && taskById(data, has.task);
+		if (has) fail(`#${holder.id} ${holder.name} already has a parent, #${has.task}${parent ? ` ${parent.name}` : ""}: a task has one. Remove that Parent relation first, then add this one.`);
+		if (wouldCycle(data, holder.id, target.id)) fail(`That would make a task its own ancestor: #${target.id} ${target.name} is under #${holder.id} ${holder.name}.`);
+		noNestedRepeats(data, holder.id, target.id);
+	}
 	holder.relations.push({ task: target.id, type });
 	holder.updated = target.updated = now;
 	// A new subtask is work on its parent.
