@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.35.0 — 2026-12-15
 - Agents now see a task's relations and its updates as lists of things, each with actions of its own, instead of as a value to overwrite. They add a relation or an update, and remove a relation or edit or delete an update by naming that one in your words ("remove the relation to the donation list"). An agent that tried to remove a relation by clearing the Related field used to be told it was done when nothing had changed; it is now told to remove that relation itself.
 - A task has one parent, and adding a second is now refused, naming the parent it has, for you and for agents: remove that relation first, then add the new one. Before, a second Parent was added next to the first, though the Parent section's button read Change parent…; that button is gone. Moving a subtask in the list (dragging, indenting, outdenting) works as before. A new task can't be given two parents either.
 - Asked to add a relation a task already has, an agent is told it was there already and nothing changed, instead of "done". When it adds several and one can't be added, it is told which were added, which were there and which failed, with the reason.
