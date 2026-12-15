@@ -1941,7 +1941,7 @@ test("a relation type is edited as a sentence from each task; tightening a limit
 	await field("relationType", "called", "Original");
 	await field("relationType-other", "inverse", "Duplicated by");
 	await field("relationType-other", "inverseCalled", "Duplicates");
-	expect(dialog().children.find((c: any) => c.type === "markdown").text).toBe("**#23** Duplicate of **#12** (its Original)  \n**#12** Duplicated by **#23**, **#24** (its Duplicates)\n\nA task is Duplicate of one task at most.");
+	expect(dialog().children.find((c: any) => c.type === "markdown").text).toBe("**#23** Duplicate of **#12** (its Original)\n\n**#12** Duplicated by **#23**, **#24** (its Duplicates)\n\nDuplicate of: one task at most.");
 	// Reading the same both ways leaves out the other task's sentence.
 	await field("relationType", "both", true);
 	expect(form("relationType-other")).toBeUndefined();
@@ -1956,7 +1956,7 @@ test("a relation type is edited as a sentence from each task; tightening a limit
 	expect(form("relationType-keep")).toBeUndefined();
 	await field("relationType", "one", "one");
 	expect(form("relationType-keep").fields).toEqual([
-		{ type: "select", id: "out-1", label: "#1 Write spec keeps its Supersedes", value: "2", options: [{ value: "2", label: "#2 Reply to Anna" }, { value: "3", label: "#3 Fix login bug" }] },
+		{ type: "select", id: "out-1", label: "#1 Write spec keeps", value: "2", options: [{ value: "2", label: "#2 Reply to Anna" }, { value: "3", label: "#3 Fix login bug" }] },
 	]);
 	expect(dialog().actions.at(-1)).toMatchObject({ id: "save", label: "Save and remove 1 relation" });
 	await field("relationType-keep", "out-1", "3");

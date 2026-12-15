@@ -1700,7 +1700,7 @@ export function settingsScreen(data: Data, view: View, now: number): Node {
 						columns: [
 							{ key: "name", title: "This task…", grow: true },
 							{ key: "inverse", title: "…and back", grow: true },
-							{ key: "limit", title: "How many", width: 150 },
+							{ key: "limit", title: "How many", width: 170 },
 							{ key: "uses", title: "Uses", align: "right", width: 70 },
 						],
 						rows: data.relationTypes.map((t) =>
@@ -1711,7 +1711,7 @@ export function settingsScreen(data: Data, view: View, now: number): Node {
 								cells: {
 									name: { text: t.name, sub: relationTypeSub(t), ...(isBuiltInRelation(t.id) && { marks: [{ icon: "lock", tooltip: "Built in: it can be renamed, not deleted, and its limits are fixed" }] }) },
 									inverse: readsBothWays(t) ? { text: "The same both ways" } : { text: t.inverse, ...(t.inverseCalled && { sub: `Shown as ${t.inverseCalled}` }) },
-									limit: relationLimits(t),
+									limit: limitCell(t),
 									uses: data.tasks.reduce((n, task) => n + task.relations.filter((r) => r.type === t.id).length, 0),
 								},
 							}),
@@ -1732,6 +1732,12 @@ export function settingsScreen(data: Data, view: View, now: number): Node {
 const relationTypeSub = (t: RelationType) => [BUILT_IN_RELATIONS.find((b) => b.id === t.id)?.role ?? t.use, t.called && `Shown as ${t.called}`].filter(Boolean).join(" · ") || undefined;
 
 /** How many tasks each side of a relation type takes: "Child of one · Parent of many". */
+/** The same in Settings' How many column, one side per line. */
+const limitCell = (t: RelationType): Cell => {
+	const [text, sub] = relationLimits(t).split(" · ");
+	return { text: text!, ...(sub && { sub }) };
+};
+
 export const relationLimits = (t: Pick<RelationType, "name" | "inverse" | "one" | "inverseOne">) =>
 	readsBothWays(t) ? `${t.name} ${t.one ? "one" : "many"}` : `${t.name} ${t.one ? "one" : "many"} · ${t.inverse} ${t.inverseOne ? "one" : "many"}`;
 
@@ -2203,7 +2209,7 @@ function relationTypeDialog(data: Data, dialog: Extract<Dialog, { kind: "relatio
 							fields: conflicts.map((c) => ({
 								type: "select" as const,
 								id: c.key,
-								label: `${ref(c.task)} keeps its ${calledFrom({ id: "", ...names }, c.inverse)}`,
+								label: `${ref(c.task)} keeps${(c.inverse ? names.inverseCalled : names.called) ? ` its ${c.inverse ? names.inverseCalled : names.called}` : ""}`,
 								value: String(c.partners.includes(dialog.keep[c.key]!) ? dialog.keep[c.key] : c.partners[0]),
 								options: c.partners.map((p) => ({ value: String(p), label: ref(p) })),
 							})),
@@ -2247,6 +2253,6 @@ export function relationTypeExample(d: RelationTypeDraft): string {
 		? d.one
 			? "Each task is related this way to one other at most."
 			: "Any number of tasks."
-		: [d.one && `A task is ${md(t.name)} one task at most.`, d.inverseOne && `A task is ${md(t.inverse)} one task at most.`].filter(Boolean).join(" ") || "Any number of tasks each way.";
-	return `${lines.join("  \n")}\n\n${limits}`;
+		: [d.one && `${md(t.name)}: one task at most.`, d.inverseOne && `${md(t.inverse)}: one task at most.`].filter(Boolean).join(" ") || "Any number of tasks each way.";
+	return [...lines, limits].join("\n\n");
 }
