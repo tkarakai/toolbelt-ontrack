@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, PREVIEW_LIMITS, type PluginMessage } from "@toolbelt/sdk";
 import { fakeHost } from "@toolbelt/sdk/testing";
-import { RELATIONS, WORKFLOW_ACTIONS } from "../src/declared";
+import { RELATIONS, WORKFLOW_ACTIONS, KEPT_AS_A_TASK } from "../src/declared";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { moment } from "../src/preview";
@@ -77,6 +77,14 @@ test("what a subtask and the other relations are is declared for agents, by rela
 	const first = (actions["new-task"] as any).describe.split(/(?<=[.!?])\s/)[0];
 	expect(first).toBe('Adds a task; a subtask of X takes Related {"parent": "<the person\'s words for X>"}, with no read to find X.');
 	expect(first.length - 1).toBeLessThanOrEqual(110);
+});
+
+test("the New task dialog's Name says a list or a reminder is one task", async () => {
+	await start();
+	// Without it a small model asked to start a shopping list looks for a plugin of that kind, asks first, or makes a label.
+	expect(host!.declarations.forms["task-draft"]!.fields!.name).toEqual({ label: "Name", type: "text", describe: KEPT_AS_A_TASK });
+	expect(KEPT_AS_A_TASK).toContain("adding one task named for the list");
+	expect(KEPT_AS_A_TASK.length).toBeLessThanOrEqual(400);
 });
 
 test("the previewed actions and the person-only Workflow field are declared", async () => {

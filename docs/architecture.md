@@ -66,10 +66,10 @@ built only for the rows asked for), `ui.section-more` (Older's button) and `ui.c
 (the Related keys take the task catalog's values); see [Long lists](#long-lists). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), and `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before). The package is portable JavaScript, uses SDK 0.25.0 (plugin
+[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), and `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before). The package is portable JavaScript, uses SDK 0.26.0 (plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
 the `recurrence` field and its rule helpers, `ui.cell-suffix`, card `segments`, list `railDot`,
-tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values, declared mode) and needs ToolBelt 0.35.0 or newer (`requires.host`; the release tooling probes
+tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values, declared mode) and needs ToolBelt 0.36.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Long lists
@@ -520,8 +520,12 @@ and `src/ui.ts` draws from it (`ui.rowActions`, `ui.row`, `ui.form`, `ui.dialog`
 - **A task's facts** (`taskFacts`): its state, and what is true of it among archived, accepted,
   unread, stalling (the setting), settleStop, itsTime, freesDate, canIndent, canOutdent, warns,
   repeats and appears, and of what its drawer holds: updates, related, linked, nextPlanned,
-  seriesCut and seriesWhole (`drawerFacts` in `ui.ts`). Each row action's rule names facts (`work`: not archived, state Inbox or
-  To do); a row offers exactly the actions its facts call for, in `ROW_ORDER`. The rules replace
+  seriesCut and seriesWhole (`drawerFacts` in `ui.ts`). `accepted` is the task's own flag, as stored.
+  Each row action's rule names facts (`work`: not archived, state Inbox or
+  To do); a row offers exactly the actions its facts call for, in `ROW_ORDER`. A rule with two
+  cases is a list of rules: Accept is offered in the Inbox, or in Scheduled or Settled when not
+  accepted; Back to Inbox in To do, Working on or Stalled, or in Scheduled or Settled when
+  accepted (`test/declared.test.ts` checks both over every state, accepted or not, archived or not). The rules replace
   the code that derived a row's actions from `TRANSITIONS`; `test/declared.test.ts` checks that
   they reach exactly the states `TRANSITIONS` allows, with one action per state. The drawer's
   actions have rules too (Edit and Delete of an update: `updates`; Remove relation: `related`;
