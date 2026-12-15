@@ -10,7 +10,7 @@ import * as life from "./lifecycle";
 import * as model from "./model";
 import { InvalidInput, type Data, type Label, type Task } from "./model";
 import { describeRecurrence } from "@toolbelt/sdk";
-import { stamp, stateLabel } from "./ui";
+import { relationLimits, stamp, stateLabel } from "./ui";
 
 /** A label's settings a record can put back, in the order they're reported. */
 const LABEL_PROPS = ["name", "values", "valueColors", "color", "shades", "freeform", "type"] as const;
@@ -81,13 +81,13 @@ function relationSets(data: Data, id: number): Map<string, number[]> {
 	return sets;
 }
 
-/** A relation type's label from this side ("Parent", "Child", "Needs"…), from whichever data still has it. */
+/** What a task calls the other under a relation ("Parent", "Children", "Needs"…), from whichever data still has its type. */
 const relationLabel = (key: string, ...datas: Data[]) => {
 	const inverse = key.startsWith("~");
 	const id = key.replace(/^~/, "");
 	for (const d of datas) {
 		const type = d.relationTypes.find((t) => t.id === id);
-		if (type) return inverse ? type.inverse : type.name;
+		if (type) return model.calledFrom(type, inverse);
 	}
 	return id;
 };
@@ -215,7 +215,10 @@ export function changes(before: Data, after: Data, now: number, focus?: number):
 		if (!was) out.push({ row, kind: "add", to: type.name });
 		else {
 			if (was.name !== type.name) out.push({ row, field: "Name", from: was.name, to: type.name });
-			if (was.inverse !== type.inverse) out.push({ row, field: "From the other task", from: was.inverse, to: type.inverse });
+			if (was.inverse !== type.inverse) out.push({ row, field: "The other way", from: was.inverse, to: type.inverse });
+			for (const [field, key] of [["Called on this task", "called"], ["Called on the other task", "inverseCalled"], ["When to use", "use"]] as const)
+				if ((was[key] ?? "") !== (type[key] ?? "")) out.push({ row, field, from: was[key] ?? "", to: type[key] ?? "" });
+			if (relationLimits(was) !== relationLimits(type)) out.push({ row, field: "How many", from: relationLimits(was), to: relationLimits(type) });
 		}
 	}
 	for (const was of before.relationTypes) if (!after.relationTypes.some((t) => t.id === was.id)) out.push({ row: `r${was.id}`, kind: "remove", from: was.name });

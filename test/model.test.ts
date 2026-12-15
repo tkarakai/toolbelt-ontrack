@@ -122,8 +122,9 @@ describe("relations", () => {
 		const [a, b] = [task(d, "Epic"), task(d, "Step")];
 		m.relate(d, b.id, "parent", a.id, false, NOW + 1);
 		expect(b.relations).toEqual([{ task: a.id, type: "parent" }]);
+		// Each task shows the other as it calls it: Step's Parent, Epic's Children.
 		expect(m.relationsOf(d, b.id).map((r) => r.label)).toEqual(["Parent"]);
-		expect(m.relationsOf(d, a.id).map((r) => [r.label, r.task])).toEqual([["Child", b.id]]);
+		expect(m.relationsOf(d, a.id).map((r) => [r.label, r.task])).toEqual([["Children", b.id]]);
 		expect(a.updated).toBe(NOW + 1);
 	});
 	test("an inverse choice is stored on the other task", () => {
@@ -154,7 +155,7 @@ describe("relations", () => {
 		const d = m.seed();
 		const [a, b, c] = [task(d, "Epic"), task(d, "Other"), task(d, "Step")];
 		m.relate(d, c.id, "parent", a.id, false, NOW);
-		const refusal = `#${c.id} Step already has a parent, #${a.id} Epic: a task has one. Remove that Parent relation first, then add this one.`;
+		const refusal = `#${c.id} Step already has its Parent, #${a.id} Epic: a task has one. Remove that relation first, then add this one.`;
 		expect(() => m.relate(d, c.id, "parent", b.id, false, NOW)).toThrow(refusal);
 		expect(() => m.relate(d, b.id, "parent", c.id, true, NOW)).toThrow(refusal);
 		expect(c.relations).toEqual([{ task: a.id, type: "parent" }]);
@@ -178,8 +179,8 @@ describe("relations", () => {
 	});
 	test("relation types get stable ids and can't be deleted while used", () => {
 		const d = m.seed();
-		m.saveRelationType(d, { name: "Duplicates", inverse: "" });
-		m.saveRelationType(d, { name: "duplicates", inverse: "Duplicated by" });
+		m.saveRelationType(d, { name: "Duplicates", inverse: "" }, NOW);
+		m.saveRelationType(d, { name: "duplicates", inverse: "Duplicated by" }, NOW);
 		expect(d.relationTypes.slice(-2)).toEqual([
 			{ id: "duplicates", name: "Duplicates", inverse: "Duplicates" },
 			{ id: "duplicates2", name: "duplicates", inverse: "Duplicated by" },
@@ -190,10 +191,58 @@ describe("relations", () => {
 		m.deleteRelationType(d, "duplicates2");
 	});
 
+	test("a type's limits hold from both sides, and one that reads the same both ways pairs tasks up", () => {
+		const d = m.seed();
+		const dup = m.saveRelationType(d, { name: "Duplicate of", inverse: "Duplicated by", called: "Original", one: true }, NOW).type;
+		expect(dup).toEqual({ id: "duplicateOf", name: "Duplicate of", inverse: "Duplicated by", called: "Original", one: true });
+		const [a, b, c] = [task(d, "a"), task(d, "b"), task(d, "c")];
+		m.relate(d, a.id, "duplicateOf", b.id, false, NOW);
+		expect(() => m.relate(d, a.id, "duplicateOf", c.id, false, NOW)).toThrow(`#${a.id} a already has its Original, #${b.id} b: a task has one. Remove that relation first, then add this one.`);
+		// The other side takes many: c is a duplicate of b too.
+		m.relate(d, c.id, "duplicateOf", b.id, false, NOW);
+		const twin = m.saveRelationType(d, { name: "Twin of", inverse: "", one: true }, NOW).type;
+		expect(twin).toEqual({ id: "twinOf", name: "Twin of", inverse: "Twin of", one: true });
+		m.relate(d, a.id, "twinOf", b.id, false, NOW);
+		// b is a's twin, from whichever task holds it.
+		expect(() => m.relate(d, c.id, "twinOf", b.id, false, NOW)).toThrow(`#${b.id} b already has its Twin of, #${a.id} a`);
+		expect(() => m.relate(d, b.id, "twinOf", c.id, false, NOW)).toThrow(`#${b.id} b already has its Twin of, #${a.id} a`);
+	});
+
+	test("tightening a limit lists the tasks over it; Save keeps the chosen relation and removes the rest", () => {
+		const d = m.seed();
+		const [a, b, c, e] = [task(d, "a"), task(d, "b"), task(d, "c"), task(d, "e")];
+		m.relate(d, a.id, "supersedes", b.id, false, NOW);
+		m.relate(d, a.id, "supersedes", c.id, false, NOW);
+		m.relate(d, e.id, "supersedes", c.id, false, NOW);
+		const input = { id: "supersedes", name: "Supersedes", inverse: "Superseded by", one: true, inverseOne: true };
+		expect(m.relationConflicts(d, input)).toEqual([
+			{ key: `out-${a.id}`, task: a.id, inverse: false, partners: [b.id, c.id] },
+			{ key: `in-${c.id}`, task: c.id, inverse: true, partners: [a.id, e.id] },
+		]);
+		// Nothing to choose while the limits stay loose, or for a new type.
+		expect(m.relationConflicts(d, { ...input, one: false, inverseOne: false })).toEqual([]);
+		expect(m.relationConflicts(d, { ...input, id: undefined })).toEqual([]);
+		// a keeps c; c then keeps e: a's relation to c goes too, so a keeps none.
+		const { removed } = m.saveRelationType(d, input, NOW + 5, { [`out-${a.id}`]: c.id, [`in-${c.id}`]: e.id });
+		expect(removed).toBe(2);
+		expect([a.relations, e.relations]).toEqual([[], [{ task: c.id, type: "supersedes" }]]);
+		expect([a.updated, b.updated, c.updated]).toEqual([NOW + 5, NOW + 5, NOW + 5]);
+		expect(m.relationConflicts(d, input)).toEqual([]);
+		// Unchosen, a task keeps its first.
+		const d2 = m.seed();
+		const [x, y, z] = [task(d2, "x"), task(d2, "y"), task(d2, "z")];
+		m.relate(d2, x.id, "relatedTo", y.id, false, NOW);
+		m.relate(d2, z.id, "relatedTo", x.id, false, NOW);
+		expect(m.saveRelationType(d2, { id: "relatedTo", name: "Related to", inverse: "", one: true }, NOW).removed).toBe(1);
+		expect([x.relations, z.relations]).toEqual([[{ task: y.id, type: "relatedTo" }], []]);
+	});
+
 	test("Parent and Needs can be renamed but never deleted, and come back when missing", () => {
 		const d = m.seed();
-		m.saveRelationType(d, { id: "parent", name: "Epic", inverse: "Story" });
-		expect(d.relationTypes[0]).toEqual({ id: "parent", name: "Epic", inverse: "Story" });
+		// Its limits stay: one Parent, whatever the input says.
+		m.saveRelationType(d, { id: "parent", name: "Epic", inverse: "Story", one: false, inverseOne: true }, NOW);
+		expect(d.relationTypes[0]).toEqual({ id: "parent", name: "Epic", inverse: "Story", one: true });
+		expect(() => m.saveRelationType(d, { id: "blocks", name: "Needed for", inverse: "" }, NOW)).toThrow("Needed for is built in: it reads differently from each task.");
 		expect(() => m.deleteRelationType(d, "parent")).toThrow("Epic is built in");
 		expect(() => m.deleteRelationType(d, "blocks")).toThrow("Needed for is built in");
 		const old = { ...m.seed(), relationTypes: m.seed().relationTypes.filter((t) => t.id === "relatedTo") };
@@ -257,13 +306,21 @@ test("schema 1 data gets a lifecycle; Status Done becomes settled", () => {
 	// Blocks / Blocked by read Needed for / Needs; a type renamed by hand keeps its names.
 	const oldNames = { ...eleven, relationTypes: eleven.relationTypes.map((t: m.RelationType) => (t.id === "blocks" ? { ...t, name: "Blocks", inverse: "Blocked by" } : t)) };
 	const twelve = m.upgrade11to12(oldNames);
-	expect(twelve.relationTypes.find((t) => t.id === "blocks")).toEqual({ id: "blocks", name: "Needed for", inverse: "Needs" });
+	expect(twelve.relationTypes.find((t: m.RelationType) => t.id === "blocks")).toMatchObject({ id: "blocks", name: "Needed for", inverse: "Needs" });
 	const mine = { ...eleven, relationTypes: eleven.relationTypes.map((t: m.RelationType) => (t.id === "blocks" ? { ...t, name: "Blocks", inverse: "Waits for" } : t)) };
-	expect(m.upgrade11to12(mine).relationTypes.find((t) => t.id === "blocks")).toEqual({ id: "blocks", name: "Blocks", inverse: "Waits for" });
-	expect(m.parseData(JSON.parse(JSON.stringify(twelve)))).toEqual(JSON.parse(JSON.stringify(twelve)));
+	expect(m.upgrade11to12(mine).relationTypes.find((t: m.RelationType) => t.id === "blocks")).toMatchObject({ id: "blocks", name: "Blocks", inverse: "Waits for" });
 	expect(() => m.upgrade11to12(twelve)).toThrow(m.InvalidInput);
+	// Parent / Child read Child of / Parent of, called Parent and Children, one Parent each; renamed by hand, the names stay.
+	const oldParent = { ...twelve, relationTypes: twelve.relationTypes.map((t: m.RelationType) => (t.id === "parent" ? { id: "parent", name: "Parent", inverse: "Child" } : t)) };
+	const thirteen = m.upgrade12to13(oldParent);
+	expect(thirteen.relationTypes.find((t) => t.id === "parent")).toEqual({ id: "parent", name: "Child of", inverse: "Parent of", called: "Parent", inverseCalled: "Children", one: true });
+	const epic = { ...twelve, relationTypes: twelve.relationTypes.map((t: m.RelationType) => (t.id === "parent" ? { id: "parent", name: "Epic", inverse: "Child" } : t)) };
+	expect(m.upgrade12to13(epic).relationTypes.find((t) => t.id === "parent")).toEqual({ id: "parent", name: "Epic", inverse: "Child", inverseCalled: "Children", one: true });
+	expect(m.upgrade12to13(epic).relationTypes.filter((t) => t.id !== "parent")).toEqual(epic.relationTypes.filter((t: m.RelationType) => t.id !== "parent"));
+	expect(m.parseData(JSON.parse(JSON.stringify(thirteen)))).toEqual(JSON.parse(JSON.stringify(thirteen)));
+	expect(() => m.upgrade12to13(thirteen)).toThrow(m.InvalidInput);
 	// A damaged series fails loudly.
-	const badSeries = JSON.parse(JSON.stringify(twelve));
+	const badSeries = JSON.parse(JSON.stringify(thirteen));
 	badSeries.series = [{ id: 1, rule: { freq: "weekly", interval: 0 }, from: "schedule", due: false, lead: 0, anchor: "2026-12-01", last: 1 }];
 	badSeries.nextSeriesId = 2;
 	badSeries.tasks[0].series = { id: 1, n: 1, date: "2026-12-01" };

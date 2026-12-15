@@ -1250,10 +1250,10 @@ test("the drawer's Related field only adds relations; a section's row removes on
 	expect(saved.length).toBe(writes);
 	// A second parent is refused, naming the one it has: nothing replaces a relation.
 	const second = await event("field", { form: "task-related", field: "related", value: [{ key: "parent", value: "#3 Fix login bug" }], rowId: "2" });
-	expect(second.error).toBe("#2 Reply to Anna already has a parent, #1 Write spec: a task has one. Remove that Parent relation first, then add this one.");
+	expect(second.error).toBe("#2 Reply to Anna already has its Parent, #1 Write spec: a task has one. Remove that relation first, then add this one.");
 	expect(saved.length).toBe(writes);
 	// From the other side too: #2 can't become a child of #3 while it is #1's.
-	expect((await event("field", { form: "task-related", field: "related", value: [{ key: "~parent", value: "#2 Reply to Anna" }], rowId: "3" })).error).toContain("#2 Reply to Anna already has a parent, #1 Write spec");
+	expect((await event("field", { form: "task-related", field: "related", value: [{ key: "~parent", value: "#2 Reply to Anna" }], rowId: "3" })).error).toContain("#2 Reply to Anna already has its Parent, #1 Write spec");
 	await event("field", { form: "task-related", field: "related", value: [{ key: "parent", value: "#1 Write spec" }], rowId: "2" });
 	expect(section("2", "rel-parent").open).toBe(true);
 	expect(section("2", "rel-relatedTo").open).toBeUndefined();
@@ -1314,7 +1314,7 @@ test("Parent and Needs show they're built in and offer no Delete", async () => {
 	const relRows = tree("screen:labels").children[1].children[0].rows;
 	const parent = relRows.find((r: any) => r.id === "rparent");
 	expect(parent.actions).toEqual(["edit-relation-type"]);
-	expect(parent.cells.name.sub).toBe("Makes subtasks");
+	expect(parent.cells.name.sub).toBe("Makes subtasks · Shown as Parent");
 	expect(relRows.find((r: any) => r.id === "rrelatedTo").actions).toEqual(["edit-relation-type", "delete-relation-type"]);
 });
 
@@ -1323,8 +1323,8 @@ test("a new task can start in any state and with relations", async () => {
 	await event("new-task");
 	const field = (id: string) => tree("screen:tasks").dialog.children[0].fields.find((f: any) => f.id === id);
 	expect(field("state").options.map((o: any) => o.value)).toEqual(["inbox", "todo", "working", "snoozed", "watching", "settled"]);
-	// Each relation type and its inverse; one parent, several of the rest.
-	expect(field("related").keys.slice(0, 2).map((k: any) => [k.key, k.label, !!k.multiple])).toEqual([["parent", "Parent", false], ["~parent", "Child", true]]);
+	// Each relation type and its inverse, as this task relates; one parent, several of the rest.
+	expect(field("related").keys.slice(0, 2).map((k: any) => [k.key, k.label, !!k.multiple])).toEqual([["parent", "Child of", false], ["~parent", "Parent of", true]]);
 	expect(field("related").keys[0].values).toContain("#2 Reply to Anna");
 	await event("field", { form: "task-draft", field: "name", value: "Plan launch" });
 	await event("field", { form: "task-draft", field: "state", value: "working" });
@@ -1925,4 +1925,53 @@ test("a task's relations and updates are lists: their nodes name the list, and e
 	await event("save", { dialog: "task" });
 	expect(saved.at(-1)!.tasks.length).toBe(tasks + 1);
 	expect(saved.at(-1)!.tasks.at(-1)!.relations).toEqual([{ task: 1, type: "parent" }, { task: 3, type: "relatedTo" }]);
+});
+
+test("a relation type is edited as a sentence from each task; tightening a limit keeps the relation each task chooses, with Undo", async () => {
+	const { saved, event } = await start(fixture());
+	const dialog = () => tree("screen:labels").dialog;
+	const form = (id: string) => dialog().children.find((c: any) => c.id === id);
+	const fields = (id: string) => form(id)?.fields.map((f: any) => f.id);
+	await event("new-relation-type", undefined, "screen:labels");
+	expect(fields("relationType")).toEqual(["name", "one", "called", "use", "both"]);
+	expect(fields("relationType-other")).toEqual(["inverse", "inverseOne", "inverseCalled"]);
+	const field = (form: string, field: string, value: unknown) => event("field", { form, field, value }, "screen:labels");
+	await field("relationType", "name", "Duplicate of");
+	await field("relationType", "one", "one");
+	await field("relationType", "called", "Original");
+	await field("relationType-other", "inverse", "Duplicated by");
+	await field("relationType-other", "inverseCalled", "Duplicates");
+	expect(dialog().children.find((c: any) => c.type === "markdown").text).toBe("**#23** Duplicate of **#12** (its Original)  \n**#12** Duplicated by **#23**, **#24** (its Duplicates)\n\nA task is Duplicate of one task at most.");
+	// Reading the same both ways leaves out the other task's sentence.
+	await field("relationType", "both", true);
+	expect(form("relationType-other")).toBeUndefined();
+	await field("relationType", "both", false);
+	await event("save", { dialog: "relationType" }, "screen:labels");
+	expect(saved.at(-1)!.relationTypes.at(-1)).toEqual({ id: "duplicateOf", name: "Duplicate of", inverse: "Duplicated by", called: "Original", inverseCalled: "Duplicates", one: true });
+
+	// #1 supersedes #2 and #3; Supersedes made one-to-one lists #1, which keeps #3.
+	await event("field", { form: "task-related", field: "related", value: [{ key: "supersedes", value: "#2 Reply to Anna" }], rowId: "1" });
+	await event("field", { form: "task-related", field: "related", value: [{ key: "supersedes", value: "#3 Fix login bug" }], rowId: "1" });
+	await event("edit-relation-type", { rowId: "rsupersedes" }, "screen:labels");
+	expect(form("relationType-keep")).toBeUndefined();
+	await field("relationType", "one", "one");
+	expect(form("relationType-keep").fields).toEqual([
+		{ type: "select", id: "out-1", label: "#1 Write spec keeps its Supersedes", value: "2", options: [{ value: "2", label: "#2 Reply to Anna" }, { value: "3", label: "#3 Fix login bug" }] },
+	]);
+	expect(dialog().actions.at(-1)).toMatchObject({ id: "save", label: "Save and remove 1 relation" });
+	await field("relationType-keep", "out-1", "3");
+	await event("save", { dialog: "relationType" }, "screen:labels");
+	const relations = () => saved.at(-1)!.tasks.find((t) => t.id === 1)!.relations;
+	expect(relations()).toEqual([{ task: 3, type: "supersedes" }]);
+	expect(toasts().at(-1)).toMatchObject({ text: "Saved Supersedes; removed 1 relation", action: { id: "undo" } });
+	await event("undo", undoPayload(), "toast");
+	expect(relations()).toHaveLength(2);
+	expect(saved.at(-1)!.relationTypes.find((t) => t.id === "supersedes")!.one).toBeUndefined();
+
+	// A built-in type's limits are said, not offered.
+	await event("edit-relation-type", { rowId: "rparent" }, "screen:labels");
+	expect(fields("relationType")).toEqual(["name", "called", "use"]);
+	expect(fields("relationType-other")).toEqual(["inverse", "inverseCalled"]);
+	expect(dialog().children.find((c: any) => c.type === "text").text).toBe("Built in: Child of one · Parent of many. Its names can change, not its limits.");
+	expect(host!.rejected).toEqual([]);
 });

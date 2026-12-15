@@ -3,7 +3,7 @@
 import { HUES, isLocalDate, isRecurrence, leastUsedHue, occurrences, type Hue, type Recurrence } from "@toolbelt/sdk";
 import { defaultFilters, normalizeFilters, type FilterSetting } from "./display";
 
-export const SCHEMA = 12;
+export const SCHEMA = 13;
 
 export type LabelType = "string" | "bool";
 
@@ -42,9 +42,35 @@ export const LABEL_SHADES: readonly LabelShades[] = ["strongest-first", "lightes
 
 /**
  * How one task relates to another. Stored once on the task that holds it, read from both sides:
- * `{ task: 7, type: "parent" }` on task 3 reads "Parent: #7" on 3 and "Child: #3" on 7.
+ * `{ task: 7, type: "parent" }` on task 3 reads "#3 Child of #7" (#7 is its Parent) and "#7
+ * Parent of #3" (#3 is one of its Children).
  */
-export type RelationType = { id: string; name: string; inverse: string };
+export type RelationType = {
+	id: string;
+	/** How the holding task relates to the other: "Child of". */
+	name: string;
+	/** How the other task relates back: "Parent of". The same as `name` when it reads the same both ways. */
+	inverse: string;
+	/** What the holding task calls the other one on its page ("Parent"); `name` when absent. */
+	called?: string;
+	/** What the other task calls the holding one ("Children"); `inverse` when absent. */
+	inverseCalled?: string;
+	/** When to use it, written from the holding task's side; optional. */
+	use?: string;
+	/** A task holds it to one other task at most (one Parent). Reading the same both ways: each task has one such relation. */
+	one?: true;
+	/** A task is the other side of it for one task at most. */
+	inverseOne?: true;
+};
+
+/** Whether a relation type reads the same from both tasks ("Related to"). */
+export const readsBothWays = (t: Pick<RelationType, "name" | "inverse">) => t.inverse === t.name;
+
+/** What a task calls the other one on its page: the holder `called`, the other task `inverseCalled`, else the names. */
+export const calledFrom = (t: RelationType, inverse: boolean) => (inverse && !readsBothWays(t) ? t.inverseCalled || t.inverse : t.called || t.name);
+
+/** Whether a task takes one relation of this type at most from this side (`inverse`: as the other task). */
+export const takesOne = (t: RelationType, inverse: boolean) => (readsBothWays(t) || !inverse ? !!t.one : !!t.inverseOne);
 
 export type Relation = { task: number; type: string };
 
@@ -324,10 +350,10 @@ export function seed(): Data {
 		dueSoon: { ...DEFAULT_DUE_SOON },
 		labels,
 		relationTypes: [
-			{ id: "parent", name: "Parent", inverse: "Child" },
-			{ id: "relatedTo", name: "Related to", inverse: "Related to" },
-			{ id: "supersedes", name: "Supersedes", inverse: "Superseded by" },
-			{ id: "blocks", name: "Needed for", inverse: "Needs" },
+			{ ...builtInType("parent"), use: USES.parent },
+			{ id: "relatedTo", name: "Related to", inverse: "Related to", use: USES.relatedTo },
+			{ id: "supersedes", name: "Supersedes", inverse: "Superseded by", use: USES.supersedes },
+			{ ...builtInType("blocks"), use: USES.blocks },
 		],
 		order: { inbox: [], todo: [], working: [] },
 	};
@@ -675,9 +701,10 @@ export function fromLocalInput(value: string, was: number, what: string): number
 // ── relations ───────────────────────────────────────────────────────────
 
 /**
- * Relates two tasks. `inverse` records it from the other side ("Child of #7" is stored on #7 as
- * "Parent of" this task) so each relation exists exactly once. A task has one parent: a second is
- * refused, naming the one it has, and never replaces it (`setParent`, the tree's own moves, does).
+ * Relates two tasks. `inverse` records it from the other side ("Parent of #7" is stored on #7 as
+ * "Child of" this task) so each relation exists exactly once. A type's limits hold from both
+ * sides (a task has one Parent): one more is refused, naming the one it has, and never replaces
+ * it (`setParent`, the tree's own moves, does).
  */
 export function relate(data: Data, from: number, type: string, to: number, inverse: boolean, now: number) {
 	findRelationType(data, type);
@@ -688,11 +715,15 @@ export function relate(data: Data, from: number, type: string, to: number, inver
 	const between = relationsOf(data, holder.id).filter((r) => r.task === target.id && r.type === type);
 	if (between.some((r) => !r.inverse) || (between.length && kind.inverse === kind.name)) fail("These tasks are already related that way.");
 	if (type !== "parent" && between.length) fail(`These tasks are already related the other way round (${kind.name}: #${target.id} ${target.name} → #${holder.id} ${holder.name}). Remove that relation first.`);
+	// A full side is refused, never replaced: the person or agent removes the one it has first.
+	for (const [task, inv] of [[holder, false], [target, true]] as const) {
+		const has = takesOne(kind, inv) ? partnersOf(data, kind, task.id, inv)[0] : undefined;
+		if (has === undefined) continue;
+		const other = taskById(data, has);
+		const called = calledFrom(kind, inv);
+		fail(`#${task.id} ${task.name} already has its ${called}, #${has}${other ? ` ${other.name}` : ""}: a task has one. Remove that relation first, then add this one.`);
+	}
 	if (type === "parent") {
-		// A task has one parent, and relating never replaces it: the person or agent removes it first.
-		const has = holder.relations.find((r) => r.type === "parent");
-		const parent = has && taskById(data, has.task);
-		if (has) fail(`#${holder.id} ${holder.name} already has a parent, #${has.task}${parent ? ` ${parent.name}` : ""}: a task has one. Remove that Parent relation first, then add this one.`);
 		if (wouldCycle(data, holder.id, target.id)) fail(`That would make a task its own ancestor: #${target.id} ${target.name} is under #${holder.id} ${holder.name}.`);
 		noNestedRepeats(data, holder.id, target.id);
 	}
@@ -820,50 +851,164 @@ function wouldCycle(data: Data, child: number, parent: number) {
 	return false;
 }
 
-/** A relation as seen from one task: its holder, type and which way it reads. */
+/** A relation as seen from one task: its holder, type, which way it reads and what this task calls the other (`label`). */
 export type SeenRelation = { holder: number; task: number; type: string; label: string; inverse: boolean };
 
 /** Every relation touching a task, outgoing first, each named from this task's side. */
 export function relationsOf(data: Data, id: number): SeenRelation[] {
 	const names = new Map(data.relationTypes.map((t) => [t.id, t]));
+	const shown = (type: string, inverse: boolean) => {
+		const t = names.get(type);
+		return t ? calledFrom(t, inverse) : type;
+	};
 	const out: SeenRelation[] = (data.tasks.find((t) => t.id === id)?.relations ?? []).map((r) => ({
 		holder: id,
 		task: r.task,
 		type: r.type,
-		label: names.get(r.type)?.name ?? r.type,
+		label: shown(r.type, false),
 		inverse: false,
 	}));
 	for (const t of data.tasks)
 		for (const r of t.relations)
-			if (r.task === id) out.push({ holder: t.id, task: t.id, type: r.type, label: names.get(r.type)?.inverse ?? r.type, inverse: true });
+			if (r.task === id) out.push({ holder: t.id, task: t.id, type: r.type, label: shown(r.type, true), inverse: true });
 	return out;
 }
 
 export const findRelationType = (data: Data, id: string) =>
 	data.relationTypes.find((t) => t.id === id) ?? fail(`Relation type ${id} no longer exists.`);
 
-export function saveRelationType(data: Data, input: { id?: string; name: string; inverse: string }) {
+/**
+ * The tasks `id` is related to under `type`: those it holds the relation to, or with `inverse`
+ * those holding it to `id`. A type that reads the same both ways counts both.
+ */
+export function partnersOf(data: Data, type: RelationType, id: number, inverse: boolean): number[] {
+	const both = readsBothWays(type);
+	const out: number[] = [];
+	if (!inverse || both) for (const r of taskById(data, id)?.relations ?? []) if (r.type === type.id) out.push(r.task);
+	if (inverse || both) for (const t of data.tasks) for (const r of t.relations) if (r.type === type.id && r.task === id) out.push(t.id);
+	return out;
+}
+
+/** A relation type as the person edits it: both names, what each task calls the other, when to use it and the limits. */
+export type RelationTypeInput = {
+	id?: string;
+	name: string;
+	inverse: string;
+	called?: string;
+	inverseCalled?: string;
+	use?: string;
+	one?: boolean;
+	inverseOne?: boolean;
+	/** It reads the same both ways: `inverse` and its settings are ignored. Also when `inverse` is empty. */
+	both?: boolean;
+};
+
+/** A task over a tightened limit: the tasks it's related to that way, of which it keeps one (`keep`'s choice by `key`). */
+export type RelationConflict = { key: string; task: number; inverse: boolean; partners: number[] };
+
+/** The relation type an input saves as, checked; `id` is the input's (empty for a new one). */
+function relationTypeOf(input: RelationTypeInput): RelationType {
 	const name = input.name.trim() || fail("A relation type needs a name.");
-	const inverse = input.inverse.trim() || name;
-	if (input.id) {
-		Object.assign(findRelationType(data, input.id), { name, inverse });
-		return;
+	const both = !!input.both || !input.inverse.trim() || input.inverse.trim() === name;
+	const builtIn = BUILT_IN_RELATIONS.find((t) => t.id === input.id);
+	if (builtIn && both) fail(`${builtIn.name} is built in: it reads differently from each task.`);
+	const text = (v?: string) => v?.trim() || undefined;
+	const out: RelationType = { id: input.id ?? "", name, inverse: both ? name : input.inverse.trim() };
+	const extra: Partial<RelationType> = {
+		called: text(input.called),
+		inverseCalled: both ? undefined : text(input.inverseCalled),
+		use: text(input.use),
+		// Built-in types keep their limits: Parent's one is what makes a tree.
+		one: (builtIn ? builtIn.one : input.one) || undefined,
+		inverseOne: (builtIn ? builtIn.inverseOne : !both && input.inverseOne) || undefined,
+	};
+	for (const [k, v] of Object.entries(extra)) if (v !== undefined) (out as Record<string, unknown>)[k] = v;
+	return out;
+}
+
+/** The tasks a relation type's input would put over its limits, as relations stand: each keeps one when saved. */
+export function relationConflicts(data: Data, input: RelationTypeInput): RelationConflict[] {
+	if (!input.id || !data.relationTypes.some((t) => t.id === input.id)) return [];
+	let type: RelationType;
+	try {
+		type = relationTypeOf(input);
+	} catch {
+		return [];
 	}
-	const base = name.toLowerCase().replace(/[^a-z0-9]+(.)?/g, (_, c: string | undefined) => (c ?? "").toUpperCase()) || "relation";
-	let id = base;
-	for (let n = 2; data.relationTypes.some((t) => t.id === id); n++) id = `${base}${n}`;
-	data.relationTypes.push({ id, name, inverse });
+	type.id = input.id;
+	const out: RelationConflict[] = [];
+	for (const inverse of readsBothWays(type) ? [false] : [false, true]) {
+		if (!takesOne(type, inverse)) continue;
+		for (const t of data.tasks) {
+			const partners = partnersOf(data, type, t.id, inverse);
+			if (partners.length > 1) out.push({ key: `${inverse ? "in" : "out"}-${t.id}`, task: t.id, inverse, partners });
+		}
+	}
+	return out;
 }
 
 /**
- * Relation types the plugin itself relies on, by id: Parent makes subtasks, Needs (id `blocks`)
- * marks a task unread once everything it needs is settled. They can be renamed but never deleted; a data file without one
- * gets it back on load (`parseData`).
+ * Adds a relation type or saves one's changes. Tightening a limit removes the relations that
+ * break it: each task over it keeps the one `keep` names by its conflict's key (else its first),
+ * and loses the rest. Returns the type and how many relations went.
+ */
+export function saveRelationType(data: Data, input: RelationTypeInput, now: number, keep: Record<string, number> = {}): { type: RelationType; removed: number } {
+	const next = relationTypeOf(input);
+	if (input.id) {
+		const type = findRelationType(data, input.id);
+		const conflicts = relationConflicts(data, input);
+		const drop = (holder: number, target: number) => {
+			const task = taskById(data, holder);
+			if (!task || !task.relations.some((r) => r.type === type.id && r.task === target)) return 0;
+			task.relations = task.relations.filter((r) => !(r.type === type.id && r.task === target));
+			task.updated = now;
+			const other = taskById(data, target);
+			if (other) other.updated = now;
+			return 1;
+		};
+		let removed = 0;
+		for (const c of conflicts) {
+			const kept = c.partners.includes(keep[c.key]!) ? keep[c.key]! : c.partners[0];
+			for (const p of c.partners) {
+				if (p === kept) continue;
+				// Reading the same both ways, either task may hold it.
+				removed += c.inverse ? drop(p, c.task) : drop(c.task, p) || (readsBothWays(type) ? drop(p, c.task) : 0);
+			}
+		}
+		for (const k of ["called", "inverseCalled", "use", "one", "inverseOne"] as const) delete type[k];
+		Object.assign(type, { ...next, id: type.id });
+		return { type, removed };
+	}
+	const base = next.name.toLowerCase().replace(/[^a-z0-9]+(.)?/g, (_, c: string | undefined) => (c ?? "").toUpperCase()) || "relation";
+	let id = base;
+	for (let n = 2; data.relationTypes.some((t) => t.id === id); n++) id = `${base}${n}`;
+	const type = { ...next, id };
+	data.relationTypes.push(type);
+	return { type, removed: 0 };
+}
+
+/** When to use each relation type a new data file starts with. */
+const USES: Record<string, string> = {
+	parent: "Use when this task is one step of a bigger task.",
+	relatedTo: "Use when the tasks are connected but neither depends on the other.",
+	supersedes: "Use when this task replaces the other one, which no longer needs doing.",
+	blocks: "Use when the other task can't start until this one is done.",
+};
+
+/**
+ * Relation types the plugin itself relies on, by id: Child of (id `parent`) makes subtasks, Needs
+ * (id `blocks`) marks a task unread once everything it needs is settled. They can be renamed but
+ * never deleted, and their limits are fixed; a data file without one gets it back on load (`parseData`).
  */
 export const BUILT_IN_RELATIONS: readonly (RelationType & { role: string })[] = [
-	{ id: "parent", name: "Parent", inverse: "Child", role: "Makes subtasks" },
+	{ id: "parent", name: "Child of", inverse: "Parent of", called: "Parent", inverseCalled: "Children", one: true, role: "Makes subtasks" },
 	{ id: "blocks", name: "Needed for", inverse: "Needs", role: "A task comes back once everything it needs is settled" },
 ];
+/** A built-in relation type as data stores it, under its own names. */
+function builtInType(id: string): RelationType {
+	const { role, ...type } = BUILT_IN_RELATIONS.find((t) => t.id === id)!;
+	return { ...type };
+}
 export const isBuiltInRelation = (id: string) => BUILT_IN_RELATIONS.some((t) => t.id === id);
 
 export function deleteRelationType(data: Data, id: string) {
@@ -872,6 +1017,23 @@ export function deleteRelationType(data: Data, id: string) {
 	const used = data.tasks.filter((t) => t.relations.some((r) => r.type === id)).length;
 	if (used) fail(`${used} task${used === 1 ? " uses" : "s use"} this relation type. Remove those relations first.`);
 	data.relationTypes = data.relationTypes.filter((t) => t.id !== id);
+}
+
+/** A stored relation type's extras made sound: texts or nothing, limits true or nothing, the built-in limits fixed. */
+function repairRelationType(t: RelationType) {
+	const loose = t as Record<string, unknown>;
+	for (const k of ["called", "inverseCalled", "use"] as const) if (typeof loose[k] !== "string" || !(loose[k] as string).trim()) delete t[k];
+	for (const k of ["one", "inverseOne"] as const) if (loose[k] !== true) delete t[k];
+	const builtIn = BUILT_IN_RELATIONS.find((b) => b.id === t.id);
+	if (builtIn)
+		for (const k of ["one", "inverseOne"] as const) {
+			if (builtIn[k]) t[k] = true;
+			else delete t[k];
+		}
+	if (readsBothWays(t)) {
+		delete t.inverseCalled;
+		delete t.inverseOne;
+	}
 }
 
 // ── stalling ────────────────────────────────────────────────────────────
@@ -1006,7 +1168,8 @@ export function parseData(value: unknown): Data {
 		if (t.dueSince !== undefined && typeof t.dueSince !== "number") delete t.dueSince;
 	}
 	// Built-in relation types deleted before they were locked come back, under their own names.
-	for (const t of BUILT_IN_RELATIONS) if (!d.relationTypes.some((x) => x.id === t.id)) d.relationTypes.push({ id: t.id, name: t.name, inverse: t.inverse });
+	for (const t of BUILT_IN_RELATIONS) if (!d.relationTypes.some((x) => x.id === t.id)) d.relationTypes.push(builtInType(t.id));
+	for (const t of d.relationTypes) repairRelationType(t);
 	return d;
 }
 
@@ -1235,8 +1398,28 @@ export function upgrade10to11(old: any): any {
  * what's needed is settled. Only a type still named the old defaults (Blocks / Blocked by) is
  * renamed; one renamed by hand keeps its names.
  */
-export function upgrade11to12(old: any): Data {
+export function upgrade11to12(old: any): any {
 	if (!old || old.schema !== 11 || !Array.isArray(old.relationTypes)) fail("Expected schema 11 data.");
 	const relationTypes = old.relationTypes.map((t: RelationType) => (t.id === "blocks" && t.name === "Blocks" && t.inverse === "Blocked by" ? { ...t, name: "Needed for", inverse: "Needs" } : t));
+	return { ...old, schema: 12, relationTypes };
+}
+
+/** Whether schema 12 data still has the built-in parent type under its old default names. */
+export const oldParentNames = (old: any) => Array.isArray(old?.relationTypes) && old.relationTypes.some((t: RelationType) => t.id === "parent" && t.name === "Parent" && t.inverse === "Child");
+
+/**
+ * Schema 12 → 13: relation types read from the task holding them, say what each task calls the
+ * other, when to use them and how many each task takes. The built-in parent type, under its old
+ * default names (Parent / Child), becomes Child of / Parent of, its tasks still called Parent and
+ * Children; renamed by hand it keeps its names (a Child side still reads Children). It takes one
+ * Parent, as before; every other type stays unlimited.
+ */
+export function upgrade12to13(old: any): Data {
+	if (!old || old.schema !== 12 || !Array.isArray(old.relationTypes)) fail("Expected schema 12 data.");
+	const relationTypes = old.relationTypes.map((t: RelationType): RelationType => {
+		if (t.id !== "parent") return t;
+		if (t.name === "Parent" && t.inverse === "Child") return { ...t, name: "Child of", inverse: "Parent of", called: "Parent", inverseCalled: "Children", one: true };
+		return { ...t, ...(t.inverse === "Child" && { inverseCalled: "Children" }), one: true };
+	});
 	return { ...old, schema: SCHEMA, relationTypes };
 }

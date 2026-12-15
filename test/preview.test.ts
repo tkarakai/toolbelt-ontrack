@@ -74,11 +74,12 @@ test("what a subtask and the other relations are is declared for agents, by rela
 	expect(named).toEqual(["parent", "~parent", "blocks", "~blocks", "supersedes", "~supersedes"]);
 	for (const key of named) expect(keys).toContain(key);
 	const words = Object.fromEntries(host!.vocabularies.relations.map((e) => [e.id, e.describe]));
-	expect(words.parent).toBe("makes this task a subtask of that one (one Parent at most)");
-	expect(words["~parent"]).toBe("makes that task a subtask of this one (it must have no Parent yet)");
-	expect(words.relatedTo).toBe("a plain link");
+	// With its limit, what the task calls the other, and when to use it (said on the holding side only).
+	expect(words.parent).toBe("makes this task a subtask of that one; a task has one at most; the task shows the other as its Parent. Use when this task is one step of a bigger task.");
+	expect(words["~parent"]).toBe("makes that task a subtask of this one; the task shows the other as its Children; the other side of Child of");
+	expect(words.relatedTo).toBe("a plain link. Use when the tasks are connected but neither depends on the other.");
 	for (const key of keys) expect(words[key]).toBeTruthy();
-	expect(host!.declarations.vocabularies!.relations.describe).toContain("Only Parent and Child make subtasks, and only Parent has a limit");
+	expect(host!.declarations.vocabularies!.relations.describe).toContain("Only the parent type (key parent, ~parent) makes subtasks; each relation says its limit, if it has one");
 	// ToolBelt's map gives 400 characters of a field's describe, and the first sentence of an action's, up to 110.
 	expect(RELATIONS.length).toBeLessThanOrEqual(400);
 	const first = (actions["new-task"] as any).describe.split(/(?<=[.!?])\s/)[0];
@@ -448,7 +449,7 @@ test("each action's summary: a verb, the task as it is with what changes marked,
 	const accept = await sum("accept", { rowId: "1" });
 	expect(accept).toMatchObject({ verb: "Accept into To do", icon: "circle-dot" });
 	expect(accept.scope).toBeUndefined();
-	expect(groups(accept)).toEqual(["Task: Due, Created", "Labels: -", "Relations: Child", "Description: -"]);
+	expect(groups(accept)).toEqual(["Task: Due, Created", "Labels: -", "Relations: Children", "Description: -"]);
 
 	// Scheduling: when it comes back, and where to.
 	const snooze = await sum("snooze:tomorrow", { rowId: "1" });
@@ -463,7 +464,7 @@ test("each action's summary: a verb, the task as it is with what changes marked,
 	// Deleting: no changes, the whole task as what goes, and what happens around it.
 	const gone = await sum("delete", { rowId: "1" });
 	expect(gone).toMatchObject({ verb: "Delete", icon: "trash-2", tone: "danger", changes: [], scope: "Its subtasks stay, without a parent." });
-	expect(groups(gone)).toEqual(["Task: Workflow, Due, Created", "Labels: -", "Relations: Child", "Description: -"]);
+	expect(groups(gone)).toEqual(["Task: Workflow, Due, Created", "Labels: -", "Relations: Children", "Description: -"]);
 
 	// Ending a watch removes it.
 	const unwatch = await sum("unwatch", { rowId: "5" });
@@ -479,7 +480,7 @@ test("each action's summary: a verb, the task as it is with what changes marked,
 	const unlabel = await sum("save", { dialog: "task" });
 	expect(unlabel).toMatchObject({ verb: "Remove a label", icon: "tag", tone: "remove", changes: [{ field: "Priority", kind: "remove", to: "High", color: expect.any(String) }] });
 	expect(marked(unlabel)).toEqual(["remove High"]);
-	expect(groups(unlabel)).toEqual(["Task: Workflow, Due, Created", "Relations: Child", "Description: -"]);
+	expect(groups(unlabel)).toEqual(["Task: Workflow, Due, Created", "Relations: Children", "Description: -"]);
 	await agent("field", { form: "task-draft", field: "desc", value: "Outline **first**" });
 	await agent("field", { form: "task-draft", field: "due", value: "" });
 	const edit = await sum("save", { dialog: "task" });
@@ -489,7 +490,7 @@ test("each action's summary: a verb, the task as it is with what changes marked,
 		{ field: "Priority", kind: "remove", to: "High", color: expect.any(String) },
 		{ field: "Description", kind: "set", from: "Outline", to: "Outline **first**", long: true },
 	]);
-	expect(groups(edit)).toEqual(["Task: Workflow, Created", "Relations: Child"]);
+	expect(groups(edit)).toEqual(["Task: Workflow, Created", "Relations: Children"]);
 	await agent("dialog-close");
 	// Saving without a change says so.
 	await agent("edit", { rowId: "1" });

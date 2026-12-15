@@ -46,6 +46,19 @@ test("what a key can't take: what it already holds, and for Parent and Child wha
 	expect(unavailableFor(d, task(d, 5), "relatedTo")).toEqual({ [value(d, 5)]: "This task" });
 });
 
+test("a task whose side of a relation takes one and has it can't take another: Has its Parent", () => {
+	const d = tasks(4);
+	under(d, 3, 1); // #3 under #1
+	// #2 can't be the parent of #3, which has its Parent.
+	expect(unavailableFor(d, task(d, 2), "~parent")[value(d, 3)]).toBe("Has its Parent");
+	// One-to-one: #4 already duplicates #1, so #1 can't be the original of #2, nor #4 a duplicate again.
+	d.relationTypes.push({ id: "dup", name: "Duplicate of", inverse: "Duplicated by", called: "Original", inverseCalled: "Duplicate", one: true, inverseOne: true });
+	task(d, 4).relations.push({ task: 1, type: "dup" });
+	expect(unavailableFor(d, task(d, 2), "dup")[value(d, 1)]).toBe("Has its Duplicate");
+	expect(unavailableFor(d, task(d, 2), "~dup")[value(d, 4)]).toBe("Has its Original");
+	expect(relatedKeys(d).filter((k) => k.key.endsWith("dup")).map((k) => [k.key, k.label, !!k.multiple])).toEqual([["dup", "Duplicate of", false], ["~dup", "Duplicated by", false]]);
+});
+
 test("suggestions: named in the task, family, dates, shape, made together and labels, scored per relation", () => {
 	const d = tasks(8);
 	under(d, 1, 7); // #1's parent is #7

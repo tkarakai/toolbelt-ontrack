@@ -10,7 +10,7 @@ import { STATUS_LABELS } from "./display";
 import * as life from "./lifecycle";
 import * as model from "./model";
 import { InvalidInput, type Data, type Task, type TaskState } from "./model";
-import { canSettleStop, friendlyDue, labelInput, newTaskStart, repeatDraft, REPEATS, relatedId, stateLabel, type Dialog, type RepeatDraft, type WatchDialog } from "./ui";
+import { canSettleStop, friendlyDue, labelInput, newTaskStart, relationLimits, relationTypeInput, repeatDraft, REPEATS, relatedId, stateLabel, type Dialog, type RepeatDraft, type WatchDialog } from "./ui";
 
 /** When a Schedule dialog's draft brings the task back (its date at 9:00 when it has no time). */
 export function snoozeUntil(dialog: Extract<Dialog, { kind: "snooze" }>): number {
@@ -648,35 +648,58 @@ function describeSave(data: Data, dialog: Dialog | undefined, now: number): Prev
 		case "label":
 			return describeLabel(data, dialog);
 		case "relationType": {
-			const name = dialog.name.trim();
-			const inverse = dialog.inverse.trim();
+			const input = relationTypeInput(dialog.id, dialog.draft);
 			const after = structuredClone(data);
-			model.saveRelationType(after, { id: dialog.id, name: dialog.name, inverse: dialog.inverse });
-			const both = inverse && inverse !== name ? ` (the other way: *${esc(inverse)}*)` : "";
-			const way = inverse && inverse !== name ? inverse : undefined;
+			const { type, removed } = model.saveRelationType(after, input, now, dialog.keep);
+			const both = model.readsBothWays(type);
+			const way = both ? "" : ` (the other way: *${esc(type.inverse)}*)`;
+			const limits = relationLimits(type);
 			if (!dialog.id)
-				return answer(`Adds the relation type *${esc(name)}*${both}.`, [], {
+				return answer(`Adds the relation type *${esc(type.name)}*${way}: ${esc(limits)}.`, [], {
 					verb: "Add a relation type",
 					icon: "plus",
 					tone: "add",
 					noun: "relation types",
 					item: "relation type",
-					subjects: [{ title: fit(name), new: true, details: [{ rows: [{ label: "Reads", value: fit(name) }, way ? { label: "The other way", value: fit(way) } : { label: "The other way", value: "The same", muted: true }] }] }],
+					subjects: [
+						{
+							title: fit(type.name),
+							new: true,
+							details: [
+								{
+									rows: [
+										{ label: "Reads", value: fit(type.name) },
+										both ? { label: "The other way", value: "The same", muted: true } : { label: "The other way", value: fit(type.inverse) },
+										{ label: "How many", value: fit(limits) },
+										...(type.use ? [{ label: "When to use", value: fit(type.use) }] : []),
+									],
+								},
+							],
+						},
+					],
 					changes: [],
 				});
 			const was = model.findRelationType(data, dialog.id);
-			const renames: PreviewSummary["changes"] = [];
-			if (was.name !== name) renames.push({ field: "Name", kind: "set", from: fit(was.name), to: fit(name) });
-			if ((was.inverse ?? "") !== inverse) renames.push({ field: "The other way", kind: "set", from: fit(was.inverse || was.name), to: fit(inverse || name) });
+			const changes: PreviewSummary["changes"] = [];
+			const set = (field: string, from: string | undefined, to: string | undefined) => {
+				if ((from ?? "") !== (to ?? "")) changes.push({ field, kind: "set", from: fit(from || "—"), to: fit(to || "—") });
+			};
+			set("Name", was.name, type.name);
+			set("The other way", model.readsBothWays(was) ? "The same" : was.inverse, both ? "The same" : type.inverse);
+			set("Called on this task", was.called, type.called);
+			set("Called on the other task", was.inverseCalled, type.inverseCalled);
+			set("When to use", was.use, type.use);
+			set("How many", relationLimits(was), limits);
 			const uses = data.tasks.reduce((n, t) => n + t.relations.filter((r) => r.type === dialog.id).length, 0);
-			return answer(`Saves the relation type *${esc(was.name)}* as *${esc(name)}*${both}.`, [], {
-				verb: renames.length ? "Rename a relation type" : "Save unchanged",
+			const gone = removed ? ` and removes ${plural(removed, "relation")} over its new limit` : "";
+			return answer(`Saves the relation type *${esc(was.name)}*${was.name !== type.name ? ` as *${esc(type.name)}*` : ""}${way}${gone}.`, [], {
+				verb: changes.length ? (removed ? "Tighten a relation type" : "Change a relation type") : "Save unchanged",
 				icon: "pencil",
-				tone: "change",
+				tone: removed ? "remove" : "change",
 				noun: "relation types",
 				item: "relation type",
-				subjects: [{ title: fit(was.name), details: [{ rows: [{ label: "Used by", value: plural(uses, "relation") }] }] }],
-				changes: renames,
+				subjects: [{ title: fit(was.name), details: [{ rows: [{ label: "Used by", value: plural(uses, "relation") }, ...(removed ? [{ label: "Removes", value: plural(removed, "relation") }] : [])] }] }],
+				changes,
 			});
 		}
 	}
