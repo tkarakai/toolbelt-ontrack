@@ -498,9 +498,9 @@ follows the id in the name field's `note` (`#58 · ↻ 2027`) and is in the made
 toasts. `settle-stop` (Settle and stop repeating, on an open occurrence of a series with more to come:
 `canSettleStop`) stops the rule, then settles through `moveTo`, so it offers Undo. `taskOffers`
 gives `actionsFor` Settle and stop, `schedule-for-its-time` (when `itsTime` has a moment; its toast names it)
-and which Delete: `delete-early` (the same handler, its `confirm` `DELETE_EARLY` saying the date
-comes round, what's added goes, and Schedule for its time) when `freesItsDate`, else `delete`; the
-delete toast says when the fresh occurrence appears. `occurrenceMeta` adds `back <date>` for a
+and which Delete: `delete-early` when `freesItsDate`, else `delete`. Both open the same Delete
+dialog, whose line (`deleteSays`) then says the date comes round and points to Schedule for its
+time; the delete toast says when the fresh occurrence appears. `occurrenceMeta` adds `back <date>` for a
 scheduled occurrence. Records show a
 changed rule (`Repeats`) on every occurrence; for the drawer's own field event the plugin reports
 all but the edited row's, which ToolBelt records.
@@ -627,13 +627,33 @@ stays, ToolBelt takes a tag by either, and the map prints the id beside a name t
 These texts were chosen by measuring a local model (the host's `evals/agent-models`,
 `one-call-subtask*`): reword them with a run of those cases, not by taste. Toolbelt rejects a render that uses an undeclared id; the tests fail on any.
 
+**Delete.** `delete` and `delete-early` are views that open the Delete dialog (`DeleteDialog`,
+`deleteDialog` in ui.ts); its button `delete-task` is the destructive change. The dialog shows the
+task as its relation lists do (`relatedItem`) in a list drawn as the dialog's subject
+(`appearance: "subject"`, capability `ui.list-subject`: a soft panel, the title large and whole),
+named as in the table: its id in a pill before the title and, on an occurrence, its period in an
+outlined pill after it (`periodSuffix`), as every task the dialog lists is named. `deleteSays` is
+the line under it: what goes (`deletedWith` counts updates and relations once each, a Parent link
+to a task that goes counted as a subtask, not a relation) and what happens to its series. With
+subtasks (fact `branch`) the `delete` form asks what happens to them: its field `subtasks` is a
+select drawn as cards (`appearance: "cards"`, capability `ui.choice-cards`), `keep` (the default)
+or `delete` (toned `danger`), each card's description saying what it does (`underChoices`). Under
+it the card `delete-under` (`boxed`, capability `ui.card-boxed`: a frame, not a dialog section), titled with how many tasks are under it (toned `danger` once they go),
+holds the tree (`descendantsOf`, nested with `number` indents), each row saying what will happen
+to it once Delete is pressed: it will be deleted, move to the top level (its own subtasks), or
+stay under its parent. The button says "Delete task and subtasks" when they go. A long tree
+scrolls with the dialog's body. With `delete`, `life.deleteTask(…, { subtasks: true })` deletes
+every task under it first, each as Delete takes one (a series under it ends, or its date comes
+round), then the task; Undo brings all back.
+
 **Approval previews.** The moves (`work`, `accept`, `inbox`, `done`, `wake`, `unwatch`, `reopen`,
-`unstall`, `stall`, `settle`), `settle-stop`, `schedule-for-its-time`, the Schedule menu's times, `add-update`, `delete`,
-`delete-early` and every dialog's `save` are
+`unstall`, `stall`, `settle`), `settle-stop`, `schedule-for-its-time`, the Schedule menu's times, `add-update`,
+the Delete dialog's `delete-task` and every other dialog's `save` are
 declared `preview: true`. Before Toolbelt asks the person to allow an agent's run of one, it asks
 `onPreview`, and `describe` in `src/preview.ts` answers in light Markdown: the task, from → to
 with the concrete local time for a schedule and where it comes back to, the update's text quoted as a code block, what a delete
-takes (updates, relations; subtasks stay without a parent; for an occurrence that frees its date,
+takes (updates, relations; subtasks stay without a parent, or with the dialog's `subtasks` the
+whole branch, nested, and any series under it that ends; for an occurrence that frees its date,
 the fresh one to come and when it appears), the next copy a move makes of a
 repeating task (its due date, when it appears, the subtasks copied under it), the tasks that lose each value in a
 label edit, and each dialog's draft as it will be saved (its repeat in words, `repeatText`: the rule,
@@ -650,7 +670,8 @@ for the details (Task, Labels, Relations, Repeats, Description). The verb is the
 ("Settle", "Schedule", "Add an update") or, for the Edit dialog, what it changes ("Rename",
 "Remove a label", "Edit the description", else "Edit"); `scope` carries what else happens (a
 task shown as new, an occurrence made, where a schedule comes back to). Delete has no changes
-and tone `danger`, so Toolbelt shows the task as what goes. Settings' label and relation type
+and tone `danger`, so Toolbelt shows the task as what goes (with its branch, every task in it,
+"Delete 3 tasks", each row marked `remove`). Settings' label and relation type
 dialogs summarize the label or type instead of a task. Marks point at what changes: the drawer's
 Workflow field (`row`, form `task`, field `state`, `from`/`to` as the field's option labels read
 before and after), a dialog's fields (`task-draft`, `label`, `label-values`), or the deleted row

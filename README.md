@@ -393,8 +393,8 @@ of time. With *After I settle the last one*, settling the newest occurrence date
 - **Deleting** an occurrence takes only that one; the series goes on. If it's the newest one and
   its time hasn't come (it was made ahead), its date comes round again: the series takes its
   number back, and when its time comes a fresh occurrence with that number is made, copied from the
-  one before. What you added to the deleted one doesn't come back, so Delete asks first and points
-  to Schedule for its time; the toast says when the fresh one appears. Otherwise its date is skipped
+  one before. What you added to the deleted one doesn't come back, so the Delete window says so and
+  points to Schedule for its time; the toast says when the fresh one appears. Otherwise its date is skipped
   and its number isn't given out again. Deleting the last one takes the series with it (Undo
   brings both back).
 - **Repeats don't nest.** Subtasks are copied with each occurrence of their parent, so a task under
@@ -573,6 +573,15 @@ nothing it needs is open`). A need that's met stays listed, as a record of what 
 aren't relations: they belong to its series.) A relation is stored
 once and shown on both tasks. A task can't be related to itself, and parent relations can't form
 a cycle. Deleting a task removes its relations; a relation type in use can't be deleted.
+
+**Deleting a task** opens a window that shows it large at the top, as the list names it (its number
+before its name and an occurrence's period after it), and says in a line what goes with it: its
+updates and relations, and what happens to its series. When it has subtasks, the window asks what
+happens to them, with two answers side by side that each say what they do: **Keep them** (the
+default: its subtasks move to the top level, theirs stay under them) or **Delete them too** (every
+task under it goes, at every level). Under the question it lists every task under it, nested, each
+saying whether it will be deleted or where it will stay, and the button says **Delete task and
+subtasks** when they go. Undo brings everything back.
 
 ### History
 

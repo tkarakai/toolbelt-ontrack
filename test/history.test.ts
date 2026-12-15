@@ -201,7 +201,8 @@ test("writes that can't be reverted report records without a way back", async ()
 test("a revert is refused once the task is gone", async () => {
 	await start();
 	const r = await event("settle", { rowId: "2" });
-	const del = await event("delete", { rowId: "2" });
+	await event("delete", { rowId: "2" });
+	const del = await event("delete-task", { dialog: "delete" });
 	expect(del.records).toEqual([{ row: "2", kind: "remove", from: "#2 Reply to Anna" }]);
 	const refused = await revert("settle", r.records[0]!);
 	expect(refused.handled).toBe(false);

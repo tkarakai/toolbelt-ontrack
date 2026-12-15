@@ -7,7 +7,7 @@
 // mark tasks unread, and only a hidden task moves when time comes, to its home: To do once you
 // accepted it, else the Inbox. Time stalls a task left untouched; nothing settles a task but you.
 import { isRecurrence, type Recurrence } from "@toolbelt/sdk";
-import { addTask, addUpdate, CADENCE_UNITS, MAX_STALL_MINUTES, deleteTask as dropTask, dueAt, findTask, InvalidInput, parentOf, repeatingIn, ruleDateAfter, shiftDate, type Cadence, type Data, type Order, type Series, type StallSettings, type Task, type TaskState, type Watch } from "./model";
+import { addTask, addUpdate, CADENCE_UNITS, MAX_STALL_MINUTES, deleteTask as dropTask, descendantsOf, dueAt, findTask, InvalidInput, parentOf, repeatingIn, ruleDateAfter, shiftDate, type Cadence, type Data, type Order, type Series, type StallSettings, type Task, type TaskState, type Watch } from "./model";
 
 export const ME = "me";
 
@@ -991,11 +991,15 @@ export function freesItsDate(data: Data, task: Task, now: number): boolean {
  * series takes its number back (`last` is the newest remaining one's) and works its next date out
  * afresh, so that date makes a fresh occurrence, copied from the newest remaining one, when it
  * comes; a date whose time came while a later occurrence stood isn't made at once. Returns the
- * occurrence to come then, `{ n, date }`.
+ * occurrence to come then, `{ n, date }`. `subtasks`: every task under it goes too, at every
+ * level; otherwise its own subtasks stay, without a parent, and theirs stay under them.
  */
-export function deleteTask(data: Data, id: number, now: number): { n: number; date: string } | undefined {
+export function deleteTask(data: Data, id: number, now: number, opts: { subtasks?: boolean } = {}): { n: number; date: string } | undefined {
 	const task = findTask(data, id);
 	const s = freesItsDate(data, task, now) ? seriesOf(data, task) : undefined;
+	// One under it may repeat (a repeating task has no repeating one above or below it): each goes
+	// as Delete takes it alone, so a series ends with its last occurrence, or its date comes round.
+	if (opts.subtasks) for (const { task: under } of descendantsOf(data, id).reverse()) deleteTask(data, under.id, now);
 	dropTask(data, id, now);
 	if (!s) return undefined;
 	s.last = newestOf(data, s.id).series!.n;

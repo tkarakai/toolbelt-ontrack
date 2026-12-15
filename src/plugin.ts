@@ -537,6 +537,8 @@ else if (p.field === "related") {
 					if (p.field === "freeform") d.freeform = value === true;
 					if (p.field === "valueColors") d.valueColors = value === "each";
 					if (p.field === "values") applyValues(d, value);
+				} else if (dialog?.kind === "delete" && p?.form === "delete" && p.field === "subtasks") {
+					dialog.subtasks = value === "delete";
 				} else if (dialog?.kind === "relationType" && (p?.form === "relationType" || p?.form === "relationType-other")) {
 					const d = dialog.draft;
 					const field = String(p.field);
@@ -713,16 +715,23 @@ else if (p.field === "related") {
 				if (!c.navigate("tasks", { select: row })) throw new InvalidInput(`Find #${task.id} in the list.`);
 				return false;
 			}
-			// Delete on the newest occurrence made ahead of its time (`delete-early`) asks differently:
-			// its date comes round again, and the toast says when.
+			// Delete asks in its dialog what goes: on the newest occurrence made ahead of its time
+			// (`delete-early`) it says its date comes round again, and the toast says when.
 			case "delete":
-			case "delete-early": {
-				const task = model.findTask(data, rowId());
+			case "delete-early":
+				setDialog({ kind: "delete", id: model.findTask(data, rowId()).id, subtasks: false });
+				return false;
+			case "delete-task": {
+				if (dialog?.kind !== "delete") return (unknown = true), false;
+				const task = model.findTask(data, dialog.id);
+				const under = dialog.subtasks ? model.descendantsOf(data, task.id).length : 0;
 				const series = task.series && life.occurrencesOf(data, task.series.id).length === 1;
-				const back = life.deleteTask(data, task.id, t);
+				const back = life.deleteTask(data, task.id, t, { subtasks: dialog.subtasks });
 				const s = back && data.series.find((x) => x.id === task.series?.id);
 				const comes = back && s ? ` · its date comes round: a fresh occurrence ${back.n} appears ${stamp(life.appearsAt(s, back.date), t)}` : "";
-				offerUndo(c, `Deleted ${name2(task.id)}${series ? " and its repeat" : ""}${comes}`, before);
+				const with_ = `${under ? ` and the ${under === 1 ? "task" : `${under} tasks`} under it` : ""}${series ? `${under ? "," : ""} and its repeat` : ""}`;
+				setDialog(undefined);
+				offerUndo(c, `Deleted ${name2(task.id)}${with_}${comes}`, before);
 				return true;
 			}
 			case "new-label":
@@ -758,7 +767,7 @@ else if (p.field === "related") {
 			case "save-label-losing":
 			case "save":
 				// The label editor is saved by its own two actions, every other dialog by Save.
-				if (!dialog || (dialog.kind === "label") !== (name !== "save")) return (unknown = true), false;
+				if (!dialog || dialog.kind === "delete" || (dialog.kind === "label") !== (name !== "save")) return (unknown = true), false;
 				// Each of the two is the Save of its own case: the plain one never saves what should have asked.
 				if (dialog.kind === "label" && (name === "save-label-losing") !== labelFacts(data, dialog).loses) return (unknown = true), false;
 				if (dialog.kind === "task") {
