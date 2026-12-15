@@ -2199,13 +2199,15 @@ function relationTypeDialog(data: Data, dialog: Extract<Dialog, { kind: "relatio
 						}),
 					]),
 			...(builtIn ? [{ type: "text" as const, text: `Built in: ${relationLimits({ ...names, one: builtIn.one, inverseOne: builtIn.inverseOne })}. Its names can change, not its limits.` }] : []),
-			{ type: "markdown", text: relationTypeExample(d) },
+			// A section of its own (a titled card: a dialog section on ToolBelt 0.38, a box before).
+			{ type: "card", id: "relationType-example", title: "How it reads", children: [{ type: "markdown", text: relationTypeExample(d) }] },
 			...(conflicts.length
 				? [
-						{ type: "text" as const, text: `${plural(conflicts.length, "task")} ${conflicts.length === 1 ? "is" : "are"} over the new limit. Choose the relation each keeps: Save removes the other ${plural(removed, "relation")}.`, tone: "warning" as const },
 						{
 							type: "form" as const,
 							id: "relationType-keep",
+							title: "Over the new limit",
+							description: `${plural(conflicts.length, "task")} ${conflicts.length === 1 ? "has" : "have"} more than the new limit. Choose the relation each keeps: Save removes the other ${plural(removed, "relation")}.`,
 							fields: conflicts.map((c) => ({
 								type: "select" as const,
 								id: c.key,

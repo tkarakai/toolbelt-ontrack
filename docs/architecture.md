@@ -235,9 +235,10 @@ The relation type dialog (`relationTypeDialog`, its draft `RelationTypeDraft`) i
 per task, top to bottom: the `relationType` form (name, To how many, Called on this task, When to
 use, Reads the same both ways) and `relationType-other` (Relates back as, To how many, Called on
 the other task), left out while it reads the same both ways; then what it will read like
-(`relationTypeExample`, Markdown). A built-in type's counts and the switch aren't drawn (fact
+(`relationTypeExample`, Markdown) in a titled card, How it reads, which ToolBelt 0.38 draws as
+a dialog section (a box before). A built-in type's counts and the switch aren't drawn (fact
 `builtIn`); a line says its limits instead. Tightening a limit tasks are over
-(`relationConflicts`) adds a `relationType-keep` form, one select per task over it (`agent:
+(`relationConflicts`) adds a `relationType-keep` form, titled Over the new limit, one select per task over it (`agent:
 false`), whose choice is the relation it keeps (the first, unchosen), and Save becomes *Save and
 remove N relations*. `saveRelationType` removes the rest in the same change, offered with Undo.
 The host's sentence rows and an animated height for the switch are still to come (Toolbelt);
