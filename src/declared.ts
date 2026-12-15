@@ -392,7 +392,7 @@ export const ui = declarePlugin({
 		"save-label": { ...revertible(previewed("The label editor's Save.")), when: { loses: false } },
 		"save-label-losing": { ...revertible(previewed("The label editor's Save when tasks lose their value of the label: it asks first.")), when: { loses: true }, confirm: "Tasks lose their value of this label. Save anyway?" },
 		"delete-label": { effect: "destructive", label: "Delete", on: "rows:labels", confirm: "Delete this label and remove it from every task?", icon: "trash-2", tone: "destructive" },
-		"new-relation-type": { ...view("Adds a way tasks relate."), label: "New relation type", on: "page:labels", opens: "relationType", icon: "link" },
+		"new-relation-type": { ...view("Adds a way tasks relate."), label: "New relation type", on: "page:labels", opens: "relationType", icon: "link", primary: true },
 		"edit-relation-type": { ...view("Changes a relation type: its names, when to use it and, unless built in, how many tasks each side takes."), label: "Edit", on: "rows:relation-types", opens: "relationType", icon: "pencil", key: "e", inline: true },
 		"delete-relation-type": { effect: "destructive", label: "Delete", on: "rows:relation-types", when: { builtIn: false }, confirm: "Delete this relation type?", icon: "trash-2", tone: "destructive" },
 	},
