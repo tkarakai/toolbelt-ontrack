@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.34.0 — 2026-12-15
 - OnTrack now tells ToolBelt exactly what its screens offer, and agents connected to ToolBelt learn OnTrack from that instead of from what its screens happened to show: which tasks offer each action (by a task's state and whether it is archived, accepted, repeating and so on), the fields of the New task, Schedule and Watch windows, and what a task's drawer takes. ToolBelt checks every OnTrack screen against it. Needs ToolBelt 0.36.0 or newer.
 - Agents have one way to make each change: they set a task's fields in its drawer, relate tasks with its Related field and add an update with its text. The Edit, Relate and Updates windows are for you. Agents create and edit labels in Settings as before; when an edit would take a value off tasks, you are asked first.
 - Agents read when a task offers Accept as the two cases it is (in the Inbox, or Scheduled or Settled and not yet accepted) instead of as one combined condition, and Back to Inbox the same way (in To do, Working on or Stalled, or Scheduled or Settled and accepted). "Accepted" now means to agents what it means in OnTrack: you took the task on. The same tasks offer both actions as before.
