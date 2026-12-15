@@ -818,6 +818,37 @@ export function childrenOf(data: Data, id: number): Task[] {
 }
 
 /**
+ * Every task under `id`, at every level, as the table nests them: each subtask (in table order)
+ * followed by its own, `depth` 0 for the subtasks themselves.
+ */
+export function descendantsOf(data: Data, id: number): { task: Task; depth: number }[] {
+	const out: { task: Task; depth: number }[] = [];
+	const walk = (parent: number, depth: number) => {
+		for (const task of childrenOf(data, parent)) {
+			out.push({ task, depth });
+			walk(task.id, depth + 1);
+		}
+	};
+	walk(id, 0);
+	return out;
+}
+
+/**
+ * What deleting the tasks in `ids` takes with it: their updates, and the relations that go with
+ * them, each counted once. A Parent link to one of them isn't counted: it is a subtask, which
+ * either goes too or stays without a parent, and is told apart.
+ */
+export function deletedWith(data: Data, ids: ReadonlySet<number>): { updates: number; relations: number } {
+	let updates = 0;
+	let relations = 0;
+	for (const t of data.tasks) {
+		if (ids.has(t.id)) updates += t.updates.length;
+		for (const r of t.relations) if ((ids.has(t.id) || ids.has(r.task)) && !(r.type === "parent" && ids.has(r.task)) && data.tasks.some((x) => x.id === r.task)) relations++;
+	}
+	return { updates, relations };
+}
+
+/**
  * Makes `parent` the task's one parent (null: none), replacing any it had. Refuses a cycle, as
  * relating does.
  */

@@ -99,7 +99,7 @@ test("the previewed actions and the person-only Workflow field are declared", as
 	await start();
 	const { actions, forms } = host!.declarations;
 	const previewed = Object.entries(actions).filter(([, a]) => (a as any).preview).map(([id]) => id).sort();
-	expect(previewed).toEqual(["accept", "add-update", "delete", "delete-early", "done", "inbox", "reopen", "save", "save-label", "save-label-losing", "schedule-for-its-time", "settle", "settle-stop", "snooze:3h", "snooze:evening", "snooze:monday", "snooze:tomorrow", "stall", "unstall", "unwatch", "wake", "work"]);
+	expect(previewed).toEqual(["accept", "add-update", "delete-task", "done", "inbox", "reopen", "save", "save-label", "save-label-losing", "schedule-for-its-time", "settle", "settle-stop", "snooze:3h", "snooze:evening", "snooze:monday", "snooze:tomorrow", "stall", "unstall", "unwatch", "wake", "work"]);
 	// The drawer's Workflow field is the person's: ToolBelt refuses agents filling it and points them to the moves.
 	expect(forms.task).toMatchObject({ effect: "write", fields: { state: { agent: false, describe: WORKFLOW_ACTIONS } } });
 	// Every action the describe names is one OnTrack declares, not a view-only opener disguised as a move.
@@ -159,7 +159,7 @@ test("moves the event would refuse are declined with its reason", async () => {
 	expect(await preview("work", { rowId: "2" })).toEqual({ unavailable: "Unarchive it first (A)." });
 	// A task that's gone since the agent read the screen.
 	expect(await preview("settle", { rowId: "99" })).toEqual({ unavailable: "Task #99 no longer exists." });
-	expect(await preview("delete", { rowId: "99" })).toEqual({ unavailable: "Task #99 no longer exists." });
+	expect(await preview("delete-task", { dialog: "delete" })).toEqual({ unavailable: "The Delete dialog isn't open; read the screen again." });
 	// Actions OnTrack doesn't describe get no preview.
 	expect(await preview("archive", { rowId: "1" })).toEqual({});
 	// With stalling off, stall can't run.
@@ -222,12 +222,36 @@ test("delete says what goes, with its relations; subtasks stay, and the row is m
 	task(1).relations.push({ task: 5, type: "blocks" });
 	task(1).updates.push({ id: 1, added: START, updated: START, text: "One" }, { id: 2, added: START, updated: START, text: "Two" });
 	await start(d);
-	const p = await preview("delete", { rowId: "1" });
+	await agent("delete", { rowId: "1" });
+	const p = await preview("delete-task", { dialog: "delete" });
 	expect(p.text).toBe(
 		"Deletes **#1 Write spec** for good, with its 2 updates.\n\nIts relations go too:\n\n- Needed for **#5 Contract from Cobra**\n\nIts subtasks stay, without a parent:\n\n- **#2 Reply to Anna**\n- **#3 Fix login bug**",
 	);
 	expect(p.marks).toEqual([{ kind: "remove", row: "1" }]);
-	expect((await preview("delete", { rowId: "4" })).text).toBe("Deletes **#4 Call the bank** for good.");
+	await agent("delete", { rowId: "4" });
+	expect((await preview("delete-task", { dialog: "delete" })).text).toBe("Deletes **#4 Call the bank** for good.");
+});
+
+test("an agent deleting a task with the tasks under it: the preview lists the branch, nested, and marks every row", async () => {
+	const d = fixture();
+	const task = (id: number) => d.tasks.find((t) => t.id === id)!;
+	task(2).relations.push({ task: 1, type: "parent" });
+	task(3).relations.push({ task: 2, type: "parent" });
+	task(3).relations.push({ task: 5, type: "blocks" });
+	task(3).updates.push({ id: 1, added: START, updated: START, text: "One" });
+	const saved = await start(d);
+	await agent("delete", { rowId: "1" });
+	// The question is the dialog's: an agent answers it as a field before the button.
+	expect(tree("screen:tasks", AGENT).dialog.children.find((n: any) => n.id === "delete").fields[0]).toMatchObject({ id: "subtasks", value: "keep", label: "#1 has 2 tasks under it. What happens to them?" });
+	await agent("field", { form: "delete", field: "subtasks", value: "delete" });
+	const p = await preview("delete-task", { dialog: "delete" });
+	expect(p.text).toBe("Deletes **#1 Write spec** and the 2 tasks under it for good, with their 1 update:\n\n- **#2 Reply to Anna**\n  - **#3 Fix login bug**\n\nIts relations go too:\n\n- **#3 Fix login bug**: Needed for **#5 Contract from Cobra**");
+	expect(p.marks).toEqual([{ kind: "remove", row: "1" }, { kind: "remove", row: "2" }, { kind: "remove", row: "3" }]);
+	expect(p.summary).toMatchObject({ verb: "Delete 3 tasks", tone: "danger" });
+	expect(p.summary!.subjects.map((s) => s.ref)).toEqual(["#1", "#2", "#3"]);
+	// Run, it takes all three; #5 stays.
+	await agent("delete-task", { dialog: "delete" });
+	expect(saved.at(-1)!.tasks.map((t) => t.id).sort()).toEqual([4, 5, 6]);
 });
 
 test("Saving a label edit that removes values lists the tasks that lose each value", async () => {
@@ -377,7 +401,6 @@ test("describing changes nothing: no message, no save, the same screens and dial
 		["reopen", { rowId: "6" }],
 		["snooze:tomorrow", { rowId: "1" }],
 		["add-update", { rowId: "1", text: "Hello" }],
-		["delete", { rowId: "1" }],
 		["save", { dialog: "snooze" }],
 	] as [string, unknown][])
 		expect(await preview(name, payload)).toHaveProperty("text");
@@ -406,7 +429,8 @@ test("previews of a repeating task: settling makes nothing ahead of time; stoppi
 	expect((await preview("settle", { rowId: "1" })).text).toBe("Settles **#1 Write spec**: it moves from *Inbox* to *Settled*.");
 	expect((await preview("settle", { rowId: "2" })).text).toContain(`- Makes occurrence 2 of its series, **#7 Reply to Anna**: due *${friendlyDue("2026-11-15", START)}*, in *To do*`);
 	expect((await preview("settle-stop", { rowId: "1" })).text).toBe("Settles **#1 Write spec** and stops it repeating: it moves from *Inbox* to *Settled*. It's the series' only occurrence, so it's a plain task again.");
-	expect((await preview("delete", { rowId: "1" })).text).toContain("It's the only occurrence of its repeating series (*Yearly on December 10*): the series and its rule go with it.");
+	await agent("delete", { rowId: "1" });
+	expect((await preview("delete-task", { dialog: "delete" })).text).toContain("It's the only occurrence of its repeating series (*Yearly on December 10*): the series and its rule go with it.");
 	expect(saved.length).toBe(writes);
 	expect(await preview("settle-stop", { rowId: "3" })).toEqual({ unavailable: "It isn't repeating." });
 });
@@ -425,7 +449,8 @@ test("previews of an occurrence made ahead of its time: Schedule for its time sc
 	expect(scheduled.text).toMatch(/^Schedules \*\*#2 Reply to Anna\*\* until \*.+\*: it moves from \*To do\* to \*Scheduled\*\./);
 	expect(await preview("schedule-for-its-time", { rowId: "1" })).toEqual({ unavailable: "Its time has come already, or it can't be scheduled from here." });
 	expect(await preview("schedule-for-its-time", { rowId: "3" })).toEqual({ unavailable: "It isn't repeating." });
-	const del = await preview("delete-early", { rowId: "2" });
+	await agent("delete-early", { rowId: "2" });
+	const del = await preview("delete-task", { dialog: "delete" });
 	expect(del.text).toContain("It was made ahead of its time, so its date comes round again: a fresh occurrence 2, copied from **#1 Write spec**, appears *");
 	expect(saved).toEqual([]);
 });
@@ -462,7 +487,8 @@ test("each action's summary: a verb, the task as it is with what changes marked,
 	expect(marked(update)).toEqual([]);
 
 	// Deleting: no changes, the whole task as what goes, and what happens around it.
-	const gone = await sum("delete", { rowId: "1" });
+	await agent("delete", { rowId: "1" });
+	const gone = await sum("delete-task", { dialog: "delete" });
 	expect(gone).toMatchObject({ verb: "Delete", icon: "trash-2", tone: "danger", changes: [], scope: "Its subtasks stay, without a parent." });
 	expect(groups(gone)).toEqual(["Task: Workflow, Due, Created", "Labels: -", "Relations: Children", "Description: -"]);
 

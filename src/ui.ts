@@ -4,14 +4,15 @@ import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Li
 import { appearsAt, autoWarnWindow, warnsAt, freesItsDate, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import { labelFilterOptions, leadChoices, leadsReadAs, REPEAT_CHOICES, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
-export { DELETE_EARLY, type Offers } from "./declared";
-import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
+export { type Offers } from "./declared";
+import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
 
 export type Dialog =
 	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; repeat?: RepeatDraft; error?: string }
 	| { kind: "relate"; from: number; type: string; to: string; error?: string }
 	| SnoozeDialog
 	| WatchDialog
+	| DeleteDialog
 	| { kind: "label"; id?: number; draft: LabelDraft; error?: string }
 	| { kind: "relationType"; id?: string; draft: RelationTypeDraft; keep: Record<string, number>; error?: string }
 	| { kind: "updates"; id: number; draft: string; editing?: UpdateDraft; resume?: boolean; error?: string };
@@ -1585,7 +1586,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 						: { title: "No tasks yet", description: "Create one with New task (N).", icon: "list-checks" },
 			},
 		],
-		dialog: view.dialog && ["task", "relate", "snooze", "watch", "updates"].includes(view.dialog.kind) ? dialogNode(data, view.dialog, now) : undefined,
+		dialog: view.dialog && ["task", "relate", "snooze", "watch", "updates", "delete"].includes(view.dialog.kind) ? dialogNode(data, view.dialog, now) : undefined,
 		// Every task once, for the Related pickers on every row and in the New task dialog.
 		...(data.relationTypes.length && { tagCatalogs: { [TASK_CATALOG]: taskCatalog(data, now) } }),
 	};
@@ -1778,6 +1779,135 @@ const error = (text?: string): Node[] => (text ? [{ type: "text", text, tone: "d
  * The Schedule dialog for a task: its current start while scheduled, else tomorrow at 9:00, and
  * coming back to its home (`then`, To do once it's accepted) unless told otherwise.
  */
+/** Delete's dialog on task `id`; `subtasks`: every task under it goes too (Delete them too is picked). */
+export type DeleteDialog = { kind: "delete"; id: number; subtasks: boolean; error?: string };
+
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * What Delete takes, in a line or two: the task (and with `subtasks`, every task under it), their
+ * updates and relations, and what happens to its series. What happens to its subtasks is the
+ * choice under it, which says so itself.
+ */
+export function deleteSays(data: Data, task: Task, subtasks: boolean, now: number): string {
+	const under = descendantsOf(data, task.id);
+	const gone = new Set([task.id, ...(subtasks ? under.map((u) => u.task.id) : [])]);
+	const { updates, relations } = deletedWith(data, gone);
+	const parts = [updates && count(updates, "update"), relations && count(relations, "relation")].filter(Boolean).join(" and ");
+	const lines =
+		subtasks && under.length
+			? [`#${task.id} and the ${under.length === 1 ? "task" : `${under.length} tasks`} under it go for good${parts ? `, with their ${parts}` : ""}.`]
+			: [`#${task.id} goes for good${parts ? `, with its ${parts}` : ""}.`];
+	// Under it, a series whose every occurrence goes ends with them.
+	const ended = subtasks ? endedSeries(data, gone, task) : [];
+	if (ended.length) lines.push(ended.length === 1 ? `The repeat of #${ended[0]!.id} goes with it.` : `The repeats of ${ended.map((t) => `#${t.id}`).join(", ")} go with it.`);
+	const s = seriesOf(data, task);
+	if (s) {
+		const others = occurrencesOf(data, s.id).length - 1;
+		if (!others) lines.push("It's its series' only occurrence: the series and its rule go too.");
+		else if (freesItsDate(data, task, now)) lines.push("Its date hasn't come yet, so a fresh occurrence, copied from the one before, comes then with this number. To keep this one, use Schedule for its time.");
+		else lines.push(`Its series goes on: the other ${count(others, "occurrence")} and the schedule stay.`);
+	}
+	return lines.join(" ");
+}
+
+/** The tasks under `task` in `gone` whose series goes with them: every occurrence of it is in `gone`. */
+export function endedSeries(data: Data, gone: ReadonlySet<number>, task: Task): Task[] {
+	return descendantsOf(data, task.id)
+		.map((u) => u.task)
+		.filter((t) => gone.has(t.id) && t.series && occurrencesOf(data, t.series.id).every((o) => gone.has(o.id)));
+}
+
+/** Ids as a sentence names them: "#44", "#44 and #45", "#44, #45 and #46". */
+const idsSaid = (tasks: Task[]) => {
+	const ids = tasks.map((t) => `#${t.id}`);
+	return ids.length < 2 ? ids.join("") : `${ids.slice(0, -1).join(", ")} and ${ids.at(-1)}`;
+};
+
+/** What each answer to Delete's question about the tasks under `task` does, as its card says it. */
+export function underChoices(data: Data, task: Task): { keep: string; delete: string } {
+	const under = descendantsOf(data, task.id);
+	const kids = childrenOf(data, task.id);
+	const deeper = under.length > kids.length;
+	const named = kids.length <= 3 ? idsSaid(kids) : `Its ${kids.length} subtasks`;
+	return {
+		keep: `${named} ${kids.length === 1 ? "moves" : "move"} to the top level${deeper ? "; theirs stay under them" : ""}.`,
+		delete: under.length === 1 ? `It goes with #${task.id}: 2 tasks in all.` : `All ${under.length} go with #${task.id}${deeper ? ", at every level" : ""}: ${under.length + 1} tasks in all.`,
+	};
+}
+
+/**
+ * Delete: the task it deletes, drawn to stand out (`appearance: "subject"`) as its row shows it
+ * (its id before the title, an occurrence's period after it), what goes with it, and when it has
+ * subtasks, the question what happens to them, answered by two cards that each say what they do
+ * (Keep them, the default, or Delete them too), and every task under it, nested as in the table,
+ * in a frame titled for them, each saying what will happen to it.
+ * A long tree scrolls with the dialog's body; the title and buttons stay.
+ */
+function deleteDialog(data: Data, dialog: DeleteDialog, now: number): DialogNode {
+	const task = taskById(data, dialog.id);
+	if (!task) return ui.dialog("delete", { facts: { branch: false }, submit: { disabled: true }, children: error(`#${dialog.id} no longer exists.`) });
+	const under = descendantsOf(data, task.id);
+	const on = dialog.subtasks && under.length > 0;
+	const them = under.length === 1 ? "it" : "them";
+	const says = underChoices(data, task);
+	const tree: Node[] = under.length
+		? [
+				ui.form("delete", {
+					facts: { branch: true },
+					values: { subtasks: on ? "delete" : "keep" },
+					fields: {
+						subtasks: {
+							label: `#${task.id} has ${count(under.length, "task")} under it. What happens to ${them}?`,
+							appearance: "cards",
+							options: [
+								{ value: "keep", label: `Keep ${them}`, description: says.keep },
+								{ value: "delete", label: `Delete ${them} too`, description: says.delete, tone: "danger" },
+							],
+						},
+					},
+				}),
+				// The tasks the question is about, framed and titled for what they are; red once they go.
+				{
+					type: "card",
+					id: "delete-under",
+					// A box in the dialog, not a section: the tasks read as one thing.
+					boxed: true,
+					title: `${count(under.length, "task")} under it`,
+					...(on && { tone: "danger" as const }),
+					children: [
+						{
+							type: "list",
+							id: "delete-under-tasks",
+							items: under.map(({ task: t, depth }) => ({
+								id: `u${t.id}`,
+								title: t.name,
+								// Named as in the table: its id before the title, an occurrence's period after it.
+								prefix: { text: `#${t.id}` },
+								...periodSuffix(data, t, now),
+								// Nested as in the table: each level a step further in.
+								...(depth > 0 && { number: `${"\u2003".repeat(depth - 1)}↳` }),
+								// What will happen once Delete is pressed: nothing has happened yet.
+								meta: on ? "Will be deleted" : depth === 0 ? "Will move to the top level" : `Will stay under #${parentOf(data, t.id)}`,
+								...(on && { titleStyle: { color: "danger" as const } }),
+							})),
+						},
+					],
+				},
+			]
+		: [];
+	return ui.dialog("delete", {
+		facts: { branch: under.length > 0 },
+		submit: { label: on ? (under.length === 1 ? "Delete task and subtask" : "Delete task and subtasks") : "Delete task", tone: "destructive", icon: "trash-2" },
+		children: [
+			...error(dialog.error),
+			{ type: "list", id: "delete-task", appearance: "subject", items: [{ ...relatedItem(data, task, now), id: `t${task.id}` }] },
+			{ type: "text", text: deleteSays(data, task, on, now) },
+			...tree,
+		],
+	});
+}
+
 export function snoozeDialog(task: Task, now: number, then: "todo" | "inbox" = homeOf(task)): SnoozeDialog {
 	const until = task.state === "snoozed" && task.snoozedUntil && task.snoozedUntil > now ? toLocalInput(task.snoozedUntil) : defaultSnooze(now);
 	return { kind: "snooze", id: task.id, until, then };
@@ -1928,6 +2058,8 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 			return labelDialog(data, dialog);
 		case "updates":
 			return updatesDialog(data, dialog);
+		case "delete":
+			return deleteDialog(data, dialog, now);
 		case "relationType":
 			return relationTypeDialog(data, dialog);
 	}

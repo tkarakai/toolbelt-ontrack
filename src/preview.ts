@@ -10,7 +10,7 @@ import { STATUS_LABELS } from "./display";
 import * as life from "./lifecycle";
 import * as model from "./model";
 import { InvalidInput, type Data, type Task, type TaskState } from "./model";
-import { canSettleStop, friendlyDue, labelInput, newTaskStart, relationLimits, relationTypeInput, repeatDraft, REPEATS, relatedId, stateLabel, type Dialog, type RepeatDraft, type WatchDialog } from "./ui";
+import { canSettleStop, endedSeries, friendlyDue, labelInput, newTaskStart, relationLimits, relationTypeInput, repeatDraft, REPEATS, relatedId, stateLabel, type Dialog, type RepeatDraft, type WatchDialog } from "./ui";
 
 /** When a Schedule dialog's draft brings the task back (its date at 9:00 when it has no time). */
 export function snoozeUntil(dialog: Extract<Dialog, { kind: "snooze" }>): number {
@@ -358,21 +358,37 @@ function describeUpdate(data: Data, id: number, text: string, now: number): Prev
 	return answer(lines.join("\n\n"), resumed ? [stateMark(data, after, id, now)] : [], summary);
 }
 
-/** Deleting a task: its updates and relations go; its subtasks stay, at the top level. */
-function describeDelete(data: Data, id: number, now: number): PreviewResult {
+/**
+ * Deleting a task: its updates and relations go. Its subtasks stay, at the top level, or with
+ * `subtasks` every task under it goes too, with theirs.
+ */
+function describeDelete(data: Data, id: number, now: number, subtasks = false): PreviewResult {
 	const task = model.findTask(data, id);
-	const lines = [`Deletes ${ref(task)} for good${task.updates.length ? `, with its ${plural(task.updates.length, "update")}` : ""}.`];
-	const others = (ids: number[]) => ids.map((x) => data.tasks.find((t) => t.id === x)).filter((t): t is Task => !!t);
-	const children = others(data.tasks.filter((t) => t.relations.some((r) => r.type === "parent" && r.task === id)).map((t) => t.id));
-	const relations = model.relationsOf(data, id).filter((r) => !(r.type === "parent" && r.inverse));
-	if (relations.length) {
-		const named = relations.map((r) => {
-			const other = data.tasks.find((t) => t.id === r.task);
-			return `${esc(r.label)} ${other ? ref(other) : `#${r.task}`}`;
-		});
-		lines.push(`Its relations go too:\n\n${bullets(named)}`);
-	}
-	if (children.length) lines.push(`Its subtasks stay, without a parent:\n\n${bullets(children.map(ref))}`);
+	const under = model.descendantsOf(data, id);
+	const branch = subtasks && under.length > 0;
+	const gone = new Set([id, ...(branch ? under.map((u) => u.task.id) : [])]);
+	const updates = branch ? model.deletedWith(data, gone).updates : task.updates.length;
+	const lines = [
+		branch
+			? `Deletes ${ref(task)} and the ${plural(under.length, "task")} under it for good${updates ? `, with their ${plural(updates, "update")}` : ""}:\n\n${under.map((u) => `${"  ".repeat(u.depth)}- ${ref(u.task)}`).join("\n")}`
+			: `Deletes ${ref(task)} for good${updates ? `, with its ${plural(updates, "update")}` : ""}.`,
+	];
+	const children = model.childrenOf(data, id);
+	// Its relations to tasks that stay (in the branch, the ones of every task in it): a link inside
+	// the branch goes with it unsaid, and its subtasks are told apart.
+	const named = [id, ...(branch ? under.map((u) => u.task.id) : [])].flatMap((g) =>
+		model
+			.relationsOf(data, g)
+			.filter((r) => !gone.has(r.task) && !(r.type === "parent" && r.inverse))
+			.map((r) => {
+				const other = data.tasks.find((t) => t.id === r.task);
+				return `${g === id ? "" : `${ref(model.findTask(data, g))}: `}${esc(r.label)} ${other ? ref(other) : `#${r.task}`}`;
+			}),
+	);
+	if (named.length) lines.push(`Its relations go too:\n\n${bullets(named)}`);
+	if (!branch && children.length) lines.push(`Its subtasks stay, without a parent:\n\n${bullets(children.map(ref))}`);
+	const ended = branch ? endedSeries(data, gone, task) : [];
+	if (ended.length) lines.push(`Repeating series under it end with them: ${ended.map((t) => `${ref(t)} (*${esc(describeRecurrence(life.seriesOf(data, t)!.rule))}*)`).join(", ")}.`);
 	const s = life.seriesOf(data, task);
 	if (s) {
 		const left = life.occurrencesOf(data, s.id).filter((t) => t.id !== id);
@@ -381,8 +397,9 @@ function describeDelete(data: Data, id: number, now: number): PreviewResult {
 		if (back) lines.push(`It was made ahead of its time, so its date comes round again: a fresh occurrence ${back.n}, copied from ${ref(left.at(-1)!)}, appears *${moment(life.appearsAt(s, back.date))}*. To keep it instead, use schedule-for-its-time (Schedule for its time).`);
 	}
 	const scope = lines.length > 1 ? plain(lines[1]!.split("\n")[0]!.replace(/:$/, ".")) + (lines.length > 2 ? ` And ${plural(lines.length - 2, "more thing")} in the full text.` : "") : undefined;
-	const summary: PreviewSummary = { verb: "Delete", icon: "trash-2", tone: "danger", noun: "tasks", item: "task", subjects: [subjectOf(data, task, now)], changes: [], ...(scope && { scope: fit(scope) }) };
-	return answer(lines.join("\n\n"), [{ kind: "remove", row: String(id) }], summary);
+	const subjects = [subjectOf(data, task, now), ...(branch ? under.map((u) => subjectOf(data, u.task, now)) : [])];
+	const summary: PreviewSummary = { verb: branch ? `Delete ${plural(gone.size, "task")}` : "Delete", icon: "trash-2", tone: "danger", noun: "tasks", item: "task", subjects, changes: [], ...(scope && { scope: fit(scope) }) };
+	return answer(lines.join("\n\n"), [...gone].map((x) => ({ kind: "remove" as const, row: String(x) })), summary);
 }
 
 /** A task's labels as text: "Priority: High, Urgent". */
@@ -617,6 +634,8 @@ function describeWatch(data: Data, dialog: WatchDialog, now: number): PreviewRes
 function describeSave(data: Data, dialog: Dialog | undefined, now: number): PreviewResult {
 	if (!dialog) return { unavailable: "No dialog is open; read the screen again." };
 	switch (dialog.kind) {
+		case "delete":
+			return { unavailable: "The Delete dialog's button is delete-task." };
 		case "task":
 			return dialog.id ? describeEdit(data, { ...dialog, id: dialog.id }, now) : describeNewTask(data, dialog, now);
 		case "snooze":
@@ -726,9 +745,9 @@ export function describe(stored: Data, dialog: Dialog | undefined, name: string,
 			case "add-update":
 				if (typeof payload?.text !== "string") return { unavailable: "There's no update text." };
 				return describeUpdate(data, rowTask(payload), payload.text, now);
-			case "delete":
-			case "delete-early":
-				return describeDelete(data, rowTask(payload), now);
+			case "delete-task":
+				if (dialog?.kind !== "delete") return { unavailable: "The Delete dialog isn't open; read the screen again." };
+				return describeDelete(data, dialog.id, now, dialog.subtasks);
 			case "schedule-for-its-time": {
 				const task = model.findTask(data, rowTask(payload));
 				const until = life.itsTime(data, task, now);

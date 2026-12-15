@@ -98,9 +98,8 @@ export function relationMeans(t: RelationType, inverse: boolean): string {
 	return `${parts.join("; ")}${t.use && !inverse ? `. ${t.use}` : ""}`;
 }
 
-/** Delete's question on an occurrence whose date frees (`freesItsDate`): what comes back, and what doesn't. */
-export const DELETE_EARLY =
-	"Delete this occurrence? Its date hasn't come yet, so a fresh one, copied from the one before, comes then, with this number. What you added to this one goes. To keep it instead, use Schedule for its time.";
+/** What Delete's dialog does, for agents: `subtasks` takes the whole branch. */
+const DELETES = "Opens the Delete dialog, whose Delete button deletes the task for good, with its updates and relations; Undo brings it back.";
 
 // ── choices the declaration and the screens share ───────────────────────
 
@@ -349,16 +348,14 @@ export const ui = declarePlugin({
 		down: { ...write(), label: "Move down", on: ROWS, when: { ...OPEN, state: ["inbox", "todo", "working"] }, icon: "arrow-down", key: "alt+down", group: "order" },
 		archive: { ...revertible(write()), label: "Archive", on: ROWS, when: OPEN, icon: "archive", key: "a", group: "other" },
 		unarchive: { ...revertible(write()), label: "Unarchive", on: ROWS, when: { archived: true }, icon: "archive-restore", key: "a", group: "other" },
-		delete: { effect: "destructive", preview: true, label: "Delete", on: ROWS, when: { freesDate: false }, confirm: "Delete this task and its relations?", icon: "trash-2", tone: "destructive", group: "danger" },
+		delete: { ...view(DELETES), label: "Delete", on: ROWS, when: { freesDate: false }, opens: "delete", icon: "trash-2", tone: "destructive", group: "danger" },
 		// Delete on the newest occurrence of a series, made ahead of its time: its date comes round again.
 		"delete-early": {
-			effect: "destructive",
-			preview: true,
-			describe: "Deletes an occurrence made ahead of its time; a fresh one comes on its date. It has its number and is copied from the one before; what was added to this one goes, and schedule-for-its-time keeps it instead.",
+			...view(`${DELETES} Its date comes round again: a fresh occurrence, copied from the one before, with this number; schedule-for-its-time keeps this one instead.`),
 			label: "Delete",
 			on: ROWS,
 			when: { freesDate: true },
-			confirm: DELETE_EARLY,
+			opens: "delete",
 			icon: "trash-2",
 			tone: "destructive",
 			group: "danger",
@@ -386,6 +383,7 @@ export const ui = declarePlugin({
 		"go-to-task": view("Selects task `id` in the list (a toast's Show)."),
 		// ── dialogs and toasts ──
 		save: revertible(previewed("The dialog's main button: saves it.")),
+		"delete-task": { effect: "destructive", preview: true, describe: "The Delete dialog's button: deletes the task, and with subtasks delete, every task under it." },
 		undo: write(),
 		// ── Settings ──
 		"new-label": { ...view("Adds a label tasks can carry."), label: "New label", on: "page:labels", opens: "label", icon: "tag", primary: true },
@@ -415,6 +413,7 @@ export const ui = declarePlugin({
 			},
 		},
 		snooze: { title: "Schedule {task}", forms: ["snooze"], submit: "save" },
+		delete: { title: "Delete this task?", forms: ["delete"], submit: "delete-task", facts: { branch: { label: "the task has subtasks" } } },
 		watch: { title: "{title}", forms: ["watch"], submit: "save", facts: { reminders: { label: "Check in isn't No reminders" }, checkIn: { describe: "It is a check-in on a task being watched." } } },
 		relationType: {
 			title: "{title}",
@@ -461,6 +460,21 @@ export const ui = declarePlugin({
 			},
 		},
 		relate: { effect: "view", agent: false },
+		delete: {
+			effect: "view",
+			when: { branch: true },
+			fields: {
+				subtasks: {
+					label: "{task} has {tasks} under it. What happens to {them}?",
+					type: "select",
+					options: [
+						{ value: "keep", label: "Keep {them}" },
+						{ value: "delete", label: "Delete {them} too" },
+					],
+					describe: "keep (the default): its subtasks move to the top level, without a parent, and theirs stay under them. delete: every task under it goes too, at every level, with their updates and relations.",
+				},
+			},
+		},
 		snooze: { effect: "view", fields: { until: { label: "Start on", type: "datetime", describe: "When it comes back; a date alone means 9:00 that day." }, then: { label: "Then", type: "select", options: SNOOZE_THEN } } },
 		watch: {
 			effect: "view",

@@ -5,7 +5,7 @@ import { normalizeFilters } from "../src/display";
 import { addTask, seed, type Data } from "../src/model";
 import { ui } from "../src/declared";
 import { ontrack } from "../src/plugin";
-import { friendlyDue, occurrenceDate, STATE_ICONS } from "../src/ui";
+import { friendlyDue, occurrenceDate, STATE_ICONS, underChoices } from "../src/ui";
 
 /** The tests' wait before a selected task reads (the real one is READ_AFTER_MS). */
 const READ_MS = 100;
@@ -358,8 +358,10 @@ test("a repeating task: set in the drawer, its series shown on every occurrence,
 	expect(row("1").actions).not.toContain("settle-stop");
 	// Deleting one leaves the other; deleting the last takes the series with it.
 	await event("delete", { rowId: "4" });
+	await event("delete-task", { dialog: "delete" });
 	expect(saved.at(-1)!.series).toHaveLength(1);
 	await event("delete", { rowId: "1" });
+	await event("delete-task", { dialog: "delete" });
 	expect(saved.at(-1)!.series).toEqual([]);
 	expect(toasts().at(-1).text).toBe("Deleted #1 and its repeat");
 });
@@ -423,7 +425,7 @@ test("an occurrence made ahead of its time can be scheduled for its time; deleti
 	expect(row("4").actions).toEqual(expect.arrayContaining(["schedule-for-its-time", "delete"]));
 	expect(row("5").actions).toEqual(expect.arrayContaining(["schedule-for-its-time", "delete-early"]));
 	expect(row("5").actions).not.toContain("delete");
-	expect(table().actions.find((a: any) => a.id === "delete-early")).toMatchObject({ label: "Delete", tone: "destructive", confirm: expect.stringContaining("Schedule for its time") });
+	expect(table().actions.find((a: any) => a.id === "delete-early")).toMatchObject({ label: "Delete", tone: "destructive" });
 	// Schedule for its time: Scheduled until Dec 10, 2028 at 9:00, with Undo; the Series card says when it's back.
 	await event("schedule-for-its-time", { rowId: "5" });
 	expect(task(5)).toMatchObject({ state: "snoozed", snoozedUntil: new Date(2028, 11, 10, 9).getTime(), series: { n: 3, date: "2028-12-10" } });
@@ -433,6 +435,7 @@ test("an occurrence made ahead of its time can be scheduled for its time; deleti
 	expect(item.meta).toBe(`${occurrenceDate("2028-12-10", true)} · back ${occurrenceDate("2028-12-10", true)}`);
 	// Deleting it instead: the series takes its number back, and the toast says when a fresh one comes.
 	await event("delete-early", { rowId: "5" });
+	await event("delete-task", { dialog: "delete" });
 	expect(task(5)).toBeUndefined();
 	expect(series()).toMatchObject({ last: 2, next: "2028-12-10" });
 	expect(toasts().at(-1)).toMatchObject({ text: expect.stringMatching(/^Deleted #5 · its date comes round: a fresh occurrence 3 appears /), action: { id: "undo" } });
@@ -443,6 +446,7 @@ test("an occurrence made ahead of its time can be scheduled for its time; deleti
 	expect(series()).toMatchObject({ last: 3, next: "2029-12-10" });
 	// Deleting one that isn't the newest is still a plain delete: its date is skipped.
 	await event("delete", { rowId: "4" });
+	await event("delete-task", { dialog: "delete" });
 	expect(series()).toMatchObject({ last: 3, next: "2029-12-10" });
 	expect(toasts().at(-1).text).toBe("Deleted #4");
 });
@@ -478,6 +482,147 @@ test("New task can repeat from the start; the Edit dialog changes or stops its s
 	expect(saved.at(-1)!.series).toEqual([]);
 });
 
+/** #1 with two subtasks (#2, #3), each with its own (#4 and #5 under #2, #6 under #3); #7 is related to #1. */
+function branch() {
+	const d = seed();
+	for (const name of ["Renew passport", "Fill in the form", "Pay the fee", "Find the old passport", "Get a witness", "Find the card", "Plan the trip"]) addTask(d, { name, due: "", desc: "", labels: {} }, START);
+	const task = (id: number) => d.tasks.find((t) => t.id === id)!;
+	for (const [child, parent] of [[2, 1], [3, 1], [4, 2], [5, 2], [6, 3]]) task(child).relations.push({ task: parent, type: "parent" });
+	task(1).relations.push({ task: 7, type: "relatedTo" });
+	task(1).updates.push({ id: 1, added: START, updated: START, text: "Booked the photo" });
+	task(4).updates.push({ id: 2, added: START, updated: START, text: "Not in the drawer" });
+	d.nextUpdateId = 3;
+	return d;
+}
+
+test("Delete asks in a dialog: the task with its id pill, what goes, and nothing about subtasks it hasn't", async () => {
+	const { saved, event } = await start(branch());
+	await event("delete", { rowId: "7" });
+	const dialog = tree("screen:tasks").dialog;
+	expect(dialog).toMatchObject({ id: "delete", title: "Delete this task?" });
+	// The task stands out, as what the dialog is about.
+	expect(dialog.children[0]).toMatchObject({ type: "list", id: "delete-task", appearance: "subject", items: [{ title: "Plan the trip", prefix: { text: "#7" } }] });
+	expect(dialog.children[1]).toEqual({ type: "text", text: "#7 goes for good, with its 1 relation." });
+	// No subtasks: no question and no tree.
+	expect(dialog.children).toHaveLength(2);
+	expect(dialog.actions.at(-1)).toMatchObject({ id: "delete-task", label: "Delete task", tone: "destructive", primary: true });
+	// Closing it deletes nothing.
+	await event("dialog-close", { dialog: "delete" });
+	expect(saved).toEqual([]);
+	expect(tree("screen:tasks").dialog).toBeUndefined();
+});
+
+test("Delete can take every task under it: two cards say what each answer does, the tree what happens to each task, and the button what goes", async () => {
+	const { saved, event } = await start(branch());
+	await event("delete", { rowId: "1" });
+	const dialog = () => tree("screen:tasks").dialog;
+	const frame = () => dialog().children.find((n: any) => n.id === "delete-under");
+	const items = () => frame().children.find((n: any) => n.id === "delete-under-tasks").items.map((i: any) => [i.number ?? "", i.prefix.text, i.title, i.meta]);
+	expect(dialog().children[1].text).toBe("#1 goes for good, with its 1 update and 1 relation.");
+	// A question, answered by cards that each say what they do; Keep them unless picked otherwise.
+	expect(dialog().children[2]).toMatchObject({
+		type: "form",
+		id: "delete",
+		fields: [
+			{
+				id: "subtasks",
+				type: "select",
+				appearance: "cards",
+				value: "keep",
+				label: "#1 has 5 tasks under it. What happens to them?",
+				options: [
+					{ value: "keep", label: "Keep them", description: "#2 and #3 move to the top level; theirs stay under them." },
+					{ value: "delete", label: "Delete them too", description: "All 5 go with #1, at every level: 6 tasks in all.", tone: "danger" },
+				],
+			},
+		],
+	});
+	// The tasks it asks about, in a frame titled for them.
+	expect(frame()).toMatchObject({ type: "card", boxed: true, title: "5 tasks under it", children: [{ type: "list" }] });
+	expect(frame().tone).toBeUndefined();
+	// Nested as in the table; only the subtasks themselves lose their parent.
+	expect(items()).toEqual([
+		["", "#2", "Fill in the form", "Will move to the top level"],
+		["↳", "#4", "Find the old passport", "Will stay under #2"],
+		["↳", "#5", "Get a witness", "Will stay under #2"],
+		["", "#3", "Pay the fee", "Will move to the top level"],
+		["↳", "#6", "Find the card", "Will stay under #3"],
+	]);
+	expect(dialog().actions.at(-1)).toMatchObject({ id: "delete-task", label: "Delete task" });
+	await event("field", { form: "delete", field: "subtasks", value: "delete" });
+	expect(dialog().children[2].fields[0].value).toBe("delete");
+	expect(dialog().children[1].text).toBe("#1 and the 5 tasks under it go for good, with their 2 updates and 1 relation.");
+	// Said of what Delete will do: nothing is gone until it's pressed. The frame turns red.
+	expect(items().map((i: any) => i[3])).toEqual(Array(5).fill("Will be deleted"));
+	expect(frame().tone).toBe("danger");
+	expect(dialog().actions.at(-1)).toMatchObject({ id: "delete-task", label: "Delete task and subtasks" });
+	await event("delete-task", { dialog: "delete" });
+	expect(saved.at(-1)!.tasks.map((t) => t.id)).toEqual([7]);
+	expect(saved.at(-1)!.tasks[0]!.relations).toEqual([]);
+	expect(toasts().at(-1)).toMatchObject({ text: "Deleted #1 and the 5 tasks under it", action: { id: "undo" } });
+	expect(tree("screen:tasks").dialog).toBeUndefined();
+	// Undo brings the whole branch back.
+	await event("undo", undoPayload(), "toast");
+	expect(saved.at(-1)!.tasks.map((t) => t.id).sort()).toEqual([1, 2, 3, 4, 5, 6, 7]);
+	// Kept, only the subtasks themselves come out from under it.
+	await event("delete", { rowId: "1" });
+	await event("delete-task", { dialog: "delete" });
+	const parents = Object.fromEntries(saved.at(-1)!.tasks.map((t) => [t.id, t.relations.find((r) => r.type === "parent")?.task ?? null]));
+	expect(parents).toEqual({ 2: null, 3: null, 4: 2, 5: 2, 6: 3, 7: null });
+	expect(toasts().at(-1).text).toBe("Deleted #1");
+});
+
+test("Delete asks about a lone task under it as it, and names four or more subtasks by their count", async () => {
+	const { saved, event } = await start(branch());
+	// #3 holds only #6.
+	await event("delete", { rowId: "3" });
+	const dialog = () => tree("screen:tasks").dialog;
+	expect(dialog().children[2].fields[0]).toMatchObject({
+		label: "#3 has 1 task under it. What happens to it?",
+		options: [
+			{ value: "keep", label: "Keep it", description: "#6 moves to the top level." },
+			{ value: "delete", label: "Delete it too", description: "It goes with #3: 2 tasks in all." },
+		],
+	});
+	expect(dialog().children[3].title).toBe("1 task under it");
+	await event("field", { form: "delete", field: "subtasks", value: "delete" });
+	expect(dialog().actions.at(-1).label).toBe("Delete task and subtask");
+	await event("delete-task", { dialog: "delete" });
+	expect(saved.at(-1)!.tasks.map((t) => t.id).sort()).toEqual([1, 2, 4, 5, 7]);
+	// Four subtasks and none under them: named by their count, and no other level.
+	const d = branch();
+	for (const t of d.tasks) if (t.id >= 4) t.relations = t.relations.filter((r) => r.type !== "parent");
+	for (const child of [4, 5, 6, 7]) d.tasks.find((t) => t.id === child)!.relations.push({ task: 2, type: "parent" });
+	expect(underChoices(d, d.tasks.find((t) => t.id === 2)!)).toEqual({ keep: "Its 4 subtasks move to the top level.", delete: "All 4 go with #2: 5 tasks in all." });
+});
+
+test("Delete names an occurrence as the table does, its period in a pill after the title, in the tree too, and says what happens to its series", async () => {
+	const { saved, event } = await start(branch());
+	// #4, under #2 under #1, repeats every day.
+	await event("field", { form: "task", field: "repeat", value: { freq: "daily", interval: 1 }, rowId: "4" });
+	const occurrence = (id: number) => saved.at(-1)!.tasks.find((t) => t.id === id)!.series;
+	expect(occurrence(4)).toMatchObject({ n: 1 });
+	const period = { text: expect.stringMatching(/\S/), icon: "repeat", tooltip: "Every day · occurrence 1" };
+	await event("delete", { rowId: "1" });
+	const dialog = () => tree("screen:tasks").dialog;
+	const under = () => dialog().children.find((n: any) => n.id === "delete-under").children[0].items;
+	expect(under().find((i: any) => i.title === "Find the old passport")).toMatchObject({ prefix: { text: "#4" }, suffix: period });
+	// The others aren't occurrences: no period.
+	expect(under().find((i: any) => i.title === "Get a witness").suffix).toBeUndefined();
+	// Its series goes only when the whole branch does.
+	expect(dialog().children[1].text).not.toContain("repeat");
+	await event("field", { form: "delete", field: "subtasks", value: "delete" });
+	expect(dialog().children[1].text).toBe("#1 and the 5 tasks under it go for good, with their 2 updates and 1 relation. The repeat of #4 goes with it.");
+	await event("dialog-close", { dialog: "delete" });
+	// On the occurrence itself: the pill heads the dialog, and the line says the series goes.
+	await event("delete", { rowId: "4" });
+	expect(dialog().children[0].items[0]).toMatchObject({ title: "Find the old passport", prefix: { text: "#4" }, suffix: period });
+	expect(dialog().children[1].text).toBe("#4 goes for good, with its 1 update and 1 relation. It's its series' only occurrence: the series and its rule go too.");
+	await event("delete-task", { dialog: "delete" });
+	expect(saved.at(-1)!.series).toEqual([]);
+	expect(toasts().at(-1).text).toBe("Deleted #4 and its repeat");
+});
+
 test("Undo restores what settle, archive and delete changed, but only briefly", async () => {
 	const { event } = await start(fixture());
 	await event("settle", { rowId: "1" });
@@ -486,6 +631,7 @@ test("Undo restores what settle, archive and delete changed, but only briefly", 
 	expect(bySection().settled).toEqual([]);
 	expect(bySection().inbox).toContain("Write spec");
 	await event("delete", { rowId: "2" });
+	await event("delete-task", { dialog: "delete" });
 	clock += 9_000;
 	await event("undo", undoPayload(), "toast");
 	expect(toasts().at(-1)).toMatchObject({ text: "Too late to undo.", tone: "error" });
@@ -1612,7 +1758,8 @@ test("every action and form a screen uses is declared, each with an honest effec
 		relate: { effect: "view" },
 		save: { effect: "write" },
 		settle: { effect: "write", preview: true },
-		delete: { effect: "destructive", preview: true },
+		delete: { effect: "view", opens: "delete" },
+		"delete-task": { effect: "destructive", preview: true },
 		"delete-label": { effect: "destructive" },
 	});
 	// Settle is one-way: Reopen is the way back.
@@ -1629,6 +1776,7 @@ test("every action and form a screen uses is declared, each with an honest effec
 		["snooze", { rowId: "2" }],
 		["watch", { rowId: "2" }],
 		["write-update", { rowId: "2" }],
+		["delete", { rowId: "2" }],
 	] as [string, unknown?][]) {
 		await event(name, payload);
 		expect(tree("screen:tasks").dialog).toBeDefined();
