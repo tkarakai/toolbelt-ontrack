@@ -264,7 +264,7 @@ export const ui = declarePlugin({
 	actions: {
 		// ── a task's row, in the order its menu shows them: the state machine (TRANSITIONS in lifecycle.ts) first ──
 		work: { ...revertible(previewed("Starts working on the task: it moves to Working on.")), label: "Start working on it", on: ROWS, when: { ...OPEN, state: ["inbox", "todo"] }, icon: "play", key: "p", inline: true, group: "flow" },
-		accept: { ...revertible(previewed("Accepts the task: it moves to To do, reviewed and taken on but not started.")), label: "Accept", on: ROWS, when: { ...OPEN, state: ["inbox", "snoozed", "settled"], accepted: false }, icon: "list-todo", key: "t", inline: true, group: "flow" },
+		accept: { ...revertible(previewed("Accepts the task: it moves to To do, reviewed and taken on but not started.")), label: "Accept", on: ROWS, when: [{ ...OPEN, state: "inbox" }, { ...OPEN, state: ["snoozed", "settled"], accepted: false }], icon: "list-todo", key: "t", inline: true, group: "flow" },
 		done: { ...revertible(previewed("Stops working on it for now: back to To do. It doesn't finish the task; Settle does.")), label: "Done for now", on: ROWS, when: { ...OPEN, state: "working" }, icon: "list-todo", key: "p", inline: true, group: "flow" },
 		wake: { ...revertible(previewed("Ends the schedule now: back to To do, or to the Inbox if it wasn't accepted.")), label: "Bring back now", on: ROWS, when: { ...OPEN, state: "snoozed" }, icon: "calendar-x", key: "p", inline: true, group: "flow" },
 		unwatch: { ...revertible(previewed("Stops watching it: back to To do.")), label: "Stop watching", on: ROWS, when: { ...OPEN, state: "watching" }, icon: "eye-off", key: "p", inline: true, group: "flow" },
