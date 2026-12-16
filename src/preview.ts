@@ -4,13 +4,13 @@
 // declines with the model's message when the event would be refused). Marks point at what
 // changes in the details ToolBelt keeps for View details: the drawer's Workflow field (form
 // `task`, field `state`), a dialog's fields, or the task's row.
-import { describeRecurrence, PREVIEW_LIMITS, SUMMARY_LIMITS, type PreviewMark, type PreviewResult, type PreviewSummary, type SummaryChip, type SummaryRow } from "@toolbelt/sdk";
+import { describeRecurrence, PREVIEW_LIMITS, SUMMARY_LIMITS, type PreviewMark, type PreviewResult, type PreviewSummary, type SummaryChip, type SummaryChoice, type SummaryRow } from "@toolbelt/sdk";
 import { targetOf } from "./declared";
 import { STATUS_LABELS } from "./display";
 import * as life from "./lifecycle";
 import * as model from "./model";
 import { InvalidInput, type Data, type Task, type TaskState } from "./model";
-import { canSettleStop, draftRepeats, endedSeries, friendlyDue, labelInput, newTaskStart, relationLimits, relationTypeInput, repeatDraft, REPEATS, relatedId, stateLabel, type Dialog, type RepeatDraft, type WatchDialog } from "./ui";
+import { canSettleStop, deleteQuestions, draftRepeats, endedSeries, friendlyDue, periodSuffix, labelInput, newTaskStart, relationLimits, relationTypeInput, repeatDraft, REPEATS, relatedId, stateLabel, type Dialog, type RepeatDraft, type WatchDialog } from "./ui";
 
 /** When a Schedule dialog's draft brings the task back (its date at 9:00 when it has no time). */
 export function snoozeUntil(dialog: Extract<Dialog, { kind: "snooze" }>): number {
@@ -113,9 +113,10 @@ type Altered = { state?: boolean; due?: boolean; desc?: boolean; repeat?: boolea
  * A task the change acts on, as it is now: its name and number, its facts on chips (those that
  * change marked) and, for the details, the facts that stay as they are.
  */
-function subjectOf(data: Data, task: Task, now: number, altered: Altered = { labels: new Map(), relations: new Map() }): PreviewSummary["subjects"][number] {
+function subjectOf(data: Data, task: Task, now: number, altered: Altered = { labels: new Map(), relations: new Map() }, { children = true } = {}): PreviewSummary["subjects"][number] {
 	const series = life.seriesOf(data, task);
-	const relations = relationChips(data, task.id);
+	// Without `children`, its subtasks are left to what says what becomes of them (Delete's choice).
+	const relations = relationChips(data, task.id).filter((r) => children || !r.key.startsWith("parent:true:"));
 	const tags = data.labels.flatMap((l) => {
 		const v = task.labels[l.id];
 		if (v === undefined || v === false || v === "") return [];
@@ -363,7 +364,9 @@ function describeUpdate(data: Data, id: number, text: string, now: number): Prev
 
 /**
  * Deleting a task: its updates and relations go. Its subtasks stay, at the top level, or with
- * `subtasks` every task under it goes too, with theirs.
+ * `subtasks` every task under it goes too, with theirs. The summary names the task alone, with
+ * the dialog's answers as its choices (the tasks under it nested under the first); the prose, for
+ * agents, says everything.
  */
 function describeDelete(data: Data, id: number, now: number, subtasks = false, stop = false): PreviewResult {
 	const task = model.findTask(data, id);
@@ -388,26 +391,49 @@ function describeDelete(data: Data, id: number, now: number, subtasks = false, s
 				return `${g === id ? "" : `${ref(model.findTask(data, g))}: `}${esc(r.label)} ${other ? ref(other) : `#${r.task}`}`;
 			}),
 	);
-	if (named.length) lines.push(`Its relations go too:\n\n${bullets(named)}`);
-	if (!branch && children.length) lines.push(`Its subtasks stay, without a parent:\n\n${bullets(children.map(ref))}`);
+	// What the approval's scope line says: not what its choices say already (the subtasks, the series going on).
+	const scoped: string[] = [];
+	const say = (line: string, scope = true) => (lines.push(line), scope && scoped.push(line));
+	if (named.length) say(`Its relations go too:\n\n${bullets(named)}`);
+	if (!branch && children.length) say(`Its subtasks stay, without a parent:\n\n${bullets(children.map(ref))}`, false);
 	const ended = branch ? endedSeries(data, gone, task) : [];
-	if (ended.length) lines.push(`Repeating series under it end with them: ${ended.map((t) => `${ref(t)} (*${esc(life.repeatWords(life.seriesOf(data, t)!))}*)`).join(", ")}.`);
+	if (ended.length) say(`Repeating series under it end with them: ${ended.map((t) => `${ref(t)} (*${esc(life.repeatWords(life.seriesOf(data, t)!))}*)`).join(", ")}.`);
 	const s = life.seriesOf(data, task);
 	if (s) {
 		const left = life.occurrencesOf(data, s.id).filter((t) => t.id !== id);
 		if (left.length && life.endsWithArchive(data, task))
-			lines.push(
+			say(
 				stop
 					? `It's the open occurrence of a series that repeats as soon as it's settled; the series stops with ${ref(left.at(-1)!)}, and its ${plural(left.length, "occurrence")} stay a series.`
 					: `It's the open occurrence of a series that repeats as soon as it's settled: a fresh occurrence ${s.last + 1} takes its place at once, copied from ${ref(left.at(-1)!)}.`,
+				false,
 			);
-		else lines.push(left.length ? `It's occurrence ${task.series!.n} of a repeating series (*${esc(life.repeatWords(s))}*), which goes on: its other ${plural(left.length, "occurrence")} and its schedule stay.` : `It's the only occurrence of its repeating series (*${esc(life.repeatWords(s))}*): the series and its rule go with it.`);
+		else say(left.length ? `It's occurrence ${task.series!.n} of a repeating series (*${esc(life.repeatWords(s))}*), which goes on: its other ${plural(left.length, "occurrence")} and its schedule stay.` : `It's the only occurrence of its repeating series (*${esc(life.repeatWords(s))}*): the series and its rule go with it.`);
 		const back = life.freesItsDate(data, task, now) ? life.deleteTask(structuredClone(data), id, now) : undefined;
-		if (back) lines.push(`It was made ahead of its time, so its date comes round again: a fresh occurrence ${back.n}, copied from ${ref(left.at(-1)!)}, appears *${moment(life.appearsAt(s, back.date))}*. To keep it instead, use schedule-for-its-time (Schedule for its time).`);
+		if (back) say(`It was made ahead of its time, so its date comes round again: a fresh occurrence ${back.n}, copied from ${ref(left.at(-1)!)}, appears *${moment(life.appearsAt(s, back.date))}*. To keep it instead, use schedule-for-its-time (Schedule for its time).`);
 	}
-	const scope = lines.length > 1 ? plain(lines[1]!.split("\n")[0]!.replace(/:$/, ".")) + (lines.length > 2 ? ` And ${plural(lines.length - 2, "more thing")} in the full text.` : "") : undefined;
-	const subjects = [subjectOf(data, task, now), ...(branch ? under.map((u) => subjectOf(data, u.task, now)) : [])];
-	const summary: PreviewSummary = { verb: branch ? `Delete ${plural(gone.size, "task")}` : "Delete", icon: "trash-2", tone: "danger", noun: "tasks", item: "task", subjects, changes: [], ...(scope && { scope: fit(scope) }) };
+	const scope = scoped.length ? plain(scoped[0]!.split("\n")[0]!.replace(/:$/, ".")) + (scoped.length > 1 ? ` And ${plural(scoped.length - 1, "more thing")} in the full text.` : "") : undefined;
+	// The dialog's questions and the answers given, in its words: the tasks under it nested as in the table, red when they go.
+	const asks = deleteQuestions(data, task);
+	const choices: SummaryChoice[] = [];
+	if (asks.under) {
+		const shown = under.slice(0, SUMMARY_LIMITS.items);
+		const answer = subtasks ? asks.under.delete : asks.under.keep;
+		choices.push({
+			question: fit(asks.under.question),
+			answer: fit(answer.label),
+			description: fit(answer.description),
+			...(subtasks && { tone: "danger" as const }),
+			items: shown.map((u) => ({ title: fit(u.task.name), ref: `#${u.task.id}`, ...(u.depth && { depth: Math.min(u.depth, 32) }), ...periodSuffix(data, u.task, now) })).map(({ suffix, ...item }) => ({ ...item, ...(suffix && { suffix: { text: fit(suffix.text), ...(suffix.icon && { icon: suffix.icon }) } }) })),
+			...(under.length > shown.length && { more: under.length - shown.length }),
+		});
+	}
+	if (asks.series) {
+		const answer = stop ? asks.series.stop : asks.series.fresh;
+		choices.push({ question: fit(asks.series.question), answer: fit(answer.label), description: fit(answer.description) });
+	}
+	const subjects = [subjectOf(data, task, now, undefined, { children: false })];
+	const summary: PreviewSummary = { verb: branch ? `Delete ${plural(gone.size, "task")}` : "Delete", icon: "trash-2", tone: "danger", noun: "tasks", item: "task", subjects, changes: [], ...(scope && { scope: fit(scope) }), ...(choices.length && { choices }) };
 	return answer(lines.join("\n\n"), [...gone].map((x) => ({ kind: "remove" as const, row: String(x) })), summary);
 }
 

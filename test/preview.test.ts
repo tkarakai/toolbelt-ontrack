@@ -23,7 +23,7 @@ afterEach(() => {
 	expect(invalid).toEqual([]);
 });
 
-const CAPS = ["agent.declared-map", "ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "agent.preview-summary"];
+const CAPS = ["agent.declared-map", "ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "agent.preview-summary", "agent.summary-choices"];
 
 /** Inbox: Fix login bug (#3), Reply to Anna (#2), Write spec (#1); #4 is snoozed, #5 watched, #6 settled. */
 function fixture(): Data {
@@ -223,11 +223,18 @@ test("delete says what goes, with its relations; subtasks stay, and the row is m
 	task(1).updates.push({ id: 1, added: START, updated: START, text: "One" }, { id: 2, added: START, updated: START, text: "Two" });
 	await start(d);
 	await agent("delete", { rowId: "1" });
+	await agent("field", { form: "delete", field: "subtasks", value: "keep" });
 	const p = await preview("delete-task", { dialog: "delete" });
 	expect(p.text).toBe(
 		"Deletes **#1 Write spec** for good, with its 2 updates.\n\nIts relations go too:\n\n- Needed for **#5 Contract from Cobra**\n\nIts subtasks stay, without a parent:\n\n- **#2 Reply to Anna**\n- **#3 Fix login bug**",
 	);
 	expect(p.marks).toEqual([{ kind: "remove", row: "1" }]);
+	// The approval: the task alone, without its subtasks on chips; the answer in the dialog's words with the tasks it reaches; the scope says only what the choice doesn't.
+	expect(p.summary!.verb).toBe("Delete");
+	expect(p.summary!.subjects.map((s) => s.ref)).toEqual(["#1"]);
+	expect(p.summary!.subjects[0]!.context!.filter((c) => c.icon === "link").map((c) => `${c.label} ${c.text}`)).toEqual(["Needed for #5 Contract from Cobra"]);
+	expect(p.summary!.choices).toEqual([{ question: "#1 has 2 tasks under it. What happens to them?", answer: "Keep them", description: "#2 and #3 move to the top level.", items: [{ title: "Reply to Anna", ref: "#2" }, { title: "Fix login bug", ref: "#3" }] }]);
+	expect(p.summary!.scope).toBe("Its relations go too.");
 	await agent("delete", { rowId: "4" });
 	expect((await preview("delete-task", { dialog: "delete" })).text).toBe("Deletes **#4 Call the bank** for good.");
 });
@@ -241,14 +248,18 @@ test("an agent deleting a task with the tasks under it: the preview lists the br
 	task(3).updates.push({ id: 1, added: START, updated: START, text: "One" });
 	const saved = await start(d);
 	await agent("delete", { rowId: "1" });
-	// The question is the dialog's: an agent answers it as a field before the button.
-	expect(tree("screen:tasks", AGENT).dialog.children.find((n: any) => n.id === "delete").fields[0]).toMatchObject({ id: "subtasks", value: "keep", label: "#1 has 2 tasks under it. What happens to them?" });
+	// The question is the dialog's: an agent answers it as a field before the button. Nothing is picked until it does.
+	expect(tree("screen:tasks", AGENT).dialog.children.find((n: any) => n.id === "delete").fields[0]).toMatchObject({ id: "subtasks", value: "", label: "#1 has 2 tasks under it. What happens to them?" });
 	await agent("field", { form: "delete", field: "subtasks", value: "delete" });
 	const p = await preview("delete-task", { dialog: "delete" });
 	expect(p.text).toBe("Deletes **#1 Write spec** and the 2 tasks under it for good, with their 1 update:\n\n- **#2 Reply to Anna**\n  - **#3 Fix login bug**\n\nIts relations go too:\n\n- **#3 Fix login bug**: Needed for **#5 Contract from Cobra**");
 	expect(p.marks).toEqual([{ kind: "remove", row: "1" }, { kind: "remove", row: "2" }, { kind: "remove", row: "3" }]);
 	expect(p.summary).toMatchObject({ verb: "Delete 3 tasks", tone: "danger" });
-	expect(p.summary!.subjects.map((s) => s.ref)).toEqual(["#1", "#2", "#3"]);
+	// The task under the headline is #1 alone; the ones going with it are the answer's, nested and red.
+	expect(p.summary!.subjects.map((s) => s.ref)).toEqual(["#1"]);
+	expect(p.summary!.choices).toEqual([
+		{ question: "#1 has 2 tasks under it. What happens to them?", answer: "Delete them too", description: "Both go with #1, at every level: 3 tasks in all.", tone: "danger", items: [{ title: "Reply to Anna", ref: "#2" }, { title: "Fix login bug", ref: "#3", depth: 1 }] },
+	]);
 	// Run, it takes all three; #5 stays.
 	await agent("delete-task", { dialog: "delete" });
 	expect(saved.at(-1)!.tasks.map((t) => t.id).sort()).toEqual([4, 5, 6]);
@@ -488,9 +499,12 @@ test("each action's summary: a verb, the task as it is with what changes marked,
 
 	// Deleting: no changes, the whole task as what goes, and what happens around it.
 	await agent("delete", { rowId: "1" });
+	await agent("field", { form: "delete", field: "subtasks", value: "keep" });
 	const gone = await sum("delete-task", { dialog: "delete" });
-	expect(gone).toMatchObject({ verb: "Delete", icon: "trash-2", tone: "danger", changes: [], scope: "Its subtasks stay, without a parent." });
-	expect(groups(gone)).toEqual(["Task: Workflow, Due, Created", "Labels: -", "Relations: Children", "Description: -"]);
+	// Its subtask is the answer's to show, not a relation's or the scope's.
+	expect(gone).toMatchObject({ verb: "Delete", icon: "trash-2", tone: "danger", changes: [], choices: [{ answer: "Keep it", items: [{ ref: "#2" }] }] });
+	expect(gone.scope).toBeUndefined();
+	expect(groups(gone)).toEqual(["Task: Workflow, Due, Created", "Labels: -", "Description: -"]);
 
 	// Ending a watch removes it.
 	const unwatch = await sum("unwatch", { rowId: "5" });

@@ -96,3 +96,10 @@ test("a drawer's actions follow what the task's drawer holds", () => {
 	const facts = taskFacts(task("todo", true), false);
 	for (const [, keys] of ruled) for (const k of keys as string[]) expect(facts[k] ?? false).toBe(false);
 });
+
+test("Delete's questions have no default: required, so an agent takes the answer from the person's words or asks", () => {
+	const { forms } = ui.declarations;
+	expect(forms.delete!.fields!.subtasks).toMatchObject({ required: true });
+	expect(forms["delete-series"]!.fields!.then).toMatchObject({ required: true });
+	expect(forms.delete!.fields!.subtasks!.describe).toContain("if their words don't say, ask them");
+});

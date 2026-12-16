@@ -1,7 +1,7 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
 import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Facts, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
-import { appearsAt, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
+import { appearsAt, deleteNeeds, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import { labelFilterOptions, leadChoices, leadsReadAs, REPEAT_AT_ONCE, REPEAT_CHOICES, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
@@ -1823,8 +1823,12 @@ const error = (text?: string): Node[] => (text ? [{ type: "text", text, tone: "d
  * The Schedule dialog for a task: its current start while scheduled, else tomorrow at 9:00, and
  * coming back to its home (`then`, To do once it's accepted) unless told otherwise.
  */
-/** Delete's dialog on task `id`; `subtasks`: every task under it goes too (Delete them too is picked). */
-export type DeleteDialog = { kind: "delete"; id: number; subtasks: boolean; stop?: boolean; error?: string };
+/**
+ * Delete's dialog on task `id`. `subtasks`: every task under it goes too (Delete them too) or not
+ * (Keep them); `stop`: the series it's the open one of stops (or starts a fresh one). Undefined
+ * until picked: neither has a default.
+ */
+export type DeleteDialog = { kind: "delete"; id: number; subtasks?: boolean; stop?: boolean; error?: string };
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -1833,7 +1837,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
  * updates and relations, and what happens to its series. What happens to its subtasks is the
  * choice under it, which says so itself.
  */
-export function deleteSays(data: Data, task: Task, subtasks: boolean, now: number): string {
+export function deleteSays(data: Data, task: Task, subtasks: boolean | undefined, now: number): string {
 	const under = descendantsOf(data, task.id);
 	const gone = new Set([task.id, ...(subtasks ? under.map((u) => u.task.id) : [])]);
 	const { updates, relations } = deletedWith(data, gone);
@@ -1870,6 +1874,37 @@ const idsSaid = (tasks: Task[]) => {
 	return ids.length < 2 ? ids.join("") : `${ids.slice(0, -1).join(", ")} and ${ids.at(-1)}`;
 };
 
+/**
+ * Delete's questions as the dialog asks them, with each answer's label and what it does: what
+ * happens to the tasks under `task` (when it has any), and whether the series it's the open one of
+ * goes on (when it repeats as soon as it's settled and has occurrences before it). The approval of
+ * an agent's Delete says them in the same words.
+ */
+export function deleteQuestions(data: Data, task: Task): { under?: { question: string; keep: { label: string; description: string }; delete: { label: string; description: string } }; series?: { question: string; fresh: { label: string; description: string }; stop: { label: string; description: string } } } {
+	const under = descendantsOf(data, task.id);
+	const them = under.length === 1 ? "it" : "them";
+	const says = underChoices(data, task);
+	const s = seriesOf(data, task);
+	const before = s && endsWithArchive(data, task) ? occurrencesOf(data, s.id).at(-2) : undefined;
+	return {
+		...(under.length && {
+			under: {
+				question: `#${task.id} has ${count(under.length, "task")} under it. What happens to ${them}?`,
+				keep: { label: `Keep ${them}`, description: says.keep },
+				delete: { label: `Delete ${them} too`, description: says.delete },
+			},
+		}),
+		...(s &&
+			before && {
+				series: {
+					question: `#${task.id} is the open one of a series that makes the next as soon as it's settled. What then?`,
+					fresh: { label: "Start a fresh one", description: `A fresh No. ${s.last + 1} takes its place at once, copied from #${before.id}.` },
+					stop: { label: "Stop repeating", description: `#${before.id} stays the last one; the settled ones stay a series.` },
+				},
+			}),
+	};
+}
+
 /** What each answer to Delete's question about the tasks under `task` does, as its card says it. */
 export function underChoices(data: Data, task: Task): { keep: string; delete: string } {
 	const under = descendantsOf(data, task.id);
@@ -1878,7 +1913,7 @@ export function underChoices(data: Data, task: Task): { keep: string; delete: st
 	const named = kids.length <= 3 ? idsSaid(kids) : `Its ${kids.length} subtasks`;
 	return {
 		keep: `${named} ${kids.length === 1 ? "moves" : "move"} to the top level${deeper ? "; theirs stay under them" : ""}.`,
-		delete: under.length === 1 ? `It goes with #${task.id}: 2 tasks in all.` : `All ${under.length} go with #${task.id}${deeper ? ", at every level" : ""}: ${under.length + 1} tasks in all.`,
+		delete: under.length === 1 ? `It goes with #${task.id}: 2 tasks in all.` : `${under.length === 2 ? "Both" : `All ${under.length}`} go with #${task.id}${deeper ? ", at every level" : ""}: ${under.length + 1} tasks in all.`,
 	};
 }
 
@@ -1886,33 +1921,33 @@ export function underChoices(data: Data, task: Task): { keep: string; delete: st
  * Delete: the task it deletes, drawn to stand out (`appearance: "subject"`) as its row shows it
  * (its id before the title, an occurrence's period after it), what goes with it, and when it has
  * subtasks, the question what happens to them, answered by two cards that each say what they do
- * (Keep them, the default, or Delete them too), and every task under it, nested as in the table,
- * in a frame titled for them, each saying what will happen to it.
+ * (Keep them, or Delete them too; neither picked at first), and every task under it, nested as in
+ * the table, in a frame titled for them, each saying what will happen to it once one is picked.
+ * The open one of a series that repeats as soon as it's settled asks too, with neither picked.
+ * Delete waits for every question to be answered.
  * A long tree scrolls with the dialog's body; the title and buttons stay.
  */
 function deleteDialog(data: Data, dialog: DeleteDialog, now: number): DialogNode {
 	const task = taskById(data, dialog.id);
 	if (!task) return ui.dialog("delete", { facts: { branch: false }, submit: { disabled: true }, children: error(`#${dialog.id} no longer exists.`) });
 	const under = descendantsOf(data, task.id);
-	const on = dialog.subtasks && under.length > 0;
-	const them = under.length === 1 ? "it" : "them";
-	const says = underChoices(data, task);
+	const on = dialog.subtasks === true && under.length > 0;
+	const picked = dialog.subtasks !== undefined;
+	const asks = deleteQuestions(data, task);
 	// The open one of a series that repeats as soon as it's settled: does the series go on?
-	const s = seriesOf(data, task);
-	const atOnce = !!s && endsWithArchive(data, task) && occurrencesOf(data, s.id).length > 1;
-	const before = atOnce ? occurrencesOf(data, s!.id).at(-2)! : undefined;
-	const series: Node[] = atOnce
+	const atOnce = asks.series !== undefined;
+	const series: Node[] = asks.series
 		? [
 				ui.form("delete-series", {
 					facts: { atOnce: true },
-					values: { then: dialog.stop ? "stop" : "fresh" },
+					values: { then: dialog.stop === undefined ? "" : dialog.stop ? "stop" : "fresh" },
 					fields: {
 						then: {
-							label: `#${task.id} is the open one of a series that makes the next as soon as it's settled. What then?`,
+							label: asks.series.question,
 							appearance: "cards",
 							options: [
-								{ value: "fresh", label: "Start a fresh one", description: `A fresh No. ${s!.last + 1} takes its place at once, copied from #${before!.id}.` },
-								{ value: "stop", label: "Stop repeating", description: `#${before!.id} stays the last one; the settled ones stay a series.` },
+								{ value: "fresh", ...asks.series.fresh },
+								{ value: "stop", ...asks.series.stop },
 							],
 						},
 					},
@@ -1923,14 +1958,14 @@ function deleteDialog(data: Data, dialog: DeleteDialog, now: number): DialogNode
 		? [
 				ui.form("delete", {
 					facts: { branch: true },
-					values: { subtasks: on ? "delete" : "keep" },
+					values: { subtasks: picked ? (on ? "delete" : "keep") : "" },
 					fields: {
 						subtasks: {
-							label: `#${task.id} has ${count(under.length, "task")} under it. What happens to ${them}?`,
+							label: asks.under!.question,
 							appearance: "cards",
 							options: [
-								{ value: "keep", label: `Keep ${them}`, description: says.keep },
-								{ value: "delete", label: `Delete ${them} too`, description: says.delete, tone: "danger" },
+								{ value: "keep", ...asks.under!.keep },
+								{ value: "delete", ...asks.under!.delete, tone: "danger" },
 							],
 						},
 					},
@@ -1955,8 +1990,8 @@ function deleteDialog(data: Data, dialog: DeleteDialog, now: number): DialogNode
 								...periodSuffix(data, t, now),
 								// Nested as in the table: each level a step further in.
 								...(depth > 0 && { number: `${"\u2003".repeat(depth - 1)}↳` }),
-								// What will happen once Delete is pressed: nothing has happened yet.
-								meta: on ? "Will be deleted" : depth === 0 ? "Will move to the top level" : `Will stay under #${parentOf(data, t.id)}`,
+								// What will happen once Delete is pressed: nothing has happened yet, and nothing is said before a pick.
+								...(picked && { meta: on ? "Will be deleted" : depth === 0 ? "Will move to the top level" : `Will stay under #${parentOf(data, t.id)}` }),
 								...(on && { titleStyle: { color: "danger" as const } }),
 							})),
 						},
@@ -1966,7 +2001,7 @@ function deleteDialog(data: Data, dialog: DeleteDialog, now: number): DialogNode
 		: [];
 	return ui.dialog("delete", {
 		facts: { branch: under.length > 0, atOnce },
-		submit: { label: on ? (under.length === 1 ? "Delete task and subtask" : "Delete task and subtasks") : "Delete task", tone: "destructive", icon: "trash-2" },
+		submit: { label: on ? (under.length === 1 ? "Delete task and subtask" : "Delete task and subtasks") : "Delete task", tone: "destructive", icon: "trash-2", disabled: deleteNeeds(data, task.id, dialog) !== undefined },
 		children: [
 			...error(dialog.error),
 			{ type: "list", id: "delete-task", appearance: "subject", items: [{ ...relatedItem(data, task, now), id: `t${task.id}` }] },

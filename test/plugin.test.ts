@@ -400,11 +400,18 @@ test("repeating as soon as it's settled: picked in Repeats, settling makes the n
 	expect(saved.at(-1)!.tasks.map((t) => t.id)).not.toContain(5);
 	expect(task(1).state).toBe("todo");
 	await event("settle", { rowId: "1" });
-	// Deleting the open one asks what then.
+	// Deleting the open one asks what then, with neither answer picked: Delete waits for one.
 	await event("delete", { rowId: "5" });
 	const dialog = tree("screen:tasks").dialog;
 	const then = dialog.children.flatMap((n: any) => n.fields ?? []).find((f: any) => f.id === "then");
-	expect(then).toMatchObject({ value: "fresh", appearance: "cards" });
+	expect(then).toMatchObject({ value: "", appearance: "cards" });
+	expect(dialog.actions.at(-1)).toMatchObject({ id: "delete-task", disabled: true });
+	// It has its open items under it too: both questions wait for an answer.
+	expect((await event("delete-task", { dialog: "delete" })).error).toBe("Pick what happens to the 2 tasks under it (keep or delete), and whether its series starts a fresh one or stops before deleting #5.");
+	await event("field", { form: "delete-series", field: "then", value: "fresh" });
+	expect(tree("screen:tasks").dialog.actions.at(-1).disabled).toBe(true);
+	await event("field", { form: "delete", field: "subtasks", value: "keep" });
+	expect(tree("screen:tasks").dialog.actions.at(-1).disabled).toBeFalsy();
 	await event("dialog-close", { dialog: "delete" });
 	// Archiving the open one stops the series.
 	await event("archive", { rowId: "5" });
@@ -558,14 +565,14 @@ test("Delete asks in a dialog: the task with its id pill, what goes, and nothing
 	expect(tree("screen:tasks").dialog).toBeUndefined();
 });
 
-test("Delete can take every task under it: two cards say what each answer does, the tree what happens to each task, and the button what goes", async () => {
+test("Delete can take every task under it: two cards say what each answer does, neither picked, the tree what happens to each task once one is, and the button what goes", async () => {
 	const { saved, event } = await start(branch());
 	await event("delete", { rowId: "1" });
 	const dialog = () => tree("screen:tasks").dialog;
 	const frame = () => dialog().children.find((n: any) => n.id === "delete-under");
 	const items = () => frame().children.find((n: any) => n.id === "delete-under-tasks").items.map((i: any) => [i.number ?? "", i.prefix.text, i.title, i.meta]);
 	expect(dialog().children[1].text).toBe("#1 goes for good, with its 1 update and 1 relation.");
-	// A question, answered by cards that each say what they do; Keep them unless picked otherwise.
+	// A question, answered by cards that each say what they do; neither is picked: it has no default.
 	expect(dialog().children[2]).toMatchObject({
 		type: "form",
 		id: "delete",
@@ -574,7 +581,7 @@ test("Delete can take every task under it: two cards say what each answer does, 
 				id: "subtasks",
 				type: "select",
 				appearance: "cards",
-				value: "keep",
+				value: "",
 				label: "#1 has 5 tasks under it. What happens to them?",
 				options: [
 					{ value: "keep", label: "Keep them", description: "#2 and #3 move to the top level; theirs stay under them." },
@@ -586,7 +593,14 @@ test("Delete can take every task under it: two cards say what each answer does, 
 	// The tasks it asks about, in a frame titled for them.
 	expect(frame()).toMatchObject({ type: "card", boxed: true, title: "5 tasks under it", children: [{ type: "list" }] });
 	expect(frame().tone).toBeUndefined();
-	// Nested as in the table; only the subtasks themselves lose their parent.
+	// Nested as in the table; nothing said of what happens to them before a pick, and Delete waits for one.
+	expect(items().map((i: any) => i[3])).toEqual(Array(5).fill(undefined));
+	expect(dialog().actions.at(-1)).toMatchObject({ id: "delete-task", label: "Delete task", disabled: true });
+	// Pressed anyway (an agent, an old host): refused, and nothing goes.
+	expect((await event("delete-task", { dialog: "delete" })).error).toBe("Pick what happens to the 5 tasks under it (keep or delete) before deleting #1.");
+	expect(saved).toEqual([]);
+	await event("field", { form: "delete", field: "subtasks", value: "keep" });
+	// Only the subtasks themselves lose their parent.
 	expect(items()).toEqual([
 		["", "#2", "Fill in the form", "Will move to the top level"],
 		["↳", "#4", "Find the old passport", "Will stay under #2"],
@@ -595,6 +609,7 @@ test("Delete can take every task under it: two cards say what each answer does, 
 		["↳", "#6", "Find the card", "Will stay under #3"],
 	]);
 	expect(dialog().actions.at(-1)).toMatchObject({ id: "delete-task", label: "Delete task" });
+	expect(dialog().actions.at(-1).disabled).toBeFalsy();
 	await event("field", { form: "delete", field: "subtasks", value: "delete" });
 	expect(dialog().children[2].fields[0].value).toBe("delete");
 	expect(dialog().children[1].text).toBe("#1 and the 5 tasks under it go for good, with their 2 updates and 1 relation.");
@@ -612,6 +627,7 @@ test("Delete can take every task under it: two cards say what each answer does, 
 	expect(saved.at(-1)!.tasks.map((t) => t.id).sort()).toEqual([1, 2, 3, 4, 5, 6, 7]);
 	// Kept, only the subtasks themselves come out from under it.
 	await event("delete", { rowId: "1" });
+	await event("field", { form: "delete", field: "subtasks", value: "keep" });
 	await event("delete-task", { dialog: "delete" });
 	const parents = Object.fromEntries(saved.at(-1)!.tasks.map((t) => [t.id, t.relations.find((r) => r.type === "parent")?.task ?? null]));
 	expect(parents).toEqual({ 2: null, 3: null, 4: 2, 5: 2, 6: 3, 7: null });

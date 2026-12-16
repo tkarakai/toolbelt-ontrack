@@ -117,7 +117,8 @@ workflow, settle them, write updates and edit labels. Toolbelt asks you before e
 you allow that agent's changes for a while, and always before deleting or before a label edit
 that takes values off tasks. When it asks, OnTrack says in its own words what the change will do:
 the task and where it moves (from Inbox to Scheduled, until Mon, Nov 30, 9:00 AM), the update's
-text, what a delete takes with it and which tasks lose a label value, and **View details**
+text, what a delete takes with it (with what it picked for the tasks under it, in the Delete
+window's words) and which tasks lose a label value, and **View details**
 highlights the task's Workflow field as it will read. An agent moves tasks with their actions
 (Start, Accept, Schedule…, Watch…, Settle, Reopen…), not the drawer's Workflow field, which stays yours.
 An agent's dialogs are its own, so your open drafts stay yours, and a task an agent opens stays
@@ -601,11 +602,13 @@ a cycle. Deleting a task removes its relations; a relation type in use can't be 
 **Deleting a task** opens a window that shows it large at the top, as the list names it (its number
 before its name and an occurrence's period after it), and says in a line what goes with it: its
 updates and relations, and what happens to its series. When it has subtasks, the window asks what
-happens to them, with two answers side by side that each say what they do: **Keep them** (the
-default: its subtasks move to the top level, theirs stay under them) or **Delete them too** (every
-task under it goes, at every level). Under the question it lists every task under it, nested, each
-saying whether it will be deleted or where it will stay, and the button says **Delete task and
-subtasks** when they go. Undo brings everything back.
+happens to them, with two answers side by side that each say what they do: **Keep them** (its
+subtasks move to the top level, theirs stay under them) or **Delete them too** (every task under
+it goes, at every level). Neither is picked at first, and Delete waits until you pick one. Under the
+question it lists every task under it, nested, each saying, once you've picked, whether it will be
+deleted or where it will stay, and the button says **Delete task and subtasks** when they go. Undo
+brings everything back. An agent asked to delete such a task asks you which you want unless you
+said, and its approval shows the answer in the same words with the tasks under it.
 
 ### History
 

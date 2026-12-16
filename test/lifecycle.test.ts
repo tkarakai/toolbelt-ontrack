@@ -668,3 +668,16 @@ describe("due-date warning window", () => {
 		expect(life.warnWindow(d, t)).toBe(30 * 24 * 60);
 	});
 });
+
+describe("what Delete must be told", () => {
+	test("whether the tasks under it go, only when it has some; neither answer is a default", () => {
+		const { d, ids } = setup();
+		const [a, b] = ids as [number, number];
+		m.findTask(d, b).relations.push({ task: a, type: "parent" });
+		expect(life.deleteNeeds(d, a, {})).toBe(`Pick what happens to the task under it (keep or delete) before deleting #${a}.`);
+		expect(life.deleteNeeds(d, a, { subtasks: false })).toBeUndefined();
+		expect(life.deleteNeeds(d, a, { subtasks: true })).toBeUndefined();
+		// No subtasks: nothing to ask.
+		expect(life.deleteNeeds(d, b, {})).toBeUndefined();
+	});
+});

@@ -468,6 +468,10 @@ match the field's preview.
   it's removed and its subtasks move back; otherwise both stay. `endsWithArchive` is the open
   newest occurrence of a running immediate series: `archive` sets `ended`, and the plugin's toast
   says the series stops. `deleteTask` with `stop` sets `ended` instead of making a fresh one.
+  `deleteNeeds` says what Delete must be told first: whether the tasks under the task go too, and
+  for the open one of a running immediate series, `stop` or not. Neither has a default: the dialog
+  starts with nothing picked (`ui.select-unpicked`), its button stays disabled, both fields are
+  declared `required` (`agent.required-fields`), and `delete-task` refuses without them.
   `itsTime`, `freesItsDate`, `followDue` and Make now don't apply.
 - `itsTime(data, task, now)`: for an occurrence made ahead of its time (number above 1,
   `appearsAt` its date still ahead, `refusal` allows Scheduled, not scheduled until then already),
