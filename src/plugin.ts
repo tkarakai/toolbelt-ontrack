@@ -547,9 +547,9 @@ else if (p.field === "related") {
 					if (p.field === "valueColors") d.valueColors = value === "each";
 					if (p.field === "values") applyValues(d, value);
 				} else if (dialog?.kind === "delete" && p?.form === "delete" && p.field === "subtasks") {
-					dialog.subtasks = value === "delete";
+					dialog.subtasks = value === "delete" ? true : value === "keep" ? false : undefined;
 				} else if (dialog?.kind === "delete" && p?.form === "delete-series" && p.field === "then") {
-					dialog.stop = value === "stop";
+					dialog.stop = value === "stop" ? true : value === "fresh" ? false : undefined;
 				} else if (dialog?.kind === "relationType" && (p?.form === "relationType" || p?.form === "relationType-other")) {
 					const d = dialog.draft;
 					const field = String(p.field);
@@ -733,11 +733,14 @@ else if (p.field === "related") {
 			// (`delete-early`) it says its date comes round again, and the toast says when.
 			case "delete":
 			case "delete-early":
-				setDialog({ kind: "delete", id: model.findTask(data, rowId()).id, subtasks: false });
+				setDialog({ kind: "delete", id: model.findTask(data, rowId()).id });
 				return false;
 			case "delete-task": {
 				if (dialog?.kind !== "delete") return (unknown = true), false;
 				const task = model.findTask(data, dialog.id);
+				// What the dialog asks has no default: nothing goes until it's answered.
+				const needs = life.deleteNeeds(data, task.id, dialog);
+				if (needs) throw new InvalidInput(needs);
 				const under = dialog.subtasks ? model.descendantsOf(data, task.id).length : 0;
 				const series = task.series && life.occurrencesOf(data, task.series.id).length === 1;
 				const atOnce = life.endsWithArchive(data, task) && !series;

@@ -1089,6 +1089,23 @@ export function freesItsDate(data: Data, task: Task, now: number): boolean {
 }
 
 /**
+ * What Delete must be told before it can delete `id`, as the questions its dialog asks: whether
+ * the tasks under it go too (when it has any), and, for the open one of a series that repeats as
+ * soon as it's settled, whether a fresh one takes its place. Neither has a default: a choice that
+ * reaches past the task named is the person's to make. Undefined when nothing is missing.
+ */
+export function deleteNeeds(data: Data, id: number, opts: { subtasks?: boolean; stop?: boolean }): string | undefined {
+	const task = findTask(data, id);
+	const under = descendantsOf(data, id).length;
+	const atOnce = endsWithArchive(data, task) && occurrencesOf(data, task.series!.id).length > 1;
+	const missing = [
+		under && opts.subtasks === undefined ? `what happens to the ${under === 1 ? "task" : `${under} tasks`} under it (keep or delete)` : "",
+		atOnce && opts.stop === undefined ? "whether its series starts a fresh one or stops" : "",
+	].filter(Boolean);
+	return missing.length ? `Pick ${missing.join(", and ")} before deleting #${id}.` : undefined;
+}
+
+/**
  * Deleting the newest occurrence ahead of its time (`freesItsDate`), keeping what's under it: the
  * open subtasks moved to it when it was made (`moved`) go back to the one before.
  */

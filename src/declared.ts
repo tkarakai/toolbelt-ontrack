@@ -104,8 +104,8 @@ export function relationMeans(t: RelationType, inverse: boolean): string {
 	return `${parts.join("; ")}${t.use && !inverse ? `. ${t.use}` : ""}`;
 }
 
-/** What Delete's dialog does, for agents: `subtasks` takes the whole branch. */
-const DELETES = "Opens the Delete dialog, whose Delete button deletes the task for good, with its updates and relations; Undo brings it back.";
+/** What Delete's dialog does, for agents: `subtasks` takes the whole branch; its questions have no default. */
+const DELETES = "Opens the Delete dialog, whose Delete button deletes the task for good, with its updates and relations; Undo brings it back. Pass values in the same call: {} when the dialog asks nothing (the task has no subtasks), else the answers the person gave.";
 
 // ── choices the declaration and the screens share ───────────────────────
 
@@ -480,7 +480,8 @@ export const ui = declarePlugin({
 						{ value: "fresh", label: "Start a fresh one" },
 						{ value: "stop", label: "Stop repeating" },
 					],
-					describe: "fresh (the default): a fresh occurrence takes its place at once, copied from the one before. stop: the series ends with the one before; the settled ones stay a series.",
+					required: true,
+					describe: "fresh: a fresh occurrence takes its place at once, copied from the one before. stop: the series ends with the one before; the settled ones stay a series. Pass it only from the person's words; if they didn't say, ask them.",
 				},
 			},
 		},
@@ -495,7 +496,8 @@ export const ui = declarePlugin({
 						{ value: "keep", label: "Keep {them}" },
 						{ value: "delete", label: "Delete {them} too" },
 					],
-					describe: "keep (the default): its subtasks move to the top level, without a parent, and theirs stay under them. delete: every task under it goes too, at every level, with their updates and relations.",
+					required: true,
+					describe: "keep: its subtasks move to the top level, without a parent, and theirs stay under them. delete: every task under it goes too, at every level, with their updates and relations. delete only when the person said the tasks under it go too, keep when they said only this one; if their words don't say, ask them.",
 				},
 			},
 		},

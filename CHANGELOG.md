@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Deleting a task with subtasks no longer assumes you'll keep them: neither **Keep them** nor **Delete them too** is picked at first, and Delete waits for your answer. The same goes for the open task of a list that repeats as soon as it's settled: **Start a fresh one** or **Stop repeating**.
+- An agent asked to delete such a task asks you what happens to the tasks under it, unless you said. Its approval shows the answer in the Delete window's own words, with the tasks under it nested below, in red when they go too, and "Delete 6 tasks" when they do. It no longer lists each subtask's "Parent of" link or repeats every task's details. Before, the answer was only visible under Look.
+- An agent deleting a task without subtasks presses Delete in one go instead of only opening the window and saying it deleted the task.
+- Needs ToolBelt 0.40.0 or newer.
 - **Move open subtasks only** works for repeats on a schedule too (daily, weekly, …): when the next one is made on its date, what's still open moves to it, even if you haven't settled the last one, and what's settled stays. Deleting the next one before its date gives them back to the one before; the Delete window says so. A repeating task now has one Subtasks field with all three choices.
 
 ## 0.37.0 — 2026-12-16

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as life from "../src/lifecycle";
 import * as m from "../src/model";
-import { deleteSays, draftWithRepeat, underChoices, occurrencePeriod, periodSuffix, repeatDraft, repeatFacts, seriesNext, seriesSummary } from "../src/ui";
+import { deleteQuestions, deleteSays, draftWithRepeat, underChoices, occurrencePeriod, periodSuffix, repeatDraft, repeatFacts, seriesNext, seriesSummary } from "../src/ui";
 
 // Tue Dec 1 2026, noon.
 const NOW = new Date(2026, 11, 1, 12, 0).getTime();
@@ -256,6 +256,9 @@ describe("moving open subtasks on a schedule", () => {
 		expect(under(d, next)).toEqual(kids);
 		expect(life.goesBack(d, m.findTask(d, next), NOW)).toEqual({ to: review, ids: kids });
 		expect(underChoices(d, m.findTask(d, next), NOW).keep).toBe(`Its 3 open subtasks go back to #${review}.`);
+		// Delete still asks, and its Keep card (and so an agent's approval) says where they go.
+		expect(life.deleteNeeds(d, next, {})).toBe(`Pick what happens to the 3 tasks under it (keep or delete) before deleting #${next}.`);
+		expect(deleteQuestions(d, m.findTask(d, next), NOW).under?.keep.description).toBe(`Its 3 open subtasks go back to #${review}.`);
 		life.deleteTask(d, next, NOW);
 		expect(under(d, review)).toEqual(kids);
 		const again = life.makeNextNow(d, review, NOW).id;
