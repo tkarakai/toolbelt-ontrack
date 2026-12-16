@@ -156,9 +156,8 @@ const REPEAT_FROM = [
 const REPEAT_SUBTASKS = [
 	{ value: "copy", label: "Copy all subtasks fresh" },
 	{ value: "none", label: "No subtasks" },
+	{ value: "open", label: "Move open subtasks only" },
 ];
-/** When the next one follows settling, the open subtasks can move to it (a shopping list). */
-const REPEAT_SUBTASKS_SETTLED = [...REPEAT_SUBTASKS, { value: "open", label: "Move open subtasks only" }];
 const SNOOZE_THEN = [
 	{ value: "todo", label: "To do: I've taken it on" },
 	{ value: "inbox", label: "Inbox: I'll review it then" },
@@ -222,7 +221,7 @@ export const waitingOn = (data: Pick<Data, "tasks"> | undefined) => [...new Set(
 /** What a task's actions depend on beyond itself (`taskOffers` in ui.ts). */
 export type Offers = { settleStop?: boolean; scheduleForItsTime?: boolean; freesDate?: boolean };
 /** Where a row stands in its group's tree, and what its drawer's fields depend on. */
-export type RowExtras = { canIndent?: boolean; canOutdent?: boolean; warns?: boolean; repeats?: boolean; scheduled?: boolean; onSchedule?: boolean; settles?: boolean; appears?: boolean };
+export type RowExtras = { canIndent?: boolean; canOutdent?: boolean; warns?: boolean; repeats?: boolean; scheduled?: boolean; appears?: boolean };
 /** What a task's drawer holds, which its drawer's actions depend on (`drawerFacts` in ui.ts). */
 export type DrawerFacts = { linked?: boolean; nextPlanned?: boolean; seriesCut?: boolean; seriesWhole?: boolean };
 
@@ -244,8 +243,6 @@ export function taskFacts(task: Task, stallOn: boolean, offers: Offers = {}, ext
 		warns: !!extras.warns,
 		repeats: !!extras.repeats,
 		scheduled: !!extras.scheduled,
-		onSchedule: !!extras.onSchedule,
-		settles: !!extras.settles,
 		appears: !!extras.appears,
 		linked: !!drawer.linked,
 		nextPlanned: !!drawer.nextPlanned,
@@ -296,8 +293,6 @@ export const ui = declarePlugin({
 						warns: { describe: "Its due date is one reminders warn about." },
 						repeats: { describe: "Repeats holds a rule, or As soon as I settle it." },
 						scheduled: { describe: "Repeats holds a rule (a schedule)." },
-						onSchedule: { describe: "Repeats holds a rule, counted on schedule." },
-						settles: { describe: "It repeats, its next one following settling." },
 						appears: { describe: "Its occurrences have due dates." },
 						// What its drawer holds: the drawer's actions are on these parts.
 						linked: { describe: "It has relations or is in a series." },
@@ -411,7 +406,7 @@ export const ui = declarePlugin({
 		"delete-relation-type": { effect: "destructive", label: "Delete", on: "rows:relation-types", when: { builtIn: false }, confirm: "Delete this relation type?", icon: "trash-2", tone: "destructive" },
 	},
 	dialogs: {
-		task: { title: "New task", forms: ["task-draft"], submit: "save", facts: { repeats: { label: "Repeats holds a rule or As soon as I settle it" }, scheduled: { label: "Repeats holds a rule" }, onSchedule: { label: "Repeats holds a rule on schedule" }, settles: { label: "the next one follows settling" }, appears: { label: "Repeats holds a rule and Due a date" } } },
+		task: { title: "New task", forms: ["task-draft"], submit: "save", facts: { repeats: { label: "Repeats holds a rule or As soon as I settle it" }, scheduled: { label: "Repeats holds a rule" }, appears: { label: "Repeats holds a rule and Due a date" } } },
 		"task-edit": { agent: false },
 		relate: { agent: false },
 		updates: { agent: false },
@@ -451,8 +446,7 @@ export const ui = declarePlugin({
 				repeat: { label: "Repeats", type: "recurrence", none: "Doesn't repeat", choices: RECURRENCE_CHOICES },
 				repeatFrom: { label: "Next one", type: "select", options: REPEAT_FROM, when: { scheduled: true } },
 				repeatLead: { label: "Appears", type: "select", options: { vocabulary: "appears" }, when: { repeats: true, appears: true } },
-				repeatSubtasks: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS, when: { onSchedule: true }, describe: "On a schedule: copy (fresh) or none." },
-				repeatSubtasksSettled: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS_SETTLED, when: { settles: true }, describe: "When the next follows settling: copy (fresh), none, or open: the open ones move to the next occurrence, the settled ones stay." },
+				repeatSubtasks: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS, when: { repeats: true }, describe: "Copy (fresh), none, or open: when the next occurrence is made, the open ones move to it and the settled ones stay." },
 				labels: { label: "Labels", type: "tags", keys: { vocabulary: "labels" } },
 			},
 		},
@@ -468,8 +462,7 @@ export const ui = declarePlugin({
 				repeat: { label: "Repeats", type: "recurrence", none: "Doesn't repeat", choices: RECURRENCE_CHOICES },
 				repeatFrom: { label: "Next one", type: "select", options: REPEAT_FROM, when: { scheduled: true } },
 				repeatLead: { label: "Appears", type: "select", options: { vocabulary: "appears" }, when: { appears: true } },
-				repeatSubtasks: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS, when: { onSchedule: true }, describe: "On a schedule: copy (fresh) or none." },
-				repeatSubtasksSettled: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS_SETTLED, when: { settles: true }, describe: "When the next follows settling: copy (fresh), none, or open: the open ones move to the next occurrence, the settled ones stay." },
+				repeatSubtasks: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS, when: { repeats: true }, describe: "Copy (fresh), none, or open: when the next occurrence is made, the open ones move to it and the settled ones stay." },
 				labels: { label: "Labels", type: "tags", keys: { vocabulary: "labels" } },
 				related: { label: "Related", type: "tags", keys: { vocabulary: "relations" }, values: { rows: "tasks" }, adds: "related", describe: RELATIONS },
 				desc: { label: "Description", type: "textarea" },

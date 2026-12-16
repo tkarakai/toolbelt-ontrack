@@ -1,7 +1,7 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
 import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Facts, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
-import { appearsAt, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
+import { appearsAt, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, goesBack, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import { labelFilterOptions, leadChoices, leadsReadAs, REPEAT_AT_ONCE, REPEAT_CHOICES, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
@@ -59,9 +59,6 @@ export const draftRepeats = (r: RepeatDraft) => !!r.rule || r.from === "immediat
 /** The Repeats field's value for a draft: its rule, `immediate`, or null. */
 export { REPEAT_AT_ONCE };
 export const repeatValue = (r: RepeatDraft): Recurrence | typeof REPEAT_AT_ONCE | null => (r.from === "immediate" ? REPEAT_AT_ONCE : r.rule);
-/** The Repeats field's choice besides a rule. */
-/** Moving the open subtasks on needs settling to say when: on a schedule it falls back to copying them. */
-export const withSubtasksFitting = (r: RepeatDraft): RepeatDraft => (r.from === "schedule" && r.subtasks === "open" ? { ...r, subtasks: "copy" } : r);
 /**
  * A draft with the Repeats field's new value: a rule, null, or As soon as I settle it, which
  * starts moving open subtasks on when it didn't repeat before (a list).
@@ -69,7 +66,7 @@ export const withSubtasksFitting = (r: RepeatDraft): RepeatDraft => (r.from === 
 export function draftWithRepeat(r: RepeatDraft, value: unknown): RepeatDraft {
 	if (value === REPEAT_AT_ONCE) return { ...r, rule: null, from: "immediate", lead: 0, subtasks: draftRepeats(r) ? r.subtasks : "open" };
 	const from = r.from === "immediate" ? "schedule" : r.from;
-	return withSubtasksFitting({ ...r, rule: (value || null) as Recurrence | null, from });
+	return { ...r, rule: (value || null) as Recurrence | null, from };
 }
 
 /** The Appears field's choices: the usual ones, and any other lead a series already has. */
@@ -87,7 +84,7 @@ leadsReadAs(leadLabel);
  */
 export function repeatDrawn(r: RepeatDraft, anchor: string | undefined, data?: Pick<Data, "series">, shared?: string) {
 	return {
-		values: { repeat: repeatValue(r), repeatFrom: r.from === "immediate" ? "schedule" : r.from, repeatLead: String(r.lead), repeatSubtasks: r.subtasks === "open" ? "copy" : r.subtasks, repeatSubtasksSettled: r.subtasks },
+		values: { repeat: repeatValue(r), repeatFrom: r.from === "immediate" ? "schedule" : r.from, repeatLead: String(r.lead), repeatSubtasks: r.subtasks },
 		fields: {
 			repeat: { ...(anchor && { anchor }), ...(shared && { description: shared }) },
 			repeatFrom: {
@@ -95,11 +92,9 @@ export function repeatDrawn(r: RepeatDraft, anchor: string | undefined, data?: P
 				description: "On schedule: every date gets its occurrence, even while earlier ones are open. After I settle the last one: one at a time; settling dates the next, a full period on (every 3 months: 3 months after; every other Friday: the Friday two weeks on).",
 			},
 			repeatLead: { indent: true, options: leadOptions(data) },
-			repeatSubtasks: { indent: true, description: "Copy all subtasks fresh: every occurrence gets the newest one's subtasks, unsettled. No subtasks: each one starts without any." },
-			// Moving the open ones on needs settling to say when: offered only then.
-			repeatSubtasksSettled: {
+			repeatSubtasks: {
 				indent: true,
-				description: "Copy all subtasks fresh: every occurrence gets the newest one's subtasks, unsettled. No subtasks: each one starts without any. Move open subtasks only: what's still open moves to the next one, what's settled stays with this one (a shopping list).",
+				description: "Copy all subtasks fresh: every occurrence gets the newest one's subtasks, unsettled. No subtasks: each one starts without any. Move open subtasks only: when the next one is made, what's still open moves to it and what's settled stays (a shopping list).",
 			},
 		},
 	};
@@ -107,7 +102,7 @@ export function repeatDrawn(r: RepeatDraft, anchor: string | undefined, data?: P
 /** The facts the repeat fields' rules read: there is a rule, and its occurrences have due dates. */
 export const repeatFacts = (r: RepeatDraft, due: boolean) => {
 	const scheduled = !!r.rule && r.from !== "immediate";
-	return { repeats: draftRepeats(r), scheduled, onSchedule: scheduled && r.from === "schedule", settles: r.from === "immediate" || (scheduled && r.from === "settled"), appears: scheduled && due };
+	return { repeats: draftRepeats(r), scheduled, appears: scheduled && due };
 };
 
 /**
@@ -1871,13 +1866,16 @@ const idsSaid = (tasks: Task[]) => {
 };
 
 /** What each answer to Delete's question about the tasks under `task` does, as its card says it. */
-export function underChoices(data: Data, task: Task): { keep: string; delete: string } {
+export function underChoices(data: Data, task: Task, now?: number): { keep: string; delete: string } {
 	const under = descendantsOf(data, task.id);
-	const kids = childrenOf(data, task.id);
-	const deeper = under.length > kids.length;
+	const back = now === undefined ? undefined : goesBack(data, task, now);
+	const kids = childrenOf(data, task.id).filter((t) => !back?.ids.includes(t.id));
+	const deeper = under.length > kids.length + (back?.ids.length ?? 0);
 	const named = kids.length <= 3 ? idsSaid(kids) : `Its ${kids.length} subtasks`;
+	const backSaid = back && `${back.ids.length === 1 ? "Its open subtask goes" : `Its ${back.ids.length} open subtasks go`} back to #${back.to}`;
+	const keep = kids.length ? `${named} ${kids.length === 1 ? "moves" : "move"} to the top level` : undefined;
 	return {
-		keep: `${named} ${kids.length === 1 ? "moves" : "move"} to the top level${deeper ? "; theirs stay under them" : ""}.`,
+		keep: `${[backSaid, backSaid && keep ? keep.charAt(0).toLowerCase() + keep.slice(1) : keep].filter(Boolean).join("; ")}${deeper ? "; theirs stay under them" : ""}.`,
 		delete: under.length === 1 ? `It goes with #${task.id}: 2 tasks in all.` : `All ${under.length} go with #${task.id}${deeper ? ", at every level" : ""}: ${under.length + 1} tasks in all.`,
 	};
 }
@@ -1896,7 +1894,8 @@ function deleteDialog(data: Data, dialog: DeleteDialog, now: number): DialogNode
 	const under = descendantsOf(data, task.id);
 	const on = dialog.subtasks && under.length > 0;
 	const them = under.length === 1 ? "it" : "them";
-	const says = underChoices(data, task);
+	const says = underChoices(data, task, now);
+	const back = goesBack(data, task, now);
 	// The open one of a series that repeats as soon as it's settled: does the series go on?
 	const s = seriesOf(data, task);
 	const atOnce = !!s && endsWithArchive(data, task) && occurrencesOf(data, s.id).length > 1;
@@ -1956,7 +1955,7 @@ function deleteDialog(data: Data, dialog: DeleteDialog, now: number): DialogNode
 								// Nested as in the table: each level a step further in.
 								...(depth > 0 && { number: `${"\u2003".repeat(depth - 1)}↳` }),
 								// What will happen once Delete is pressed: nothing has happened yet.
-								meta: on ? "Will be deleted" : depth === 0 ? "Will move to the top level" : `Will stay under #${parentOf(data, t.id)}`,
+								meta: on ? "Will be deleted" : depth === 0 && back?.ids.includes(t.id) ? `Will go back to #${back.to}` : depth === 0 ? "Will move to the top level" : `Will stay under #${parentOf(data, t.id)}`,
 								...(on && { titleStyle: { color: "danger" as const } }),
 							})),
 						},

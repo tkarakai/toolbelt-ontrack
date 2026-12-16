@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Move open subtasks only** works for repeats on a schedule too (daily, weekly, …): when the next one is made on its date, what's still open moves to it, even if you haven't settled the last one, and what's settled stays. Deleting the next one before its date gives them back to the one before; the Delete window says so. A repeating task now has one Subtasks field with all three choices.
 
 ## 0.37.0 — 2026-12-16
 - A repeating task's **Subtasks** choices say plainly what they do: *Copy all subtasks fresh* (was Copy to each one) and *No subtasks* (was Start each one empty).
