@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as life from "../src/lifecycle";
 import * as m from "../src/model";
-import { deleteSays, draftWithRepeat, occurrencePeriod, periodSuffix, repeatDraft, repeatFacts, seriesNext, seriesSummary } from "../src/ui";
+import { deleteQuestions, deleteSays, draftWithRepeat, underChoices, occurrencePeriod, periodSuffix, repeatDraft, repeatFacts, seriesNext, seriesSummary } from "../src/ui";
 
 // Tue Dec 1 2026, noon.
 const NOW = new Date(2026, 11, 1, 12, 0).getTime();
@@ -154,13 +154,14 @@ describe("a series that repeats as soon as it's settled", () => {
 		expect(life.extendSeries(stop.d, NOW)).toEqual([]);
 	});
 
-	test("switching kinds: to a schedule counts from today and drops moving open subtasks; back again goes on at once", () => {
+	test("switching kinds: to a schedule counts from today and keeps moving open subtasks; back again goes on at once", () => {
 		const { d, list, s } = groceries([]);
 		const [next] = settle(d, list);
 		life.setTaskRepeat(d, next!, { rule: { freq: "weekly", interval: 1 } }, NOW);
 		expect(s()).toMatchObject({ from: "schedule", rule: { freq: "weekly", interval: 1 }, anchor: "2026-12-01", next: "2026-12-08" });
+		expect(s().subtasks).toBe("open");
+		life.setTaskRepeat(d, next!, { subtasks: "copy" }, NOW);
 		expect(s().subtasks).toBeUndefined();
-		expect(() => life.setTaskRepeat(d, next!, { subtasks: "open" }, NOW)).toThrow(m.InvalidInput);
 		life.setTaskRepeat(d, next!, { from: "settled", subtasks: "open" }, NOW);
 		expect(s()).toMatchObject({ from: "settled", subtasks: "open" });
 		life.setTaskRepeat(d, next!, { from: "immediate" }, NOW);
@@ -175,9 +176,11 @@ describe("a series that repeats as soon as it's settled", () => {
 		const scheduled = JSON.parse(JSON.stringify(d));
 		scheduled.series[0].from = "schedule";
 		expect(() => m.parseData(scheduled)).toThrow(m.InvalidInput);
-		// Moving open subtasks on a schedule is dropped (it copies).
+		// Moving open subtasks on a schedule is kept; an unknown choice is dropped (it copies).
 		const onSchedule = JSON.parse(JSON.stringify(d));
 		Object.assign(onSchedule.series[0], { from: "schedule", rule: { freq: "weekly", interval: 1 } });
+		expect(m.parseData(onSchedule).series[0]!.subtasks).toBe("open");
+		onSchedule.series[0].subtasks = "some";
 		expect(m.parseData(onSchedule).series[0]!.subtasks).toBeUndefined();
 	});
 });
@@ -199,12 +202,67 @@ describe("how it reads", () => {
 		const { d, list } = groceries([]);
 		const r = repeatDraft(d, m.findTask(d, list));
 		expect(r).toEqual({ rule: null, from: "immediate", lead: 0, subtasks: "open" });
-		expect(repeatFacts(r, true)).toEqual({ repeats: true, scheduled: false, onSchedule: false, settles: true, appears: false });
-		// A plain task picking it starts moving open subtasks on; a rule after it counts on schedule, copying.
+		expect(repeatFacts(r, true)).toEqual({ repeats: true, scheduled: false, appears: false });
+		// A plain task picking it starts moving open subtasks on; a rule after it counts on schedule, still moving them.
 		const plain = repeatDraft();
 		expect(draftWithRepeat(plain, "immediate")).toEqual({ rule: null, from: "immediate", lead: 0, subtasks: "open" });
 		const weekly = draftWithRepeat(r, { freq: "weekly", interval: 1 });
-		expect(weekly).toEqual({ rule: { freq: "weekly", interval: 1 }, from: "schedule", lead: 0, subtasks: "copy" });
-		expect(repeatFacts(weekly, false)).toEqual({ repeats: true, scheduled: true, onSchedule: true, settles: false, appears: false });
+		expect(weekly).toEqual({ rule: { freq: "weekly", interval: 1 }, from: "schedule", lead: 0, subtasks: "open" });
+		expect(repeatFacts(weekly, false)).toEqual({ repeats: true, scheduled: true, appears: false });
+	});
+});
+
+describe("moving open subtasks on a schedule", () => {
+	/** A weekly review due Tue Dec 1, its items under it, moving the open ones on. */
+	function weekly() {
+		const d = m.seed();
+		const review = m.addTask(d, { name: "Weekly review", due: "2026-12-01", desc: "", labels: {} }, NOW).id;
+		life.transition(d, review, "todo", {}, NOW);
+		const kids = ["Inbox zero", "Plan the week", "Expenses"].map((name) => {
+			const id = m.addTask(d, { name, due: "", desc: "", labels: {} }, NOW).id;
+			m.relate(d, id, "parent", review, false, NOW);
+			return id;
+		});
+		life.setTaskRepeat(d, review, { rule: { freq: "weekly", interval: 1 }, subtasks: "open" }, NOW);
+		return { d, review, kids, s: () => life.seriesOf(d, m.findTask(d, review))! };
+	}
+
+	test("the next one, made on its date, takes the open subtasks even while the last one is open; settled ones stay", () => {
+		const { d, review, kids, s } = weekly();
+		const [inbox, plan, expenses] = kids as [number, number, number];
+		expect(s()).toMatchObject({ from: "schedule", subtasks: "open", next: "2026-12-08" });
+		life.transition(d, inbox, "settled", {}, NOW);
+		const [next] = life.extendSeries(d, new Date(2026, 11, 8, 9, 0).getTime());
+		expect(m.findTask(d, review).state).toBe("todo");
+		expect(under(d, review)).toEqual([inbox]);
+		expect(under(d, next!)).toEqual([plan, expenses]);
+		expect(s().moved).toEqual([plan, expenses]);
+		// Nothing is copied.
+		expect(d.tasks).toHaveLength(5);
+	});
+
+	test("after time away the open subtasks are on the newest one only", () => {
+		const { d, kids } = weekly();
+		const made = life.extendSeries(d, new Date(2026, 11, 22, 9, 0).getTime());
+		expect(made).toHaveLength(3);
+		expect(under(d, made[0]!)).toEqual([]);
+		expect(under(d, made[1]!)).toEqual([]);
+		expect(under(d, made.at(-1)!)).toEqual(kids);
+	});
+
+	test("deleting the next one ahead of its date gives them back; deleting its subtasks too deletes them", () => {
+		const { d, review, kids } = weekly();
+		const next = life.makeNextNow(d, review, NOW).id;
+		expect(under(d, next)).toEqual(kids);
+		expect(life.goesBack(d, m.findTask(d, next), NOW)).toEqual({ to: review, ids: kids });
+		expect(underChoices(d, m.findTask(d, next), NOW).keep).toBe(`Its 3 open subtasks go back to #${review}.`);
+		// Delete still asks, and its Keep card (and so an agent's approval) says where they go.
+		expect(life.deleteNeeds(d, next, {})).toBe(`Pick what happens to the 3 tasks under it (keep or delete) before deleting #${next}.`);
+		expect(deleteQuestions(d, m.findTask(d, next), NOW).under?.keep.description).toBe(`Its 3 open subtasks go back to #${review}.`);
+		life.deleteTask(d, next, NOW);
+		expect(under(d, review)).toEqual(kids);
+		const again = life.makeNextNow(d, review, NOW).id;
+		life.deleteTask(d, again, NOW, { subtasks: true });
+		expect(d.tasks.map((t) => t.id)).toEqual([review]);
 	});
 });

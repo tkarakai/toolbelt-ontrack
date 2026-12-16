@@ -295,8 +295,8 @@ test("a repeating task: set in the drawer, its series shown on every occurrence,
 	expect(field("repeatLead").options.map((o: any) => o.label)).toEqual(["On its due date", "1 day before", "3 days before", "1 week before", "2 weeks before", "30 days before"]);
 	await event("field", { form: "task", field: "repeatLead", value: String(7 * 1440), rowId: "1" });
 	expect(series().lead).toBe(7 * 1440);
-	// Subtasks are copied unless the series starts each one empty.
-	expect(field("repeatSubtasks")).toMatchObject({ value: "copy", options: [{ value: "copy" }, { value: "none" }] });
+	// Subtasks are copied unless the series starts each one empty or moves the open ones on.
+	expect(field("repeatSubtasks")).toMatchObject({ value: "copy", options: [{ value: "copy" }, { value: "none" }, { value: "open" }] });
 	await event("field", { form: "task", field: "repeatSubtasks", value: "none", rowId: "1" });
 	expect([series().subtasks, field("repeatSubtasks").value]).toEqual(["none", "none"]);
 	await event("field", { form: "task", field: "repeatSubtasks", value: "copy", rowId: "1" });
@@ -382,9 +382,9 @@ test("repeating as soon as it's settled: picked in Repeats, settling makes the n
 	expect(series().rule).toBeUndefined();
 	expect(field("repeat").value).toBe("immediate");
 	// No schedule: Repeats from and Appears don't show; Subtasks offers moving the open ones.
-	expect([field("repeatFrom"), field("repeatLead"), field("repeatSubtasks")]).toEqual([undefined, undefined, undefined]);
-	expect(field("repeatSubtasksSettled")).toMatchObject({ value: "open" });
-	expect(field("repeatSubtasksSettled").options.map((o: any) => o.value)).toEqual(["copy", "none", "open"]);
+	expect([field("repeatFrom"), field("repeatLead")]).toEqual([undefined, undefined]);
+	expect(field("repeatSubtasks")).toMatchObject({ value: "open" });
+	expect(field("repeatSubtasks").options.map((o: any) => o.value)).toEqual(["copy", "none", "open"]);
 	const row = (id: string) => rows().find((r) => r.id === id);
 	expect(row("1").cells.name.suffix).toMatchObject({ text: "No. 1", icon: "repeat" });
 	// Milk is bought; settling the list makes No. 2 with what's left on it.

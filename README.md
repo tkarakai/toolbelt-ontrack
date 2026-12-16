@@ -359,11 +359,12 @@ the next few dates before you close it. Once it repeats, more fields:
   30 days before. A task you scheduled ahead of its due date before giving it a rule starts with
   that lead.
 - **Subtasks**: *Copy all subtasks fresh* (the default: every occurrence gets the newest one's subtasks,
-  unsettled, for a checklist like the monthly close) or *No subtasks* (add each occurrence's
-  subtasks as they come). When the next one follows settling (*After I settle the last one*, or
-  *As soon as I settle it*, below) there's a third: *Move open subtasks only*: what's still open
-  when you settle moves to the next one, keeping everything it has, and what's settled stays with
-  the one you settled.
+  unsettled, for a checklist like the monthly close), *No subtasks* (add each occurrence's
+  subtasks as they come) or *Move open subtasks only*: when the next one is made, what's still open
+  moves to it, keeping everything it has, and what's settled stays where it was. On a schedule the
+  next one is made on its date, so the open ones move then even if you haven't settled the last
+  one; after time away they're on the newest. Deleting the next one before its date gives them
+  back to the one before.
 
 **Giving a task a rule** makes it occurrence 1, right where it is: nothing moves and nothing else
 is made. Its date is its due date (or today, without one); the rule decides only the next date.
@@ -421,7 +422,7 @@ no dates. Only settling the newest makes the next, and only once.
   fresh one* (the default: a fresh one, copied from the one before, takes its place) or *Stop
   repeating*.
 - **Changing kind**: a rule picked later counts from the newest occurrence, nothing made for the
-  time before; *Move open subtasks only* falls back to copying on a schedule.
+  time before.
 - A task named like several of a series' occurrences means its open one when an agent names it.
 
 **Each occurrence names its period** in a gray ↻ pill right after its name wherever it shows

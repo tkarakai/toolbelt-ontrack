@@ -15,7 +15,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, SETTLED_SHOWN, canSettleStop, draftRepeats, draftWithRepeat, REPEAT_AT_ONCE, withSubtasksFitting, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, SETTLED_SHOWN, canSettleStop, draftRepeats, draftWithRepeat, REPEAT_AT_ONCE, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
@@ -320,7 +320,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 		if (field === "repeat") return life.setTaskRepeat(data, task.id, value === REPEAT_AT_ONCE ? { from: "immediate" } : { rule: (value || null) as Recurrence | null }, t), true;
 		if (field === "repeatFrom") return life.setTaskRepeat(data, task.id, { from: value === "settled" ? "settled" : "schedule" }, t), true;
 		if (field === "repeatLead") return life.setTaskRepeat(data, task.id, { lead: Number(value) }, t), true;
-		if (field === "repeatSubtasks" || field === "repeatSubtasksSettled") return life.setTaskRepeat(data, task.id, { subtasks: value as "copy" | "none" | "open" }, t), true;
+		if (field === "repeatSubtasks") return life.setTaskRepeat(data, task.id, { subtasks: value as "copy" | "none" | "open" }, t), true;
 		if (field === "warnBefore") return model.setWarnBefore(data, task.id, value === null || value === undefined ? null : Number(value), t), true;
 		const input = { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } };
 		if (field === "related") return addRelations(task, Array.isArray(value) ? (value as TagValue[]) : [], c, instance, before);
@@ -375,7 +375,7 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		if (JSON.stringify(r) === JSON.stringify(was)) return;
 		if (!draftRepeats(r)) return void (draftRepeats(was) && life.setTaskRepeat(data, id, { rule: null }, t));
 		if (r.from === "immediate") return void life.setTaskRepeat(data, id, { from: "immediate", subtasks: r.subtasks }, t);
-		life.setTaskRepeat(data, id, { rule: r.rule, from: r.from, lead: r.lead, subtasks: r.from === "schedule" && r.subtasks === "open" ? "copy" : r.subtasks }, t);
+		life.setTaskRepeat(data, id, { rule: r.rule, from: r.from, lead: r.lead, subtasks: r.subtasks }, t);
 	}
 
 	/** Every row id of the Tasks table, nested rows included. */
@@ -523,9 +523,9 @@ else if (p.field === "related") {
 						dialog.start = { ...(dialog.start ?? newTaskStart()), related };
 					}
 					else if (dialog.repeat && p.field === "repeat") dialog.repeat = draftWithRepeat(dialog.repeat, value);
-					else if (dialog.repeat && p.field === "repeatFrom") dialog.repeat = withSubtasksFitting({ ...dialog.repeat, from: value === "settled" ? "settled" : "schedule" });
+					else if (dialog.repeat && p.field === "repeatFrom") dialog.repeat = { ...dialog.repeat, from: value === "settled" ? "settled" : "schedule" };
 					else if (dialog.repeat && p.field === "repeatLead" && Number.isInteger(Number(value))) dialog.repeat = { ...dialog.repeat, lead: Number(value) };
-					else if (dialog.repeat && (p.field === "repeatSubtasks" || p.field === "repeatSubtasksSettled")) dialog.repeat = withSubtasksFitting({ ...dialog.repeat, subtasks: value === "none" ? "none" : value === "open" ? "open" : "copy" });
+					else if (dialog.repeat && p.field === "repeatSubtasks") dialog.repeat = { ...dialog.repeat, subtasks: value === "none" ? "none" : value === "open" ? "open" : "copy" };
 					else if (p.field === "name" || p.field === "due" || p.field === "desc") dialog.draft[p.field as "name"] = String(value);
 				} else if (dialog?.kind === "relate" && p?.form === "relate") {
 					if (p.field === "type") dialog.type = String(value);

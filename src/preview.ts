@@ -395,7 +395,11 @@ function describeDelete(data: Data, id: number, now: number, subtasks = false, s
 	const scoped: string[] = [];
 	const say = (line: string, scope = true) => (lines.push(line), scope && scoped.push(line));
 	if (named.length) say(`Its relations go too:\n\n${bullets(named)}`);
-	if (!branch && children.length) say(`Its subtasks stay, without a parent:\n\n${bullets(children.map(ref))}`, false);
+	const back = branch ? undefined : life.goesBack(data, task, now);
+	const back2 = back ? children.filter((t) => back.ids.includes(t.id)) : [];
+	if (back2.length) say(`Its open subtasks go back to ${ref(model.findTask(data, back!.to))}, where they were before it was made:\n\n${bullets(back2.map(ref))}`, false);
+	const stay = children.filter((t) => !back2.includes(t));
+	if (!branch && stay.length) say(`Its subtasks stay, without a parent:\n\n${bullets(stay.map(ref))}`, false);
 	const ended = branch ? endedSeries(data, gone, task) : [];
 	if (ended.length) say(`Repeating series under it end with them: ${ended.map((t) => `${ref(t)} (*${esc(life.repeatWords(life.seriesOf(data, t)!))}*)`).join(", ")}.`);
 	const s = life.seriesOf(data, task);
@@ -414,7 +418,7 @@ function describeDelete(data: Data, id: number, now: number, subtasks = false, s
 	}
 	const scope = scoped.length ? plain(scoped[0]!.split("\n")[0]!.replace(/:$/, ".")) + (scoped.length > 1 ? ` And ${plural(scoped.length - 1, "more thing")} in the full text.` : "") : undefined;
 	// The dialog's questions and the answers given, in its words: the tasks under it nested as in the table, red when they go.
-	const asks = deleteQuestions(data, task);
+	const asks = deleteQuestions(data, task, now);
 	const choices: SummaryChoice[] = [];
 	if (asks.under) {
 		const shown = under.slice(0, SUMMARY_LIMITS.items);
