@@ -359,7 +359,10 @@ the next few dates before you close it. Once it repeats, more fields:
   that lead.
 - **Subtasks**: *Copy all subtasks fresh* (the default: every occurrence gets the newest one's subtasks,
   unsettled, for a checklist like the monthly close) or *No subtasks* (add each occurrence's
-  subtasks as they come, for a shopping list that's different every week).
+  subtasks as they come). When the next one follows settling (*After I settle the last one*, or
+  *As soon as I settle it*, below) there's a third: *Move open subtasks only*: what's still open
+  when you settle moves to the next one, keeping everything it has, and what's settled stays with
+  the one you settled.
 
 **Giving a task a rule** makes it occurrence 1, right where it is: nothing moves and nothing else
 is made. Its date is its due date (or today, without one); the rule decides only the next date.
@@ -400,6 +403,26 @@ of time. With *After I settle the last one*, settling the newest occurrence date
 - **Repeats don't nest.** Subtasks are copied with each occurrence of their parent, so a task under
   a repeating task (or above one) can't repeat itself, even in a series with No subtasks.
 
+**As soon as I settle it**, offered in the Repeats field above the rules, is for a list you keep
+adding to, like groceries: no schedule and no dates. There's always one open: settle it as you
+leave the store and the next one is there at once, in To do where the settled one was (on top if
+it was elsewhere), already read. Its Subtasks start as *Move open subtasks only*, so what you
+couldn't buy is on the next list, and the toast says so (`Groceries No. 9 is ready in To do, with
+Olive oil and Dish soap`), with Undo taking back both. Next one and Appears don't show: there are
+no dates. Only settling the newest makes the next, and only once.
+
+- **Settled too early?** Reopen the one before while the new one is untouched (still in To do,
+  nothing added or changed on it, no update) and the new one goes, its subtasks back where they
+  were. Once you've touched it, both stay open.
+- **Stopping**: Settle and stop repeating, or Repeats set to Doesn't repeat, as for any series;
+  archiving the open one stops it too (its toast says so). Picking As soon as I settle it again
+  goes on, at once when the newest is settled. Deleting the open one asks what then: *Start a
+  fresh one* (the default: a fresh one, copied from the one before, takes its place) or *Stop
+  repeating*.
+- **Changing kind**: a rule picked later counts from the newest occurrence, nothing made for the
+  time before; *Move open subtasks only* falls back to copying on a schedule.
+- A task named like several of a series' occurrences means its open one when an agent names it.
+
 **Each occurrence names its period** in a gray ↻ pill right after its name wherever it shows
 (the table, the drawer's Series and relation lists; beside the id above the
 drawer's name, and in the toast that says it was made), so two occurrences of one series are easy to tell apart. The pill reads
@@ -408,7 +431,8 @@ from the date the occurrence was made for, so it never changes: the year for a y
 (`Dec 7`, with the year when it isn't this one). A rule with several dates a period says the next
 finer one ("Jan 15 and Jul 15 yearly": `Jul 2026`; "the 1st and the 15th": `Dec 15`), and an
 occurrence that would read like another of its series says its full date. Its tooltip gives the
-rule and the occurrence's number.
+rule and the occurrence's number. One that repeats as soon as it's settled has no period: its pill
+is its number (`No. 9`), its tooltip when it started.
 
 In a repeating task's drawer, **Next one**, **Appears** and **Subtasks** sit
 indented under Repeats, and a **Series** section lists its occurrences, numbered (`3. #15 Pay

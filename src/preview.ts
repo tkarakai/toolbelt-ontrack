@@ -10,7 +10,7 @@ import { STATUS_LABELS } from "./display";
 import * as life from "./lifecycle";
 import * as model from "./model";
 import { InvalidInput, type Data, type Task, type TaskState } from "./model";
-import { canSettleStop, endedSeries, friendlyDue, labelInput, newTaskStart, relationLimits, relationTypeInput, repeatDraft, REPEATS, relatedId, stateLabel, type Dialog, type RepeatDraft, type WatchDialog } from "./ui";
+import { canSettleStop, draftRepeats, endedSeries, friendlyDue, labelInput, newTaskStart, relationLimits, relationTypeInput, repeatDraft, REPEATS, relatedId, stateLabel, type Dialog, type RepeatDraft, type WatchDialog } from "./ui";
 
 /** When a Schedule dialog's draft brings the task back (its date at 9:00 when it has no time). */
 export function snoozeUntil(dialog: Extract<Dialog, { kind: "snooze" }>): number {
@@ -102,7 +102,7 @@ function relationChips(data: Data, id: number): { key: string; chip: SummaryChip
 
 /** A series' rule in words, capitalized: "Every week". */
 const ruleText = (s: model.Series) => {
-	const text = describeRecurrence(s.rule);
+	const text = life.repeatWords(s);
 	return fit(text.charAt(0).toUpperCase() + text.slice(1));
 };
 
@@ -261,6 +261,9 @@ function sideEffects(before: Data, after: Data, id: number, now: number): string
 		lines.push(`Makes occurrence ${copy.series?.n ?? ""} of its series, ${ref(copy)}: ${facts}`);
 		const kids = after.tasks.filter((t) => !before.tasks.some((b) => b.id === t.id) && !made.includes(t.id) && model.parentOf(after, t.id) === copyId);
 		if (kids.length) lines.push(`With ${plural(kids.length, "subtask")} copied under it: ${kids.map(ref).join(", ")}`);
+		// What was left open on the one settled moves to it.
+		const moved = after.tasks.filter((t) => before.tasks.some((b) => b.id === t.id) && model.parentOf(after, t.id) === copyId);
+		if (moved.length) lines.push(`With ${plural(moved.length, "open subtask")} moved to it: ${moved.map(ref).join(", ")}`);
 	}
 	return lines.length ? `\n\n${bullets(lines)}` : "";
 }
@@ -327,7 +330,7 @@ function describeSettleStop(data: Data, id: number, now: number): PreviewResult 
 	const after = structuredClone(data);
 	life.setTaskRepeat(after, id, { rule: null }, now);
 	life.transition(after, id, "settled", {}, now);
-	const ends = life.occurrencesOf(data, s.id).length === 1 ? "It's the series' only occurrence, so it's a plain task again." : `The series (*${esc(describeRecurrence(s.rule))}*) ends with ${newest.id === id ? "this occurrence" : `its newest occurrence, ${ref(newest)}`}; its rule can be changed to go on later.`;
+	const ends = life.occurrencesOf(data, s.id).length === 1 ? "It's the series' only occurrence, so it's a plain task again." : `The series (*${esc(life.repeatWords(s))}*) ends with ${newest.id === id ? "this occurrence" : `its newest occurrence, ${ref(newest)}`}; its rule can be changed to go on later.`;
 	// Its rule stays on the series, so the summary says the repeat ends in a change of its own.
 	const { changes } = changesOf(data, after, id, now);
 	const stops = changes.some((c) => c.field === "Repeats") ? [] : [{ field: "Repeats", kind: "remove" as const, to: ruleText(s), icon: "repeat" }];
@@ -362,7 +365,7 @@ function describeUpdate(data: Data, id: number, text: string, now: number): Prev
  * Deleting a task: its updates and relations go. Its subtasks stay, at the top level, or with
  * `subtasks` every task under it goes too, with theirs.
  */
-function describeDelete(data: Data, id: number, now: number, subtasks = false): PreviewResult {
+function describeDelete(data: Data, id: number, now: number, subtasks = false, stop = false): PreviewResult {
 	const task = model.findTask(data, id);
 	const under = model.descendantsOf(data, id);
 	const branch = subtasks && under.length > 0;
@@ -388,11 +391,17 @@ function describeDelete(data: Data, id: number, now: number, subtasks = false): 
 	if (named.length) lines.push(`Its relations go too:\n\n${bullets(named)}`);
 	if (!branch && children.length) lines.push(`Its subtasks stay, without a parent:\n\n${bullets(children.map(ref))}`);
 	const ended = branch ? endedSeries(data, gone, task) : [];
-	if (ended.length) lines.push(`Repeating series under it end with them: ${ended.map((t) => `${ref(t)} (*${esc(describeRecurrence(life.seriesOf(data, t)!.rule))}*)`).join(", ")}.`);
+	if (ended.length) lines.push(`Repeating series under it end with them: ${ended.map((t) => `${ref(t)} (*${esc(life.repeatWords(life.seriesOf(data, t)!))}*)`).join(", ")}.`);
 	const s = life.seriesOf(data, task);
 	if (s) {
 		const left = life.occurrencesOf(data, s.id).filter((t) => t.id !== id);
-		lines.push(left.length ? `It's occurrence ${task.series!.n} of a repeating series (*${esc(describeRecurrence(s.rule))}*), which goes on: its other ${plural(left.length, "occurrence")} and its schedule stay.` : `It's the only occurrence of its repeating series (*${esc(describeRecurrence(s.rule))}*): the series and its rule go with it.`);
+		if (left.length && life.endsWithArchive(data, task))
+			lines.push(
+				stop
+					? `It's the open occurrence of a series that repeats as soon as it's settled; the series stops with ${ref(left.at(-1)!)}, and its ${plural(left.length, "occurrence")} stay a series.`
+					: `It's the open occurrence of a series that repeats as soon as it's settled: a fresh occurrence ${s.last + 1} takes its place at once, copied from ${ref(left.at(-1)!)}.`,
+			);
+		else lines.push(left.length ? `It's occurrence ${task.series!.n} of a repeating series (*${esc(life.repeatWords(s))}*), which goes on: its other ${plural(left.length, "occurrence")} and its schedule stay.` : `It's the only occurrence of its repeating series (*${esc(life.repeatWords(s))}*): the series and its rule go with it.`);
 		const back = life.freesItsDate(data, task, now) ? life.deleteTask(structuredClone(data), id, now) : undefined;
 		if (back) lines.push(`It was made ahead of its time, so its date comes round again: a fresh occurrence ${back.n}, copied from ${ref(left.at(-1)!)}, appears *${moment(life.appearsAt(s, back.date))}*. To keep it instead, use schedule-for-its-time (Schedule for its time).`);
 	}
@@ -422,12 +431,13 @@ const dueText = (due: string | undefined, now: number) => (due ? friendlyDue(due
  * early, each one starts without subtasks", or "doesn't repeat". How early counts only with due dates.
  */
 function repeatText(r: RepeatDraft | undefined, due: boolean): string {
-	if (!r?.rule) return "doesn't repeat";
+	if (!r || !draftRepeats(r)) return "doesn't repeat";
+	if (r.from === "immediate" || !r.rule) return ["as soon as it's settled", r.subtasks === "none" ? "each one starts without subtasks" : r.subtasks === "open" ? "its open subtasks move to the next" : undefined].filter(Boolean).join(", ");
 	return [
 		describeRecurrence(r.rule),
 		r.from === "settled" ? "counted from when it's settled" : undefined,
 		due && r.lead ? `appears ${life.span(r.lead * 60_000)} early` : undefined,
-		r.subtasks === "none" ? "each one starts without subtasks" : undefined,
+		r.subtasks === "none" ? "each one starts without subtasks" : r.subtasks === "open" ? "its open subtasks move to the next" : undefined,
 	]
 		.filter(Boolean)
 		.join(", ");
@@ -514,8 +524,8 @@ function describeNewTask(data: Data, dialog: Extract<Dialog, { kind: "task" }>, 
 		relations.push({ label: fit(label), text: fit(`#${other.id} ${other.name}`), icon: "link" });
 	}
 	if (task.desc.trim()) lines.push("With a description");
-	if (dialog.repeat?.rule) lines.push(`Repeats *${esc(repeatText(dialog.repeat, !!task.due))}*`);
-	const repeats = dialog.repeat?.rule ? repeatText(dialog.repeat, !!task.due) : undefined;
+	if (dialog.repeat && draftRepeats(dialog.repeat)) lines.push(`Repeats *${esc(repeatText(dialog.repeat, !!task.due))}*`);
+	const repeats = dialog.repeat && draftRepeats(dialog.repeat) ? repeatText(dialog.repeat, !!task.due) : undefined;
 	const rows: SummaryRow[] = [
 		{ label: "Workflow", value: stateName(state) },
 		task.due ? { label: "Due", value: fit(friendlyDue(task.due, now)) } : { label: "Due", value: "None", muted: true },
@@ -530,7 +540,7 @@ function describeNewTask(data: Data, dialog: Extract<Dialog, { kind: "task" }>, 
 		tone: "add",
 		noun: "tasks",
 		item: "task",
-		subjects: [{ title: fit(task.name), new: true, context: [stateChip(state), dueChip(task.due, now), ...tags, ...(dialog.repeat?.rule ? [{ text: fit(describeRecurrence(dialog.repeat.rule)), icon: "repeat" }] : []), ...relations].slice(0, SUMMARY_LIMITS.chips), details: [{ rows }] }],
+		subjects: [{ title: fit(task.name), new: true, context: [stateChip(state), dueChip(task.due, now), ...tags, ...(dialog.repeat && draftRepeats(dialog.repeat) ? [{ text: fit(life.repeatWords({ rule: dialog.repeat.rule ?? undefined })), icon: "repeat" }] : []), ...relations].slice(0, SUMMARY_LIMITS.chips), details: [{ rows }] }],
 		changes: task.desc.trim() ? [{ field: "Description", kind: "set", to: fit(task.desc, true), long: true }] : [],
 		...((start.state === "snoozed" || start.state === "watching") && { scope: `The ${start.state === "snoozed" ? "Schedule" : "Watch"} dialog then opens on it to choose when.` }),
 	};
@@ -747,7 +757,7 @@ export function describe(stored: Data, dialog: Dialog | undefined, name: string,
 				return describeUpdate(data, rowTask(payload), payload.text, now);
 			case "delete-task":
 				if (dialog?.kind !== "delete") return { unavailable: "The Delete dialog isn't open; read the screen again." };
-				return describeDelete(data, dialog.id, now, dialog.subtasks);
+				return describeDelete(data, dialog.id, now, dialog.subtasks, dialog.stop);
 			case "schedule-for-its-time": {
 				const task = model.findTask(data, rowTask(payload));
 				const until = life.itsTime(data, task, now);

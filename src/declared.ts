@@ -52,7 +52,7 @@ export const targetOf = (name: string, task: Pick<Task, "accepted">): TaskState 
 
 /** Where an agent changes a task's workflow, instead of the drawer's Workflow field. */
 export const WORKFLOW_ACTIONS =
-	"change the workflow with the task's actions: work, accept, inbox, done, stall, unstall, snooze:3h, snooze:evening, snooze:tomorrow, snooze:monday or snooze (a time of your own), watch, wake, unwatch, settle, settle-stop, schedule-for-its-time (an occurrence made ahead of its time, until it would have appeared) and reopen. A task's repeat is the drawer's Repeats, Next one (repeatFrom), Appears (repeatLead) and Subtasks (repeatSubtasks: copy, or none to start each occurrence without subtasks) fields: its series' rule, the same on every occurrence; Doesn't repeat stops it. Occurrences are made when their date comes.";
+	"change the workflow with the task's actions: work, accept, inbox, done, stall, unstall, snooze:3h, snooze:evening, snooze:tomorrow, snooze:monday or snooze (a time of your own), watch, wake, unwatch, settle, settle-stop, schedule-for-its-time (an occurrence made ahead of its time, until it would have appeared) and reopen. A task's repeat is the drawer's Repeats, Next one (repeatFrom), Appears (repeatLead) and Subtasks (repeatSubtasks: copy, none to start each occurrence without subtasks, or open to move the open ones to the next) fields: its series' rule, the same on every occurrence; Doesn't repeat stops it. Occurrences are made when their date comes. Repeats can instead be As soon as I settle it (immediate), for a list like groceries: no schedule, and settling the open occurrence makes the next at once, its open subtasks moved to it; a task named like several of a series' occurrences means its open one.";
 
 /**
  * What else a task is, for agents. Asked to start a shopping list, a small model otherwise looks
@@ -151,6 +151,8 @@ const REPEAT_SUBTASKS = [
 	{ value: "copy", label: "Copy all subtasks fresh" },
 	{ value: "none", label: "No subtasks" },
 ];
+/** When the next one follows settling, the open subtasks can move to it (a shopping list). */
+const REPEAT_SUBTASKS_SETTLED = [...REPEAT_SUBTASKS, { value: "open", label: "Move open subtasks only" }];
 const SNOOZE_THEN = [
 	{ value: "todo", label: "To do: I've taken it on" },
 	{ value: "inbox", label: "Inbox: I'll review it then" },
@@ -214,7 +216,7 @@ export const waitingOn = (data: Pick<Data, "tasks"> | undefined) => [...new Set(
 /** What a task's actions depend on beyond itself (`taskOffers` in ui.ts). */
 export type Offers = { settleStop?: boolean; scheduleForItsTime?: boolean; freesDate?: boolean };
 /** Where a row stands in its group's tree, and what its drawer's fields depend on. */
-export type RowExtras = { canIndent?: boolean; canOutdent?: boolean; warns?: boolean; repeats?: boolean; appears?: boolean };
+export type RowExtras = { canIndent?: boolean; canOutdent?: boolean; warns?: boolean; repeats?: boolean; scheduled?: boolean; onSchedule?: boolean; settles?: boolean; appears?: boolean };
 /** What a task's drawer holds, which its drawer's actions depend on (`drawerFacts` in ui.ts). */
 export type DrawerFacts = { linked?: boolean; nextPlanned?: boolean; seriesCut?: boolean; seriesWhole?: boolean };
 
@@ -235,6 +237,9 @@ export function taskFacts(task: Task, stallOn: boolean, offers: Offers = {}, ext
 		canOutdent: !!extras.canOutdent,
 		warns: !!extras.warns,
 		repeats: !!extras.repeats,
+		scheduled: !!extras.scheduled,
+		onSchedule: !!extras.onSchedule,
+		settles: !!extras.settles,
 		appears: !!extras.appears,
 		linked: !!drawer.linked,
 		nextPlanned: !!drawer.nextPlanned,
@@ -283,7 +288,10 @@ export const ui = declarePlugin({
 						canIndent: { describe: "A task is right above it in its group." },
 						canOutdent: { label: "is a subtask" },
 						warns: { describe: "Its due date is one reminders warn about." },
-						repeats: { describe: "Repeats holds a rule." },
+						repeats: { describe: "Repeats holds a rule, or As soon as I settle it." },
+						scheduled: { describe: "Repeats holds a rule (a schedule)." },
+						onSchedule: { describe: "Repeats holds a rule, counted on schedule." },
+						settles: { describe: "It repeats, its next one following settling." },
 						appears: { describe: "Its occurrences have due dates." },
 						// What its drawer holds: the drawer's actions are on these parts.
 						linked: { describe: "It has relations or is in a series." },
@@ -397,7 +405,7 @@ export const ui = declarePlugin({
 		"delete-relation-type": { effect: "destructive", label: "Delete", on: "rows:relation-types", when: { builtIn: false }, confirm: "Delete this relation type?", icon: "trash-2", tone: "destructive" },
 	},
 	dialogs: {
-		task: { title: "New task", forms: ["task-draft"], submit: "save", facts: { repeats: { label: "Repeats holds a rule" }, appears: { label: "Repeats holds a rule and Due a date" } } },
+		task: { title: "New task", forms: ["task-draft"], submit: "save", facts: { repeats: { label: "Repeats holds a rule or As soon as I settle it" }, scheduled: { label: "Repeats holds a rule" }, onSchedule: { label: "Repeats holds a rule on schedule" }, settles: { label: "the next one follows settling" }, appears: { label: "Repeats holds a rule and Due a date" } } },
 		"task-edit": { agent: false },
 		relate: { agent: false },
 		updates: { agent: false },
@@ -413,7 +421,7 @@ export const ui = declarePlugin({
 			},
 		},
 		snooze: { title: "Schedule {task}", forms: ["snooze"], submit: "save" },
-		delete: { title: "Delete this task?", forms: ["delete"], submit: "delete-task", facts: { branch: { label: "the task has subtasks" } } },
+		delete: { title: "Delete this task?", forms: ["delete-series", "delete"], submit: "delete-task", facts: { branch: { label: "the task has subtasks" }, atOnce: { label: "the task is the open one of a series that repeats as soon as it's settled" } } },
 		watch: { title: "{title}", forms: ["watch"], submit: "save", facts: { reminders: { label: "Check in isn't No reminders" }, checkIn: { describe: "It is a check-in on a task being watched." } } },
 		relationType: {
 			title: "{title}",
@@ -435,9 +443,10 @@ export const ui = declarePlugin({
 				due: { label: "{due}", type: "datetime", describe: "Its due date; a date alone is due at the end of that day." },
 				warnBefore: { label: "Warn", type: "duration", none: "Automatic", when: { warns: true }, describe: "How long before its due date it turns amber; null for automatic." },
 				repeat: { label: "Repeats", type: "recurrence", none: "Doesn't repeat" },
-				repeatFrom: { label: "Next one", type: "select", options: REPEAT_FROM, when: { repeats: true } },
+				repeatFrom: { label: "Next one", type: "select", options: REPEAT_FROM, when: { scheduled: true } },
 				repeatLead: { label: "Appears", type: "select", options: { vocabulary: "appears" }, when: { repeats: true, appears: true } },
-				repeatSubtasks: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS, when: { repeats: true } },
+				repeatSubtasks: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS, when: { onSchedule: true }, describe: "On a schedule: copy (fresh) or none." },
+				repeatSubtasksSettled: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS_SETTLED, when: { settles: true }, describe: "When the next follows settling: copy (fresh), none, or open: the open ones move to the next occurrence, the settled ones stay." },
 				labels: { label: "Labels", type: "tags", keys: { vocabulary: "labels" } },
 			},
 		},
@@ -451,15 +460,31 @@ export const ui = declarePlugin({
 				state: { label: "Workflow", type: "select", options: NEW_STATES, describe: "Where it starts: the Inbox unless said otherwise." },
 				due: { label: "Due", type: "datetime" },
 				repeat: { label: "Repeats", type: "recurrence", none: "Doesn't repeat" },
-				repeatFrom: { label: "Next one", type: "select", options: REPEAT_FROM, when: { repeats: true } },
+				repeatFrom: { label: "Next one", type: "select", options: REPEAT_FROM, when: { scheduled: true } },
 				repeatLead: { label: "Appears", type: "select", options: { vocabulary: "appears" }, when: { appears: true } },
-				repeatSubtasks: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS, when: { repeats: true } },
+				repeatSubtasks: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS, when: { onSchedule: true }, describe: "On a schedule: copy (fresh) or none." },
+				repeatSubtasksSettled: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS_SETTLED, when: { settles: true }, describe: "When the next follows settling: copy (fresh), none, or open: the open ones move to the next occurrence, the settled ones stay." },
 				labels: { label: "Labels", type: "tags", keys: { vocabulary: "labels" } },
 				related: { label: "Related", type: "tags", keys: { vocabulary: "relations" }, values: { rows: "tasks" }, adds: "related", describe: RELATIONS },
 				desc: { label: "Description", type: "textarea" },
 			},
 		},
 		relate: { effect: "view", agent: false },
+		"delete-series": {
+			effect: "view",
+			when: { atOnce: true },
+			fields: {
+				then: {
+					label: "{task} is the open one of a series that makes the next as soon as it's settled. What then?",
+					type: "select",
+					options: [
+						{ value: "fresh", label: "Start a fresh one" },
+						{ value: "stop", label: "Stop repeating" },
+					],
+					describe: "fresh (the default): a fresh occurrence takes its place at once, copied from the one before. stop: the series ends with the one before; the settled ones stay a series.",
+				},
+			},
+		},
 		delete: {
 			effect: "view",
 			when: { branch: true },

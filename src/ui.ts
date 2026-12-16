@@ -1,7 +1,7 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
 import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Facts, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
-import { appearsAt, autoWarnWindow, warnsAt, freesItsDate, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
+import { appearsAt, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import { labelFilterOptions, leadChoices, leadsReadAs, REPEAT_CHOICES, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
@@ -45,14 +45,32 @@ export type NewTaskStart = { state: Task["state"]; related: TagValue[]; from?: n
 export const newTaskStart = (): NewTaskStart => ({ state: "inbox", related: [] });
 
 /**
- * A repeat as the New task and Edit dialogs hold it until Save: the rule (null: doesn't repeat),
- * what it counts from, how early occurrences appear, in minutes, and whether they copy the
- * subtasks. A task's is its series'.
+ * A repeat as the New task and Edit dialogs hold it until Save: the rule (null: doesn't repeat,
+ * or, with `from` `immediate`, as soon as it's settled), what it counts from, how early
+ * occurrences appear, in minutes, and what becomes of the subtasks. A task's is its series'.
  */
-export type RepeatDraft = { rule: Recurrence | null; from: "schedule" | "settled"; lead: number; subtasks: "copy" | "none" };
+export type RepeatDraft = { rule: Recurrence | null; from: Series["from"]; lead: number; subtasks: "copy" | "none" | "open" };
 export function repeatDraft(data?: Data, task?: Task): RepeatDraft {
 	const s = data && task ? seriesOf(data, task) : undefined;
-	return s ? { rule: s.rule, from: s.from, lead: s.lead, subtasks: s.subtasks ?? "copy" } : { rule: null, from: "schedule", lead: 0, subtasks: "copy" };
+	return s ? { rule: s.rule ?? null, from: s.from, lead: s.lead, subtasks: s.subtasks ?? "copy" } : { rule: null, from: "schedule", lead: 0, subtasks: "copy" };
+}
+/** Whether a draft repeats at all: a rule, or as soon as it's settled. */
+export const draftRepeats = (r: RepeatDraft) => !!r.rule || r.from === "immediate";
+/** The Repeats field's value for a draft: its rule, `immediate`, or null. */
+export const REPEAT_AT_ONCE = "immediate";
+export const repeatValue = (r: RepeatDraft): Recurrence | typeof REPEAT_AT_ONCE | null => (r.from === "immediate" ? REPEAT_AT_ONCE : r.rule);
+/** The Repeats field's choice besides a rule. */
+export const RECURRENCE_CHOICES = [{ value: REPEAT_AT_ONCE, label: "As soon as I settle it", description: "No schedule: settling it makes the next one at once. For lists you keep adding to." }];
+/** Moving the open subtasks on needs settling to say when: on a schedule it falls back to copying them. */
+export const withSubtasksFitting = (r: RepeatDraft): RepeatDraft => (r.from === "schedule" && r.subtasks === "open" ? { ...r, subtasks: "copy" } : r);
+/**
+ * A draft with the Repeats field's new value: a rule, null, or As soon as I settle it, which
+ * starts moving open subtasks on when it didn't repeat before (a list).
+ */
+export function draftWithRepeat(r: RepeatDraft, value: unknown): RepeatDraft {
+	if (value === REPEAT_AT_ONCE) return { ...r, rule: null, from: "immediate", lead: 0, subtasks: draftRepeats(r) ? r.subtasks : "open" };
+	const from = r.from === "immediate" ? "schedule" : r.from;
+	return withSubtasksFitting({ ...r, rule: (value || null) as Recurrence | null, from });
 }
 
 /** The Appears field's choices: the usual ones, and any other lead a series already has. */
@@ -70,7 +88,7 @@ leadsReadAs(leadLabel);
  */
 export function repeatDrawn(r: RepeatDraft, anchor: string | undefined, data?: Pick<Data, "series">, shared?: string) {
 	return {
-		values: { repeat: r.rule, repeatFrom: r.from, repeatLead: String(r.lead), repeatSubtasks: r.subtasks },
+		values: { repeat: repeatValue(r), repeatFrom: r.from === "immediate" ? "schedule" : r.from, repeatLead: String(r.lead), repeatSubtasks: r.subtasks === "open" ? "copy" : r.subtasks, repeatSubtasksSettled: r.subtasks },
 		fields: {
 			repeat: { ...(anchor && { anchor }), ...(shared && { description: shared }) },
 			repeatFrom: {
@@ -78,12 +96,20 @@ export function repeatDrawn(r: RepeatDraft, anchor: string | undefined, data?: P
 				description: "On schedule: every date gets its occurrence, even while earlier ones are open. After I settle the last one: one at a time; settling dates the next, a full period on (every 3 months: 3 months after; every other Friday: the Friday two weeks on).",
 			},
 			repeatLead: { indent: true, options: leadOptions(data) },
-			repeatSubtasks: { indent: true, description: "Copy all subtasks fresh: every occurrence gets the newest one's subtasks, unsettled. No subtasks: each one starts without any; add them as they come, like a shopping list." },
+			repeatSubtasks: { indent: true, description: "Copy all subtasks fresh: every occurrence gets the newest one's subtasks, unsettled. No subtasks: each one starts without any." },
+			// Moving the open ones on needs settling to say when: offered only then.
+			repeatSubtasksSettled: {
+				indent: true,
+				description: "Copy all subtasks fresh: every occurrence gets the newest one's subtasks, unsettled. No subtasks: each one starts without any. Move open subtasks only: what's still open moves to the next one, what's settled stays with this one (a shopping list).",
+			},
 		},
 	};
 }
 /** The facts the repeat fields' rules read: there is a rule, and its occurrences have due dates. */
-export const repeatFacts = (r: RepeatDraft, due: boolean) => ({ repeats: !!r.rule, appears: !!r.rule && due });
+export const repeatFacts = (r: RepeatDraft, due: boolean) => {
+	const scheduled = !!r.rule && r.from !== "immediate";
+	return { repeats: draftRepeats(r), scheduled, onSchedule: scheduled && r.from === "schedule", settles: r.from === "immediate" || (scheduled && r.from === "settled"), appears: scheduled && due };
+};
 
 /**
  * Where a task's repeat preview counts from: its series' newest occurrence (a new pattern counts
@@ -133,9 +159,12 @@ function severalPerPeriod(rule: Recurrence): boolean {
 export function occurrencePeriod(data: Data, task: Task, now: number): string | undefined {
 	const s = seriesOf(data, task);
 	if (!s || !task.series) return undefined;
+	// No schedule, so no period: its number, which never changes (you may shop twice a day).
+	if (!s.rule) return `No. ${task.series.n}`;
+	const rule = s.rule;
 	const year = new Date(now).getFullYear();
-	const level = s.rule.freq === "yearly" ? 0 : s.rule.freq === "monthly" ? 1 : 2;
-	const fine = Math.min(2, level + (severalPerPeriod(s.rule) ? 1 : 0));
+	const level = rule.freq === "yearly" ? 0 : rule.freq === "monthly" ? 1 : 2;
+	const fine = Math.min(2, level + (severalPerPeriod(rule) ? 1 : 0));
 	const label = (date: string) => {
 		const [y, m, d] = date.slice(0, 10).split("-").map(Number);
 		const day = new Date(y!, m! - 1, d!);
@@ -156,7 +185,10 @@ export function occurrencePeriod(data: Data, task: Task, now: number): string | 
  */
 export function periodSuffix(data: Data, task: Task, now: number): { suffix?: Tag } {
 	const text = occurrencePeriod(data, task, now);
-	return text ? { suffix: { text, icon: "repeat", tooltip: `${describeRecurrence(seriesOf(data, task)!.rule)} · occurrence ${task.series!.n}` } } : {};
+	if (!text) return {};
+	const s = seriesOf(data, task)!;
+	const tooltip = s.rule ? `${describeRecurrence(s.rule)} · occurrence ${task.series!.n}` : `Repeats as soon as it's settled · started ${shortDay(task.series!.date)}`;
+	return { suffix: { text, icon: "repeat", tooltip } };
 }
 
 /**
@@ -168,8 +200,10 @@ export function seriesNext(data: Data, task: Task, now: number): string | undefi
 	if (!s) return undefined;
 	const u = upcoming(data, s, now);
 	if ("next" in u) return `Next: ${s.due ? "due " : ""}${occurrenceDate(u.next)}${s.due && s.lead ? `, appearing ${stamp(appearsAt(s, u.next), now)}` : ""}`;
-	if ("waiting" in u) return `Next: dated from when you settle ${u.waiting.id === task.id ? "this one" : `#${u.waiting.id}`}`;
-	return s.rule.until ? `Ended on ${occurrenceDate(s.rule.until)}: no occurrences after that` : "Ended: the rule has no dates left";
+	const which = (t: Task) => (t.id === task.id ? "this one" : `#${t.id}`);
+	if ("waiting" in u) return s.from === "immediate" ? `Next: as soon as you settle ${which(u.waiting)}` : `Next: dated from when you settle ${which(u.waiting)}`;
+	if (s.ended) return `Stopped on ${occurrenceDate(s.ended)}: nothing more comes`;
+	return s.rule?.until ? `Ended on ${occurrenceDate(s.rule.until)}: no occurrences after that` : "Ended: the rule has no dates left";
 }
 
 /** What the Due field says on an occurrence: a series of one starts there; otherwise it moves only this one. */
@@ -1225,8 +1259,16 @@ const MAKE_NEXT: Action = ui.action("series-make-next");
  * The date an occurrence was made for, with its due date when that moved apart, and when a
  * scheduled one comes back: "Dec 15, 2026 · due Dec 17, 2026", "Dec 20, 2028 · back Dec 20, 2027".
  */
-function occurrenceMeta(s: Series, t: Task): string {
+function occurrenceMeta(data: Data, s: Series, t: Task): string {
 	const { date } = t.series!;
+	if (s.from === "immediate") {
+		// A list's trip: when it started, when it was settled and how much of it was.
+		const kids = data.tasks.filter((k) => !k.archived && parentOf(data, k.id) === t.id);
+		const done = kids.filter((k) => k.state === "settled").length;
+		const settled = t.state === "settled" && t.settledAt !== undefined ? localStamp(t.settledAt, false) : undefined;
+		const span = settled ? `${shortDay(date)} – ${shortDay(settled)}` : `started ${shortDay(date)}${t.state === "settled" ? "" : " · open"}`;
+		return kids.length && settled ? `${span} · ${done} settled` : span;
+	}
 	const moved = s.due && t.due !== date ? (t.due ? ` · due ${occurrenceDate(t.due, true)}` : " · no due date") : "";
 	const back = t.state === "snoozed" && t.snoozedUntil !== undefined && !t.archived ? ` · back ${occurrenceDate(localStamp(t.snoozedUntil, false), true)}` : "";
 	return `${occurrenceDate(date, true)}${moved}${back}`;
@@ -1243,7 +1285,8 @@ function nextItem(data: Data, s: Series, task: Task, now: number) {
 	const newest = newestOf(data, s.id);
 	// Planned: dashed, not there yet, its actions as buttons.
 	const base = { id: "next", title: newest.name, number: `${s.last + 1}.`, planned: true };
-	if ("waiting" in u) return { ...base, meta: `dated when you settle ${u.waiting.id === task.id ? "this one" : `#${u.waiting.id}`}` };
+	const which = u && "waiting" in u ? (u.waiting.id === task.id ? "this one" : `#${u.waiting.id}`) : "";
+	if ("waiting" in u) return { ...base, meta: s.from === "immediate" ? `made as soon as you settle ${which}` : `dated when you settle ${which}` };
 	// When it appears, without the year when that's the due date's.
 	const shows = localStamp(appearsAt(s, u.next), false);
 	const appears = s.due && s.lead ? ` · appears ${shows.slice(0, 4) === u.next.slice(0, 4) ? shortDay(shows) : occurrenceDate(shows, true)}` : "";
@@ -1266,7 +1309,7 @@ export function seriesCard(data: Data, task: Task, now: number, whole = false): 
 		const here = t.id === task.id;
 		const style: TextStyle | undefined = "titleStyle" in item ? item.titleStyle : undefined;
 		// The one shown is `current`: its dot on the section's line is filled.
-		return { ...item, number: `${t.series!.n}.`, meta: occurrenceMeta(s, t), ...(here && { current: true, titleStyle: { ...style, bold: true } }) };
+		return { ...item, number: `${t.series!.n}.`, meta: occurrenceMeta(data, s, t), ...(here && { current: true, titleStyle: { ...style, bold: true } }) };
 	});
 	const next = shown.at(-1) === all.at(-1) ? nextItem(data, s, task, now) : undefined;
 	const ended = "ended" in upcoming(data, s, now) ? seriesNext(data, task, now) : undefined;
@@ -1289,9 +1332,11 @@ export function seriesCard(data: Data, task: Task, now: number, whole = false): 
  */
 export function seriesSummary(data: Data, s: Series, task: Task, now: number): string {
 	const n = task.series!.n;
-	const which = s.rule.count ? `No. ${n} of ${s.rule.count}` : `No. ${n}`;
+	const which = s.rule?.count ? `No. ${n} of ${s.rule.count}` : `No. ${n}`;
 	const u = upcoming(data, s, now);
-	const next = "ended" in u ? "ended" : "waiting" in u ? `next when ${u.waiting.id === task.id ? "this one" : `#${u.waiting.id}`} is settled` : `next ${friendlyDue(u.next, now).replace(/^(Today|Tomorrow|Yesterday)/, (w) => w.toLowerCase())}`;
+	const settles = (t: Task) => (t.id === task.id ? "this one" : `#${t.id}`);
+	const next =
+		"ended" in u ? "ended" : "waiting" in u ? (s.from === "immediate" ? `next as soon as you settle ${settles(u.waiting)}` : `next when ${settles(u.waiting)} is settled`) : `next ${friendlyDue(u.next, now).replace(/^(Today|Tomorrow|Yesterday)/, (w) => w.toLowerCase())}`;
 	return `${which} · ${next}`;
 }
 
@@ -1780,7 +1825,7 @@ const error = (text?: string): Node[] => (text ? [{ type: "text", text, tone: "d
  * coming back to its home (`then`, To do once it's accepted) unless told otherwise.
  */
 /** Delete's dialog on task `id`; `subtasks`: every task under it goes too (Delete them too is picked). */
-export type DeleteDialog = { kind: "delete"; id: number; subtasks: boolean; error?: string };
+export type DeleteDialog = { kind: "delete"; id: number; subtasks: boolean; stop?: boolean; error?: string };
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -1805,6 +1850,8 @@ export function deleteSays(data: Data, task: Task, subtasks: boolean, now: numbe
 	if (s) {
 		const others = occurrencesOf(data, s.id).length - 1;
 		if (!others) lines.push("It's its series' only occurrence: the series and its rule go too.");
+		// The open one of a list: the question under this says what becomes of its series.
+		else if (endsWithArchive(data, task)) lines.push(`Its ${count(others, "settled occurrence")} stay.`);
 		else if (freesItsDate(data, task, now)) lines.push("Its date hasn't come yet, so a fresh occurrence, copied from the one before, comes then with this number. To keep this one, use Schedule for its time.");
 		else lines.push(`Its series goes on: the other ${count(others, "occurrence")} and the schedule stay.`);
 	}
@@ -1851,6 +1898,28 @@ function deleteDialog(data: Data, dialog: DeleteDialog, now: number): DialogNode
 	const on = dialog.subtasks && under.length > 0;
 	const them = under.length === 1 ? "it" : "them";
 	const says = underChoices(data, task);
+	// The open one of a series that repeats as soon as it's settled: does the series go on?
+	const s = seriesOf(data, task);
+	const atOnce = !!s && endsWithArchive(data, task) && occurrencesOf(data, s.id).length > 1;
+	const before = atOnce ? occurrencesOf(data, s!.id).at(-2)! : undefined;
+	const series: Node[] = atOnce
+		? [
+				ui.form("delete-series", {
+					facts: { atOnce: true },
+					values: { then: dialog.stop ? "stop" : "fresh" },
+					fields: {
+						then: {
+							label: `#${task.id} is the open one of a series that makes the next as soon as it's settled. What then?`,
+							appearance: "cards",
+							options: [
+								{ value: "fresh", label: "Start a fresh one", description: `A fresh No. ${s!.last + 1} takes its place at once, copied from #${before!.id}.` },
+								{ value: "stop", label: "Stop repeating", description: `#${before!.id} stays the last one; the settled ones stay a series.` },
+							],
+						},
+					},
+				}),
+			]
+		: [];
 	const tree: Node[] = under.length
 		? [
 				ui.form("delete", {
@@ -1897,12 +1966,13 @@ function deleteDialog(data: Data, dialog: DeleteDialog, now: number): DialogNode
 			]
 		: [];
 	return ui.dialog("delete", {
-		facts: { branch: under.length > 0 },
+		facts: { branch: under.length > 0, atOnce },
 		submit: { label: on ? (under.length === 1 ? "Delete task and subtask" : "Delete task and subtasks") : "Delete task", tone: "destructive", icon: "trash-2" },
 		children: [
 			...error(dialog.error),
 			{ type: "list", id: "delete-task", appearance: "subject", items: [{ ...relatedItem(data, task, now), id: `t${task.id}` }] },
 			{ type: "text", text: deleteSays(data, task, on, now) },
+			...series,
 			...tree,
 		],
 	});

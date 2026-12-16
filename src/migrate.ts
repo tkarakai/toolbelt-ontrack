@@ -6,16 +6,17 @@
 // do, the accepted flag and due-date reminders; schema 10 lets tasks repeat; schema 11 keeps a
 // repeating task's rule on a series its occurrences share; schema 12 renames Blocks / Blocked by
 // to Needed for / Needs; schema 13 reads relation types from the task holding them, with what each
-// task calls the other, when to use them and their limits. Retry-safe: data already at schema 13
-// is validated and kept.
+// task calls the other, when to use them and their limits; schema 14 lets a series repeat as soon
+// as its newest occurrence is settled, moving open subtasks on. Retry-safe: data already at
+// schema 14 is validated and kept.
 import { defineMigration } from "@toolbelt/sdk";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SCHEMA, seed, upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5, upgrade5to6, upgrade6to7, upgrade7to8, upgrade8to9, upgrade9to10, upgrade10to11, upgrade11to12, upgrade12to13, oldParentNames } from "./model";
+import { SCHEMA, seed, upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5, upgrade5to6, upgrade6to7, upgrade7to8, upgrade8to9, upgrade9to10, upgrade10to11, upgrade11to12, upgrade12to13, upgrade13to14, oldParentNames } from "./model";
 import { FILE, load, save } from "./store";
 
 defineMigration(({ toSchema, fromSchema, targetDir, progress }) => {
-	if (toSchema !== SCHEMA || !(fromSchema === null || fromSchema === 1 || fromSchema === 2 || fromSchema === 3 || fromSchema === 4 || fromSchema === 5 || fromSchema === 6 || fromSchema === 7 || fromSchema === 8 || fromSchema === 9 || fromSchema === 10 || fromSchema === 11 || fromSchema === 12 || fromSchema === SCHEMA)) throw Error(`Unsupported schema change ${fromSchema} → ${toSchema}`);
+	if (toSchema !== SCHEMA || !(fromSchema === null || fromSchema === 1 || fromSchema === 2 || fromSchema === 3 || fromSchema === 4 || fromSchema === 5 || fromSchema === 6 || fromSchema === 7 || fromSchema === 8 || fromSchema === 9 || fromSchema === 10 || fromSchema === 11 || fromSchema === 12 || fromSchema === 13 || fromSchema === SCHEMA)) throw Error(`Unsupported schema change ${fromSchema} → ${toSchema}`);
 	const file = join(targetDir, FILE);
 	if (!existsSync(file)) {
 		save(targetDir, seed());
@@ -73,8 +74,12 @@ defineMigration(({ toSchema, fromSchema, targetDir, progress }) => {
 	}
 	if (raw?.schema === 12) {
 		const renamed = oldParentNames(raw);
-		save(targetDir, upgrade12to13(raw));
+		raw = upgrade12to13(raw);
 		if (renamed) progress("Parent and Child now read Child of and Parent of, and relation types can have limits");
+	}
+	if (raw?.schema === 13) {
+		save(targetDir, upgrade13to14(raw));
+		progress("Repeating tasks can now repeat as soon as they're settled");
 		return;
 	}
 	load(targetDir);

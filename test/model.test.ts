@@ -317,10 +317,13 @@ test("schema 1 data gets a lifecycle; Status Done becomes settled", () => {
 	const epic = { ...twelve, relationTypes: twelve.relationTypes.map((t: m.RelationType) => (t.id === "parent" ? { id: "parent", name: "Epic", inverse: "Child" } : t)) };
 	expect(m.upgrade12to13(epic).relationTypes.find((t) => t.id === "parent")).toEqual({ id: "parent", name: "Epic", inverse: "Child", inverseCalled: "Children", one: true });
 	expect(m.upgrade12to13(epic).relationTypes.filter((t) => t.id !== "parent")).toEqual(epic.relationTypes.filter((t: m.RelationType) => t.id !== "parent"));
-	expect(m.parseData(JSON.parse(JSON.stringify(thirteen)))).toEqual(JSON.parse(JSON.stringify(thirteen)));
+	const fourteen = m.upgrade13to14(thirteen);
+	expect(fourteen).toEqual({ ...thirteen, schema: 14 });
+	expect(m.parseData(JSON.parse(JSON.stringify(fourteen)))).toEqual(JSON.parse(JSON.stringify(fourteen)));
 	expect(() => m.upgrade12to13(thirteen)).toThrow(m.InvalidInput);
+	expect(() => m.upgrade13to14(fourteen)).toThrow(m.InvalidInput);
 	// A damaged series fails loudly.
-	const badSeries = JSON.parse(JSON.stringify(thirteen));
+	const badSeries = JSON.parse(JSON.stringify(fourteen));
 	badSeries.series = [{ id: 1, rule: { freq: "weekly", interval: 0 }, from: "schedule", due: false, lead: 0, anchor: "2026-12-01", last: 1 }];
 	badSeries.nextSeriesId = 2;
 	badSeries.tasks[0].series = { id: 1, n: 1, date: "2026-12-01" };

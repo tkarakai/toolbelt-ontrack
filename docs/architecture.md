@@ -411,11 +411,19 @@ and reminder times.
 A repeating task is a series (`Series` in `src/model.ts`, in `data.series`) and its occurrences,
 each a task of its own whose `series` (`Occurrence`: `{id, n, date}`) names it, with its number and
 the date it was made for. The series holds the one rule (the SDK's `Recurrence`; `count` counts
-occurrences by number), `from` (`schedule` or `settled`), `due` (occurrences get due dates), `lead`
-(minutes early they appear), `subtasks` (optional: `none` when occurrences start without subtasks;
-absent, they copy them; `parseData` drops any other value, so no schema change), `anchor` (what the schedule counts from: occurrence 1's date, or the
+occurrences by number), `from` (`schedule`, `settled` or `immediate`), `due` (occurrences get due dates), `lead`
+(minutes early they appear), `subtasks` (optional: `none` when occurrences start without subtasks,
+`open` when the open ones move to the next occurrence (not on a schedule); absent, they copy them;
+`parseData` drops any other value), `anchor` (what the schedule counts from: occurrence 1's date, or the
 newest one's when the pattern changed), `next` (the next occurrence's date, when there is one) and
-`last` (the last number given out). Every occurrence shows and edits that rule; nothing is copied
+`last` (the last number given out).
+
+An `immediate` series (schema 14) has no `rule`, `due`, `lead` or `next`: settling its newest
+occurrence makes the next one at once, dated today. It may have `ended` (the day it stopped:
+archiving its open occurrence, deleting it with Stop repeating, Doesn't repeat; picking the kind
+again clears it) and `moved` (the ids of the subtasks moved to the newest occurrence, so reopening
+the one before can give them back). `checkSeries` refuses a rule or `next` on one, `ended` on any
+other, and drops `open` on a schedule. Every occurrence shows and edits that rule; nothing is copied
 per occurrence and there are no relations between them.
 
 Integrity, kept by the code and checked by `parseData` (`checkSeries`): every occurrence names a
@@ -448,8 +456,19 @@ match the field's preview.
   past (so time away leaves every one), or none counting from settling. At most 1,000 a call. `tick`
   runs it last, and the plugin after every event (before records), so an occurrence is recorded
   with its event and Undo takes it back. `nextWake` includes each series' `appearsAt(next)`.
-- `upcoming(data, series, now)`: `{next}`, `{waiting}` (counting from settling, the open newest
-  occurrence) or `{ended}`.
+- `upcoming(data, series, now)`: `{next}`, `{waiting}` (counting from settling or immediate, the
+  open newest occurrence) or `{ended}`.
+- Immediate series: `transition` remembers where a settled occurrence stood in To do
+  (`rememberSpot`), and `extendSeries` handles immediate series first: once the newest is settled
+  (and the series hasn't ended), `makeAtOnce` makes the next, read, in that spot of To do (on top
+  if it wasn't in To do), moving its open unarchived subtasks to it when `subtasks` is `open`
+  (`moveOpenSubtasks`, ids kept in `moved`), copying them when `subtasks` is absent. Reopening
+  the occurrence before the newest calls `giveBack`: while the newest is as it was made (`asMade`:
+  still in To do, no update, name, description and labels as copied, no subtasks beyond `moved`)
+  it's removed and its subtasks move back; otherwise both stay. `endsWithArchive` is the open
+  newest occurrence of a running immediate series: `archive` sets `ended`, and the plugin's toast
+  says the series stops. `deleteTask` with `stop` sets `ended` instead of making a fresh one.
+  `itsTime`, `freesItsDate`, `followDue` and Make now don't apply.
 - `itsTime(data, task, now)`: for an occurrence made ahead of its time (number above 1,
   `appearsAt` its date still ahead, `refusal` allows Scheduled, not scheduled until then already),
   that moment; `scheduleForItsTime` moves it to Scheduled until then (`schedule-for-its-time`, Schedule for
@@ -460,8 +479,10 @@ match the field's preview.
   time has already come (so nothing is made at once), and returns the occurrence to come, `{n,
   date}`. Its date then makes a fresh occurrence, copied from the newest remaining one, with that
   number. Deleting any other occurrence leaves `last` and `next`: its date is skipped.
-- `setTaskRepeat(data, id, { rule?, from?, lead?, subtasks? }, now)` (`subtasks`: `copy` or
-  `none`, stored only as `none`): on a plain task, a rule makes a series
+- `setTaskRepeat(data, id, { rule?, from?, lead?, subtasks? }, now)` (`subtasks`: `copy`, `none`
+  or `open`, stored only as `none` or `open`; `open` refused on a schedule). `from: "immediate"`
+  makes or converts the series (no rule, dated today, `open` by default) and clears `ended`; a rule
+  given to an immediate series counts from its newest occurrence's date; `null` sets `ended`: on a plain task, a rule makes a series
   with the task as occurrence 1, dated its due date (or its start, or today), `due` from whether it
   has one and `lead` from how early it's scheduled before it; a rule ending before that date is
   refused. On an occurrence it changes the series: a new pattern (the rule without `until`/`count`)
@@ -475,7 +496,11 @@ match the field's preview.
 The drawer's `task` form has `repeat` (a `recurrence` field: value the series' rule or null, `anchor`
 the newest occurrence's date, else the due date or start, `none` "Doesn't repeat", a `description`
 on an occurrence saying it's the series' rule), then `repeatFrom`, with `due` `repeatLead`, and `repeatSubtasks`
-(`copy`/`none`) (`repeatFields`); the Due field on an occurrence says whether it moves the schedule (`dueNote`). The
+(`copy`/`none`, on a schedule) or `repeatSubtasksSettled` (adding `open`, when it follows settling),
+two fields because the host checks declared options exactly, shown by the facts `scheduled`,
+`onSchedule` and `settles` (`repeatFacts`) (`repeatFields`). The `repeat` value of an immediate
+series is `REPEAT_AT_ONCE` (`"immediate"`), which the plugin maps to `{from: "immediate"}`; once the
+pinned SDK has `ui.recurrence-choices`, the field declares it as a choice (`RECURRENCE_CHOICES`); the Due field on an occurrence says whether it moves the schedule (`dueNote`). The
 `series` card (`seriesCard`) has a `list` of occurrences (`rel:<id>` items, `number` `3.`,
 `occurrenceMeta` as meta: the date made for, and the due date when it moved; this one `current`
 (ToolBelt fills its dot on the section's line) and bold; `open` goes there, and does nothing
@@ -644,7 +669,10 @@ to it once Delete is pressed: it will be deleted, move to the top level (its own
 stay under its parent. The button says "Delete task and subtasks" when they go. A long tree
 scrolls with the dialog's body. With `delete`, `life.deleteTask(…, { subtasks: true })` deletes
 every task under it first, each as Delete takes one (a series under it ends, or its date comes
-round), then the task; Undo brings all back.
+round), then the task; Undo brings all back. On the open newest occurrence of a running
+immediate series with others (fact `atOnce`), the `delete-series` form comes first: its field
+`then`, cards `fresh` (the default: a fresh one copied from the one before takes its place) or
+`stop` (`DeleteDialog.stop`, passed to `deleteTask` as `stop`: the series ends).
 
 **Approval previews.** The moves (`work`, `accept`, `inbox`, `done`, `wake`, `unwatch`, `reopen`,
 `unstall`, `stall`, `settle`), `settle-stop`, `schedule-for-its-time`, the Schedule menu's times, `add-update`,
@@ -773,7 +801,7 @@ is written whole by write-then-rename, so every snapshot keeps all of it. It kee
 | `src/preview.ts` | Approval previews: what an agent's event would do, computed on copies of the data. Pure. |
 | `src/records.ts` | Per-record history: the records a change makes (`changes`) and putting one back (`revertChange`). Pure. |
 | `src/index.ts` | Production entry: binds the plugin to `dataDir()`. |
-| `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13. |
+| `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14. |
 | `scripts/` | Build, package and clean-archive verification. |
 | `templates/ontrack-tasks/` | A template of the agent skill for coding agents taking development tasks from OnTrack (`SKILL.md`) and its `tb` wrapper around the installed Toolbelt's `toolbelt` command; people copy it into their agent's skills folder. Not packaged, and not loaded from here. Its commands use the Tasks screen's action ids (`work`, `stall`, `done`, `settle`) and filter labels (Workflow, Project): renaming those breaks it. |
 
@@ -866,8 +894,9 @@ running one gets `next` after its newest copy; Previous / Next relations within 
 type reads Needed for / Needs when it still had the old default names, Blocks / Blocked by; names
 set by hand stay) and schema 12 (`upgrade12to13`: the `parent` type, still named Parent / Child,
 reads Child of / Parent of called Parent / Children; renamed by hand it keeps its names, an inverse
-still named Child being called Children; it takes one Parent, every other type stays unlimited).
-`parseData` refuses damaged series.
+still named Child being called Children; it takes one Parent, every other type stays unlimited)
+and schema 13 (`upgrade13to14`: only the number; schema 14 lets a series repeat as soon as it's
+settled, which older versions couldn't read). `parseData` refuses damaged series.
 
 ## Tests
 

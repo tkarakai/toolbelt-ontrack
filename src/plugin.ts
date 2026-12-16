@@ -15,7 +15,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, SETTLED_SHOWN, canSettleStop, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, SETTLED_SHOWN, canSettleStop, draftRepeats, draftWithRepeat, REPEAT_AT_ONCE, withSubtasksFitting, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
@@ -105,6 +105,9 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	/** The occurrences of repeating tasks there are now: what's new since `ids` was taken was just made. */
 	const occurrenceIds = () => new Set(data.tasks.filter((t) => t.series).map((t) => t.id));
 
+	/** Names as a sentence lists them: "Milk", "Milk and Eggs", "Milk, Eggs and Bread". */
+	const listed = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
 	/**
 	 * Says which occurrences of repeating tasks were just made (`made`, oldest first), with a
 	 * button that goes to the newest: they arrive in To do, maybe out of view.
@@ -115,8 +118,12 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 		if (!newest) return;
 		const due = newest.due ? `, due ${friendlyDue(newest.due, now())}` : "";
 		const names = new Set(tasks.map((t) => t.name));
-		const text =
-			tasks.length === 1
+		// A list made as soon as the last one was settled: ready, with what moved onto it.
+		const atOnce = tasks.length === 1 && data.series.find((s) => s.id === newest.series!.id)?.from === "immediate";
+		const moved = atOnce ? data.tasks.filter((t) => model.parentOf(data, t.id) === newest.id && t.state !== "settled" && !t.archived) : [];
+		const text = atOnce
+			? `${newest.name} ${occurrencePeriod(data, newest, now())} is ready in To do${moved.length ? `, with ${moved.length <= 3 ? listed(moved.map((t) => t.name)) : `${moved.length} open subtasks`}` : ""}`
+			: tasks.length === 1
 				? `Repeats: made #${newest.id} ${newest.name} (${occurrencePeriod(data, newest, now())}), occurrence ${newest.series!.n}${due}`
 				: names.size === 1
 					? `Repeats: made ${tasks.length} occurrences of ${newest.name}, the newest #${newest.id}${due}`
@@ -309,10 +316,11 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 			return moved;
 		}
 		// The repeat's fields, its series': the rule (null stops it), what it counts from, how early occurrences appear, their subtasks.
-		if (field === "repeat") return life.setTaskRepeat(data, task.id, { rule: (value || null) as Recurrence | null }, t), true;
-		if (field === "repeatFrom") return life.setTaskRepeat(data, task.id, { from: value as "schedule" | "settled" }, t), true;
+		// Repeats is a rule, null, or As soon as I settle it (`immediate`, no rule).
+		if (field === "repeat") return life.setTaskRepeat(data, task.id, value === REPEAT_AT_ONCE ? { from: "immediate" } : { rule: (value || null) as Recurrence | null }, t), true;
+		if (field === "repeatFrom") return life.setTaskRepeat(data, task.id, { from: value === "settled" ? "settled" : "schedule" }, t), true;
 		if (field === "repeatLead") return life.setTaskRepeat(data, task.id, { lead: Number(value) }, t), true;
-		if (field === "repeatSubtasks") return life.setTaskRepeat(data, task.id, { subtasks: value as "copy" | "none" }, t), true;
+		if (field === "repeatSubtasks" || field === "repeatSubtasksSettled") return life.setTaskRepeat(data, task.id, { subtasks: value as "copy" | "none" | "open" }, t), true;
 		if (field === "warnBefore") return model.setWarnBefore(data, task.id, value === null || value === undefined ? null : Number(value), t), true;
 		const input = { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } };
 		if (field === "related") return addRelations(task, Array.isArray(value) ? (value as TagValue[]) : [], c, instance, before);
@@ -365,8 +373,9 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		const task = model.findTask(data, id);
 		const was = repeatDraft(data, task);
 		if (JSON.stringify(r) === JSON.stringify(was)) return;
-		if (r.rule === null) return void (was.rule && life.setTaskRepeat(data, id, { rule: null }, t));
-		life.setTaskRepeat(data, id, { rule: r.rule, from: r.from, lead: r.lead, subtasks: r.subtasks }, t);
+		if (!draftRepeats(r)) return void (draftRepeats(was) && life.setTaskRepeat(data, id, { rule: null }, t));
+		if (r.from === "immediate") return void life.setTaskRepeat(data, id, { from: "immediate", subtasks: r.subtasks }, t);
+		life.setTaskRepeat(data, id, { rule: r.rule, from: r.from, lead: r.lead, subtasks: r.from === "schedule" && r.subtasks === "open" ? "copy" : r.subtasks }, t);
 	}
 
 	/** Every row id of the Tasks table, nested rows included. */
@@ -513,10 +522,10 @@ else if (p.field === "related") {
 						if (parents.length > 1) throw new InvalidInput(`A task has one parent: Related names ${parents.length} (${parents.map((v) => v.value).join(", ")}). Give Parent one task.`);
 						dialog.start = { ...(dialog.start ?? newTaskStart()), related };
 					}
-					else if (dialog.repeat && p.field === "repeat") dialog.repeat = { ...dialog.repeat, rule: (value || null) as Recurrence | null };
-					else if (dialog.repeat && p.field === "repeatFrom") dialog.repeat = { ...dialog.repeat, from: value === "settled" ? "settled" : "schedule" };
+					else if (dialog.repeat && p.field === "repeat") dialog.repeat = draftWithRepeat(dialog.repeat, value);
+					else if (dialog.repeat && p.field === "repeatFrom") dialog.repeat = withSubtasksFitting({ ...dialog.repeat, from: value === "settled" ? "settled" : "schedule" });
 					else if (dialog.repeat && p.field === "repeatLead" && Number.isInteger(Number(value))) dialog.repeat = { ...dialog.repeat, lead: Number(value) };
-					else if (dialog.repeat && p.field === "repeatSubtasks") dialog.repeat = { ...dialog.repeat, subtasks: value === "none" ? "none" : "copy" };
+					else if (dialog.repeat && (p.field === "repeatSubtasks" || p.field === "repeatSubtasksSettled")) dialog.repeat = withSubtasksFitting({ ...dialog.repeat, subtasks: value === "none" ? "none" : value === "open" ? "open" : "copy" });
 					else if (p.field === "name" || p.field === "due" || p.field === "desc") dialog.draft[p.field as "name"] = String(value);
 				} else if (dialog?.kind === "relate" && p?.form === "relate") {
 					if (p.field === "type") dialog.type = String(value);
@@ -539,6 +548,8 @@ else if (p.field === "related") {
 					if (p.field === "values") applyValues(d, value);
 				} else if (dialog?.kind === "delete" && p?.form === "delete" && p.field === "subtasks") {
 					dialog.subtasks = value === "delete";
+				} else if (dialog?.kind === "delete" && p?.form === "delete-series" && p.field === "then") {
+					dialog.stop = value === "stop";
 				} else if (dialog?.kind === "relationType" && (p?.form === "relationType" || p?.form === "relationType-other")) {
 					const d = dialog.draft;
 					const field = String(p.field);
@@ -587,11 +598,14 @@ else if (p.field === "related") {
 				life.setTaskRepeat(data, task.id, { rule: null }, t);
 				return moveTo(task, "settled", c, surface, instance, before);
 			}
-			case "archive":
+			case "archive": {
+				// The open one of a series that repeats as soon as it's settled: archiving it ends the series.
+				const ends = life.endsWithArchive(data, model.findTask(data, rowId()));
 				life.archive(data, rowId(), t);
-				offerUndo(c, `Archived ${name2(rowId())}`, before);
+				offerUndo(c, `Archived ${name2(rowId())}${ends ? " · its series stops here" : ""}`, before);
 				doneWith(c, rowId());
 				return true;
+			}
 			case "unarchive":
 				life.unarchive(data, rowId(), t);
 				return true;
@@ -726,9 +740,10 @@ else if (p.field === "related") {
 				const task = model.findTask(data, dialog.id);
 				const under = dialog.subtasks ? model.descendantsOf(data, task.id).length : 0;
 				const series = task.series && life.occurrencesOf(data, task.series.id).length === 1;
-				const back = life.deleteTask(data, task.id, t, { subtasks: dialog.subtasks });
+				const atOnce = life.endsWithArchive(data, task) && !series;
+				const back = life.deleteTask(data, task.id, t, { subtasks: dialog.subtasks, stop: dialog.stop });
 				const s = back && data.series.find((x) => x.id === task.series?.id);
-				const comes = back && s ? ` · its date comes round: a fresh occurrence ${back.n} appears ${stamp(life.appearsAt(s, back.date), t)}` : "";
+				const comes = back && s ? ` · its date comes round: a fresh occurrence ${back.n} appears ${stamp(life.appearsAt(s, back.date), t)}` : atOnce && dialog.stop ? " · its series stops here" : "";
 				const with_ = `${under ? ` and the ${under === 1 ? "task" : `${under} tasks`} under it` : ""}${series ? `${under ? "," : ""} and its repeat` : ""}`;
 				setDialog(undefined);
 				offerUndo(c, `Deleted ${name2(task.id)}${with_}${comes}`, before);
@@ -783,7 +798,8 @@ else if (p.field === "related") {
 						if (related.some((r) => r.to === undefined || !data.tasks.some((x) => x.id === r.to))) throw new InvalidInput("A related task no longer exists.");
 						const task = model.addTask(data, dialog.draft, t);
 						for (const r of related) model.relate(data, task.id, r.type, r.to!, r.inverse, t);
-						if (dialog.repeat?.rule) life.setTaskRepeat(data, task.id, { ...dialog.repeat, lead: task.due ? dialog.repeat.lead : 0 }, t);
+						if (dialog.repeat?.from === "immediate") life.setTaskRepeat(data, task.id, { from: "immediate", subtasks: dialog.repeat.subtasks }, t);
+						else if (dialog.repeat?.rule) life.setTaskRepeat(data, task.id, { ...dialog.repeat, lead: task.due ? dialog.repeat.lead : 0 }, t);
 						answer = { task: task.id };
 						setDialog(undefined);
 						// Started from a task's Related picker: that task stays selected, now showing the relation.
