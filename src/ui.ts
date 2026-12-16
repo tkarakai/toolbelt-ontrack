@@ -3,7 +3,7 @@
 import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Facts, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
 import { appearsAt, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
-import { labelFilterOptions, leadChoices, leadsReadAs, REPEAT_CHOICES, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
+import { labelFilterOptions, leadChoices, leadsReadAs, REPEAT_AT_ONCE, REPEAT_CHOICES, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
 import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
 
@@ -57,10 +57,9 @@ export function repeatDraft(data?: Data, task?: Task): RepeatDraft {
 /** Whether a draft repeats at all: a rule, or as soon as it's settled. */
 export const draftRepeats = (r: RepeatDraft) => !!r.rule || r.from === "immediate";
 /** The Repeats field's value for a draft: its rule, `immediate`, or null. */
-export const REPEAT_AT_ONCE = "immediate";
+export { REPEAT_AT_ONCE };
 export const repeatValue = (r: RepeatDraft): Recurrence | typeof REPEAT_AT_ONCE | null => (r.from === "immediate" ? REPEAT_AT_ONCE : r.rule);
 /** The Repeats field's choice besides a rule. */
-export const RECURRENCE_CHOICES = [{ value: REPEAT_AT_ONCE, label: "As soon as I settle it", description: "No schedule: settling it makes the next one at once. For lists you keep adding to." }];
 /** Moving the open subtasks on needs settling to say when: on a schedule it falls back to copying them. */
 export const withSubtasksFitting = (r: RepeatDraft): RepeatDraft => (r.from === "schedule" && r.subtasks === "open" ? { ...r, subtasks: "copy" } : r);
 /**

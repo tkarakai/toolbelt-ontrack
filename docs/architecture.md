@@ -54,7 +54,7 @@ groups as pills), `ui.row-dot` (the overdue dot), `ui.pane-buttons` (the drawer'
 `ui.tag-multiple` (the Related field), `ui.heading-note` (the id above the drawer's name),
 `ui.cell-prefix` (the id pill before a task's name), `ui.list-open` (the drawer's relation
 lists), `ui.duration-field` (the Stalling settings), `ui.recurrence-field`
-(the Repeats field), `ui.cell-suffix` (an occurrence's period after its name),
+(the Repeats field), `ui.recurrence-choices` (its As soon as I settle it), `ui.cell-suffix` (an occurrence's period after its name),
 `ui.collapsible-cards`, `ui.card-segments` and `ui.list-rail-dot` (the drawer's relation
 sections: closed until opened, a bar in the header, each row's dot its mark's color),
 `ui.tag-add-only` (the drawer's Related field is only its Add button), `agent.lists` and
@@ -68,10 +68,10 @@ built only for the rows asked for), `ui.section-more` (Older's button) and `ui.c
 (the Related keys take the task catalog's values); see [Long lists](#long-lists). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), and `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before). The package is portable JavaScript, uses SDK 0.27.0 (plugin
+[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), and `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before). The package is portable JavaScript, uses SDK 0.29.0 (plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
-the `recurrence` field and its rule helpers, `ui.cell-suffix`, card `segments`, list `railDot`,
-tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values, declared mode, lists on a row, `unchanged` results) and needs ToolBelt 0.37.0 or newer (`requires.host`; the release tooling probes
+the `recurrence` field, its rule helpers and `choices`, `ui.cell-suffix`, card `segments`, list `railDot`,
+tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values, declared mode, lists on a row, `unchanged` results) and needs ToolBelt 0.39.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Long lists
@@ -499,8 +499,8 @@ on an occurrence saying it's the series' rule), then `repeatFrom`, with `due` `r
 (`copy`/`none`, on a schedule) or `repeatSubtasksSettled` (adding `open`, when it follows settling),
 two fields because the host checks declared options exactly, shown by the facts `scheduled`,
 `onSchedule` and `settles` (`repeatFacts`) (`repeatFields`). The `repeat` value of an immediate
-series is `REPEAT_AT_ONCE` (`"immediate"`), which the plugin maps to `{from: "immediate"}`; once the
-pinned SDK has `ui.recurrence-choices`, the field declares it as a choice (`RECURRENCE_CHOICES`); the Due field on an occurrence says whether it moves the schedule (`dueNote`). The
+series is `REPEAT_AT_ONCE` (`"immediate"`), which the plugin maps to `{from: "immediate"}`; the field
+declares it as a choice (`RECURRENCE_CHOICES`, capability `ui.recurrence-choices`); the Due field on an occurrence says whether it moves the schedule (`dueNote`). The
 `series` card (`seriesCard`) has a `list` of occurrences (`rel:<id>` items, `number` `3.`,
 `occurrenceMeta` as meta: the date made for, and the due date when it moved; this one `current`
 (ToolBelt fills its dot on the section's line) and bold; `open` goes there, and does nothing

@@ -15,10 +15,16 @@
 // One id has one meaning: an action asks first always or never. The label editor's Save asks only
 // when tasks would lose a value, so it is two actions (`save-label`, `save-label-losing`) and the
 // dialog's facts say which one finishes it.
-import { declarePlugin, type ActionDefinition, type Facts, type VocabularyEntry } from "@toolbelt/sdk";
+import { declarePlugin, type ActionDefinition, type RecurrenceChoice, type Facts, type VocabularyEntry } from "@toolbelt/sdk";
 import { DUE, DUE_BUCKETS, filterValues, labelFilterId, NO_VALUE, STATUS, STATUS_LABELS, YES, type StatusValue } from "./display";
 import { homeOf, STATES } from "./lifecycle";
 import { calledFrom, readsBothWays, takesOne, type Data, type Label, type RelationType, type SubtaskMode, type Task, type TaskState } from "./model";
+
+/** The Repeats value of a series that repeats as soon as it's settled: a choice, not a rule. */
+export const REPEAT_AT_ONCE = "immediate";
+export const RECURRENCE_CHOICES: RecurrenceChoice[] = [
+	{ value: REPEAT_AT_ONCE, label: "As soon as I settle it", description: "No schedule: settling it makes the next one at once. For lists you keep adding to." },
+];
 
 /** The Schedule menu's times (`snoozeChoices` in lifecycle.ts offers those still ahead). */
 export const SNOOZE_CHOICE_IDS = ["3h", "evening", "tomorrow", "monday"] as const;
@@ -442,7 +448,7 @@ export const ui = declarePlugin({
 				// Its label says Overdue once it is.
 				due: { label: "{due}", type: "datetime", describe: "Its due date; a date alone is due at the end of that day." },
 				warnBefore: { label: "Warn", type: "duration", none: "Automatic", when: { warns: true }, describe: "How long before its due date it turns amber; null for automatic." },
-				repeat: { label: "Repeats", type: "recurrence", none: "Doesn't repeat" },
+				repeat: { label: "Repeats", type: "recurrence", none: "Doesn't repeat", choices: RECURRENCE_CHOICES },
 				repeatFrom: { label: "Next one", type: "select", options: REPEAT_FROM, when: { scheduled: true } },
 				repeatLead: { label: "Appears", type: "select", options: { vocabulary: "appears" }, when: { repeats: true, appears: true } },
 				repeatSubtasks: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS, when: { onSchedule: true }, describe: "On a schedule: copy (fresh) or none." },
@@ -459,7 +465,7 @@ export const ui = declarePlugin({
 				name: { label: "Name", type: "text", describe: KEPT_AS_A_TASK },
 				state: { label: "Workflow", type: "select", options: NEW_STATES, describe: "Where it starts: the Inbox unless said otherwise." },
 				due: { label: "Due", type: "datetime" },
-				repeat: { label: "Repeats", type: "recurrence", none: "Doesn't repeat" },
+				repeat: { label: "Repeats", type: "recurrence", none: "Doesn't repeat", choices: RECURRENCE_CHOICES },
 				repeatFrom: { label: "Next one", type: "select", options: REPEAT_FROM, when: { scheduled: true } },
 				repeatLead: { label: "Appears", type: "select", options: { vocabulary: "appears" }, when: { appears: true } },
 				repeatSubtasks: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS, when: { onSchedule: true }, describe: "On a schedule: copy (fresh) or none." },

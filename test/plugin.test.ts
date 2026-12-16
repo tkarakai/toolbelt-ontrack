@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { PERSON, type Node, type PluginMessage, type Recurrence } from "@toolbelt/sdk";
 import { fakeHost } from "@toolbelt/sdk/testing";
 import { normalizeFilters } from "../src/display";
-import { addTask, seed, type Data } from "../src/model";
+import { addTask, relate, seed, type Data } from "../src/model";
 import { ui } from "../src/declared";
 import { ontrack } from "../src/plugin";
 import { friendlyDue, occurrenceDate, STATE_ICONS, underChoices } from "../src/ui";
@@ -364,6 +364,52 @@ test("a repeating task: set in the drawer, its series shown on every occurrence,
 	await event("delete-task", { dialog: "delete" });
 	expect(saved.at(-1)!.series).toEqual([]);
 	expect(toasts().at(-1).text).toBe("Deleted #1 and its repeat");
+});
+
+test("repeating as soon as it's settled: picked in Repeats, settling makes the next with the open items, archiving stops it, Delete asks", async () => {
+	const d = seed();
+	const list = addTask(d, { name: "Groceries", due: "", desc: "", labels: {} }, START).id;
+	for (const name of ["Milk", "Olive oil", "Dish soap"]) relate(d, addTask(d, { name, due: "", desc: "", labels: {} }, START).id, "parent", list, false, START);
+	const { saved, event } = await start(d);
+	const field = (id: string, row = "1") => paneNode(row, "task").fields.find((f: any) => f.id === id);
+	const task = (id: number) => saved.at(-1)!.tasks.find((t) => t.id === id)!;
+	const series = () => saved.at(-1)!.series[0]!;
+	await event("accept", { rowId: "1" });
+	// The choice is offered above the rules and picked by its value.
+	expect(field("repeat").choices).toEqual([expect.objectContaining({ value: "immediate", label: "As soon as I settle it" })]);
+	await event("field", { form: "task", field: "repeat", value: "immediate", rowId: "1" });
+	expect(series()).toMatchObject({ from: "immediate", subtasks: "open", last: 1 });
+	expect(series().rule).toBeUndefined();
+	expect(field("repeat").value).toBe("immediate");
+	// No schedule: Repeats from and Appears don't show; Subtasks offers moving the open ones.
+	expect([field("repeatFrom"), field("repeatLead"), field("repeatSubtasks")]).toEqual([undefined, undefined, undefined]);
+	expect(field("repeatSubtasksSettled")).toMatchObject({ value: "open" });
+	expect(field("repeatSubtasksSettled").options.map((o: any) => o.value)).toEqual(["copy", "none", "open"]);
+	const row = (id: string) => rows().find((r) => r.id === id);
+	expect(row("1").cells.name.suffix).toMatchObject({ text: "No. 1", icon: "repeat" });
+	// Milk is bought; settling the list makes No. 2 with what's left on it.
+	await event("settle", { rowId: "2" });
+	await event("settle", { rowId: "1" });
+	expect(task(5)).toMatchObject({ name: "Groceries", state: "todo", series: { id: 1, n: 2 } });
+	expect(task(5).unread).toBeFalsy();
+	expect(toasts().at(-1).text).toBe("Settled #1 · Groceries No. 2 is ready in To do, with Olive oil and Dish soap");
+	expect(row("5").cells.name.suffix).toMatchObject({ text: "No. 2" });
+	expect(paneNode("5", "series").description).toContain("No. 2");
+	// Undo takes back both: No. 2 goes and No. 1 is open again.
+	await event("undo", undoPayload());
+	expect(saved.at(-1)!.tasks.map((t) => t.id)).not.toContain(5);
+	expect(task(1).state).toBe("todo");
+	await event("settle", { rowId: "1" });
+	// Deleting the open one asks what then.
+	await event("delete", { rowId: "5" });
+	const dialog = tree("screen:tasks").dialog;
+	const then = dialog.children.flatMap((n: any) => n.fields ?? []).find((f: any) => f.id === "then");
+	expect(then).toMatchObject({ value: "fresh", appearance: "cards" });
+	await event("dialog-close", { dialog: "delete" });
+	// Archiving the open one stops the series.
+	await event("archive", { rowId: "5" });
+	expect(series().ended).toBeDefined();
+	expect(toasts().at(-1).text).toContain("its series stops here");
 });
 
 test("a long series lists a window around the occurrence shown; Show all lists every one, in this view only", async () => {
