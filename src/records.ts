@@ -9,7 +9,6 @@ import { STATUS_LABELS } from "./display";
 import * as life from "./lifecycle";
 import * as model from "./model";
 import { InvalidInput, type Data, type Label, type Task } from "./model";
-import { describeRecurrence } from "@toolbelt/sdk";
 import { relationLimits, stamp, stateLabel } from "./ui";
 
 /** A label's settings a record can put back, in the order they're reported. */
@@ -56,7 +55,7 @@ export function dueText(due: string | undefined): string {
 function repeatText(data: Data, task: Task): string {
 	const s = life.seriesOf(data, task);
 	if (!s) return "Doesn't repeat";
-	return [describeRecurrence(s.rule), s.from === "settled" ? "after the last one is settled" : undefined, s.due && s.lead ? `appears ${life.span(s.lead * 60_000)} early` : undefined, s.subtasks === "none" ? "starts without subtasks" : undefined].filter(Boolean).join(" · ");
+	return [life.repeatWords(s), s.from === "settled" ? "after the last one is settled" : undefined, s.due && s.lead ? `appears ${life.span(s.lead * 60_000)} early` : undefined, s.subtasks === "none" ? "starts without subtasks" : s.subtasks === "open" ? "moves open subtasks on" : undefined].filter(Boolean).join(" · ");
 }
 
 /** A task's value of a label as the person reads it: the text, "Yes", or "—". */

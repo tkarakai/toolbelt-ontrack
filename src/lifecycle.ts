@@ -6,7 +6,7 @@
 // sending the agent a message, Done for now is the agent finishing its turn. Time and relations
 // mark tasks unread, and only a hidden task moves when time comes, to its home: To do once you
 // accepted it, else the Inbox. Time stalls a task left untouched; nothing settles a task but you.
-import { isRecurrence, type Recurrence } from "@toolbelt/sdk";
+import { describeRecurrence, isRecurrence, type Recurrence } from "@toolbelt/sdk";
 import { addTask, addUpdate, CADENCE_UNITS, MAX_STALL_MINUTES, deleteTask as dropTask, descendantsOf, dueAt, findTask, InvalidInput, parentOf, repeatingIn, ruleDateAfter, shiftDate, type Cadence, type Data, type Order, type Series, type StallSettings, type Task, type TaskState, type Watch } from "./model";
 
 export const ME = "me";
@@ -244,6 +244,7 @@ export function transition(data: Data, id: number, to: TaskState, opts: Transiti
 			task.settledAt = now;
 			delete task.watch;
 			markRead(task);
+			rememberSpot(data, task);
 			for (const key of ARRANGED) data.order[key] = without(data.order[key], id);
 			afterSettle(data, task, now);
 			break;
@@ -251,6 +252,7 @@ export function transition(data: Data, id: number, to: TaskState, opts: Transiti
 	// Taking it on: To do, Working on, Stalled and Watching mean you accepted it.
 	if (to === "todo" || to === "working" || to === "stalled" || to === "watching") task.accepted = true;
 	touch(task, now);
+	if (from === "settled") giveBack(data, task, now);
 }
 
 // ── flags and order ─────────────────────────────────────────────────────
@@ -270,6 +272,16 @@ export function archive(data: Data, id: number, now: number) {
 	delete task.cameBack;
 	markRead(task);
 	touch(task, now);
+	if (endsWithArchive(data, task)) seriesOf(data, task)!.ended = task.series!.date.slice(0, 10);
+}
+
+/**
+ * Whether archiving `task` ends its series: it's the open newest occurrence of one that repeats as
+ * soon as it's settled, which only settling it would go on from.
+ */
+export function endsWithArchive(data: Data, task: Task): boolean {
+	const s = seriesOf(data, task);
+	return !!s && s.from === "immediate" && !s.ended && task.state !== "settled" && newestOf(data, s.id) === task;
 }
 
 export function unarchive(data: Data, id: number, now: number) {
@@ -831,14 +843,21 @@ const pattern = (rule: Recurrence) => {
  */
 export type Upcoming = { next: string } | { waiting: Task } | { ended: true };
 export function upcoming(data: Data, s: Series, now: number): Upcoming {
+	if (s.from === "immediate") return s.ended ? { ended: true } : { waiting: newestOf(data, s.id) };
 	if (s.next) return { next: s.next };
 	if (s.from === "settled") {
 		const newest = newestOf(data, s.id);
 		const day = `${localStamp(now, false)}${s.anchor.slice(10)}`;
-		if (newest.state !== "settled" && ruleDateAfter(s.rule, day, s.last, day)) return { waiting: newest };
+		if (newest.state !== "settled" && ruleDateAfter(ruleOf(s), day, s.last, day)) return { waiting: newest };
 	}
 	return { ended: true };
 }
+
+/** How a series repeats, in words: its rule ("Every week"), or "As soon as it's settled". */
+export const repeatWords = (s: Pick<Series, "rule">): string => (s.rule ? describeRecurrence(s.rule) : "As soon as it's settled");
+
+/** A scheduled series' rule (every series but an `immediate` one has one). */
+export const ruleOf = (s: Series): Recurrence => s.rule ?? fail("It repeats as soon as it's settled, not on a schedule.");
 
 /**
  * The first day of the period `interval` periods after the one `day` is in (days; weeks from
@@ -862,14 +881,16 @@ export function periodAfter(rule: Recurrence, day: string): string {
  * `interval` periods after the one the newest occurrence was settled in (none while it's open).
  */
 function planNext(data: Data, s: Series, now: number) {
+	if (s.from === "immediate") return void delete s.next;
+	const rule = ruleOf(s);
 	const newest = newestOf(data, s.id);
 	const today = localStamp(now, false);
 	let next: string | undefined;
-	if (s.from === "schedule") next = ruleDateAfter(s.rule, s.anchor, s.last, newest.series!.date, today);
+	if (s.from === "schedule") next = ruleDateAfter(rule, s.anchor, s.last, newest.series!.date, today);
 	else if (newest.state === "settled") {
 		const day = `${localStamp(newest.settledAt ?? now, false)}${s.anchor.slice(10)}`;
-		const from = periodAfter(s.rule, day);
-		next = ruleDateAfter(s.rule, day, s.last, day, from > today ? from : today);
+		const from = periodAfter(rule, day);
+		next = ruleDateAfter(rule, day, s.last, day, from > today ? from : today);
 	}
 	if (next) s.next = next;
 	else delete s.next;
@@ -897,15 +918,29 @@ function copySubtasks(data: Data, from: number, to: number, shift: number, reaso
 }
 
 /**
- * The series' occurrence on its next date: a fresh copy of its newest occurrence (name,
- * description, labels, parent, and its subtasks, fresh, unless the series starts each one
- * without), due on that date when the series is, in
- * To do and unread. The next date moves on: the schedule's following date (even one already
- * past, so none is skipped), or, counting from settling, none until this one is settled.
+ * The newest one's open subtasks (not settled, not archived) move under `to`, keeping everything
+ * they have: what you didn't buy goes on the next list. Returns them.
+ */
+function moveOpenSubtasks(data: Data, from: number, to: number, now: number): number[] {
+	const open = data.tasks.filter((t) => !t.archived && t.state !== "settled" && parentOf(data, t.id) === from);
+	for (const t of open) {
+		for (const r of t.relations) if (r.type === "parent" && r.task === from) r.task = to;
+		t.updated = now;
+	}
+	return open.map((t) => t.id);
+}
+
+/**
+ * The series' next occurrence: a fresh copy of its newest occurrence (name, description, labels,
+ * parent, and its subtasks: fresh, none, or its open ones moved over, as the series says), due on
+ * its date when the series is, in To do and unread. Its date is the next one's, or today for a
+ * series that makes it as soon as the newest is settled. The next date moves on: the schedule's
+ * following date (even one already past, so none is skipped), or, counting from settling, none
+ * until this one is settled.
  */
 function makeOccurrence(data: Data, s: Series, now: number): Task {
 	const from = newestOf(data, s.id);
-	const date = s.next!;
+	const date = s.next ?? localStamp(now, false);
 	const n = s.last + 1;
 	const reason = `Repeats · occurrence ${n}`;
 	const copy = freshCopy(data, from, s.due ? date : undefined, reason, now);
@@ -913,11 +948,73 @@ function makeOccurrence(data: Data, s: Series, now: number): Task {
 	s.last = n;
 	const parent = parentOf(data, from.id);
 	if (parent !== undefined) copy.relations.push({ task: parent, type: "parent" });
-	if (s.subtasks !== "none") copySubtasks(data, from.id, copy.id, dayNumber(date) - dayNumber(from.series!.date), reason, now);
-	const next = s.from === "schedule" ? ruleDateAfter(s.rule, s.anchor, s.last, date) : undefined;
+	delete s.moved;
+	const moved = s.subtasks === "open" ? moveOpenSubtasks(data, from.id, copy.id, now) : [];
+	if (moved.length) s.moved = moved;
+	if (s.subtasks === undefined) copySubtasks(data, from.id, copy.id, dayNumber(date) - dayNumber(from.series!.date), reason, now);
+	const next = s.from === "schedule" ? ruleDateAfter(ruleOf(s), s.anchor, s.last, date) : undefined;
 	if (next) s.next = next;
 	else delete s.next;
 	return copy;
+}
+
+/**
+ * Where a settled occurrence stood in To do, by series, until its series makes the next one (in
+ * the same change): the next takes its place. Not stored: after a restart it goes on top.
+ */
+const spots = new Map<number, number | null>();
+function rememberSpot(data: Data, task: Task) {
+	const s = seriesOf(data, task);
+	if (!s || s.from !== "immediate") return;
+	const at = data.order.todo.indexOf(task.id);
+	if (at < 0) spots.delete(s.id);
+	else spots.set(s.id, data.order.todo[at + 1] ?? null);
+}
+
+/**
+ * The next occurrence of a series that repeats as soon as it's settled, made now its newest is:
+ * read (settling it made it), where the settled one stood in To do or on top.
+ */
+function makeAtOnce(data: Data, s: Series, now: number): Task {
+	const made = makeOccurrence(data, s, now);
+	markRead(made);
+	const before = spots.get(s.id);
+	spots.delete(s.id);
+	if (before !== undefined && (before === null || data.order.todo.includes(before))) place(data, "todo", made.id, before);
+	return made;
+}
+
+/** Whether a series makes its next occurrence now: it repeats as soon as it's settled, goes on, and its newest is settled. */
+const settledAndGoesOn = (data: Data, s: Series) => s.from === "immediate" && !s.ended && newestOf(data, s.id).state === "settled";
+
+/**
+ * Whether the newest occurrence of a series that repeats as soon as it's settled is still as it was
+ * made: in To do, never worked on, no update, its name, description and labels the ones before
+ * it has, nothing under it or related to it but the subtasks it took over, each still open.
+ */
+function asMade(data: Data, s: Series, newest: Task, before: Task): boolean {
+	const moved = s.moved ?? [];
+	if (newest.archived || newest.state !== "todo" || newest.sessions.length || newest.updates.length) return false;
+	if (newest.name !== before.name || newest.desc !== before.desc || JSON.stringify(newest.labels) !== JSON.stringify(before.labels)) return false;
+	if (newest.relations.some((r) => r.type !== "parent")) return false;
+	return data.tasks.every((t) => t.id === newest.id || !t.relations.some((r) => r.task === newest.id) || (moved.includes(t.id) && !t.archived && t.state !== "settled"));
+}
+
+/**
+ * Reopening the occurrence before the newest of a series that repeats as soon as it's settled,
+ * while the newest is untouched, takes the newest away and gives its subtasks back: settled too
+ * early. The series takes its number back.
+ */
+function giveBack(data: Data, task: Task, now: number) {
+	const s = seriesOf(data, task);
+	if (!s || s.from !== "immediate") return;
+	const all = occurrencesOf(data, s.id);
+	const newest = all.at(-1)!;
+	if (all.at(-2) !== task || !asMade(data, s, newest, task)) return;
+	for (const id of s.moved ?? []) for (const r of data.tasks.find((t) => t.id === id)?.relations ?? []) if (r.type === "parent" && r.task === newest.id) r.task = task.id;
+	dropTask(data, newest.id, now);
+	s.last = task.series!.n;
+	delete s.moved;
 }
 
 /**
@@ -929,9 +1026,14 @@ function makeOccurrence(data: Data, s: Series, now: number): Task {
 export function extendSeries(data: Data, now: number): number[] {
 	const made: number[] = [];
 	for (const s of data.series) {
+		if (s.from === "immediate") {
+			if (settledAndGoesOn(data, s)) made.push(makeAtOnce(data, s, now).id);
+			continue;
+		}
 		if (s.from === "settled" && !s.next) planNext(data, s, now);
 		while (s.next && appearsAt(s, s.next) <= now && made.length < 1_000) made.push(makeOccurrence(data, s, now).id);
 	}
+	spots.clear();
 	return made;
 }
 
@@ -943,7 +1045,7 @@ export function extendSeries(data: Data, now: number): number[] {
 export function makeNextNow(data: Data, id: number, now: number): Task {
 	const s = seriesOf(data, findTask(data, id)) ?? fail("It isn't repeating.");
 	const u = upcoming(data, s, now);
-	if ("waiting" in u) fail(`The next one is dated when you settle #${u.waiting.id}.`);
+	if ("waiting" in u) fail(s.from === "immediate" ? `The next one comes as soon as you settle #${u.waiting.id}.` : `The next one is dated when you settle #${u.waiting.id}.`);
 	if ("ended" in u) fail("Its series has nothing more to come.");
 	const made = makeOccurrence(data, s, now);
 	markRead(made);
@@ -958,7 +1060,7 @@ export function makeNextNow(data: Data, id: number, now: number): Task {
  */
 export function itsTime(data: Data, task: Task, now: number): number | undefined {
 	const s = seriesOf(data, task);
-	if (!s || task.series!.n === 1 || refusal(task, "snoozed")) return undefined;
+	if (!s || s.from === "immediate" || task.series!.n === 1 || refusal(task, "snoozed")) return undefined;
 	const at = appearsAt(s, task.series!.date);
 	return at > now && !(task.state === "snoozed" && task.snoozedUntil === at) ? at : undefined;
 }
@@ -981,7 +1083,7 @@ export function scheduleForItsTime(data: Data, id: number, now: number): number 
  */
 export function freesItsDate(data: Data, task: Task, now: number): boolean {
 	const s = seriesOf(data, task);
-	if (!s) return false;
+	if (!s || s.from === "immediate") return false;
 	const all = occurrencesOf(data, s.id);
 	return all.length > 1 && all.at(-1) === task && appearsAt(s, task.series!.date) > now;
 }
@@ -994,18 +1096,23 @@ export function freesItsDate(data: Data, task: Task, now: number): boolean {
  * occurrence to come then, `{ n, date }`. `subtasks`: every task under it goes too, at every
  * level; otherwise its own subtasks stay, without a parent, and theirs stay under them.
  */
-export function deleteTask(data: Data, id: number, now: number, opts: { subtasks?: boolean } = {}): { n: number; date: string } | undefined {
+export function deleteTask(data: Data, id: number, now: number, opts: { subtasks?: boolean; stop?: boolean } = {}): { n: number; date: string } | undefined {
 	const task = findTask(data, id);
+	// The open newest one of a series that repeats as soon as it's settled: a fresh one takes its
+	// place (made once the change is done, from the newest left), or with `stop` it ends there.
+	const atOnce = endsWithArchive(data, task) && occurrencesOf(data, task.series!.id).length > 1 ? seriesOf(data, task) : undefined;
 	const s = freesItsDate(data, task, now) ? seriesOf(data, task) : undefined;
 	// One under it may repeat (a repeating task has no repeating one above or below it): each goes
 	// as Delete takes it alone, so a series ends with its last occurrence, or its date comes round.
 	if (opts.subtasks) for (const { task: under } of descendantsOf(data, id).reverse()) deleteTask(data, under.id, now);
 	dropTask(data, id, now);
+	if (atOnce && opts.stop) atOnce.ended = newestOf(data, atOnce.id).series!.date.slice(0, 10);
+	if (atOnce) delete atOnce.moved;
 	if (!s) return undefined;
 	s.last = newestOf(data, s.id).series!.n;
 	planNext(data, s, now);
 	for (let i = 0; s.from === "schedule" && s.next && appearsAt(s, s.next) <= now && i < 1_000; i++) {
-		const next = ruleDateAfter(s.rule, s.anchor, s.last, s.next);
+		const next = ruleDateAfter(ruleOf(s), s.anchor, s.last, s.next);
 		if (next) s.next = next;
 		else delete s.next;
 	}
@@ -1013,10 +1120,19 @@ export function deleteTask(data: Data, id: number, now: number, opts: { subtasks
 }
 
 /**
- * What the repeat fields change: the rule (null stops it), what it counts from, how early
- * occurrences appear, and whether they copy the newest one's subtasks.
+ * What the repeat fields change: the rule (null stops it), what it counts from (`immediate`:
+ * as soon as the newest is settled, without a rule), how early occurrences appear, and what
+ * becomes of the newest one's subtasks (copied fresh, none, or its open ones moved over).
  */
-export type RepeatInput = { rule?: Recurrence | null; from?: Series["from"]; lead?: number; subtasks?: "copy" | "none" };
+export type RepeatInput = { rule?: Recurrence | null; from?: Series["from"]; lead?: number; subtasks?: "copy" | "none" | "open" };
+export const REPEAT_SUBTASKS = ["copy", "none", "open"] as const;
+
+/** Keeps the series' subtasks choice: copying is the default, so it isn't stored; moving open ones on needs settling to count from. */
+function setSubtasks(s: Series, choice: RepeatInput["subtasks"]) {
+	if (choice === "copy") delete s.subtasks;
+	else if (choice) s.subtasks = choice;
+	if (s.subtasks === "open" && s.from === "schedule") delete s.subtasks;
+}
 
 /** The longest lead: occurrences appear at most a year early. */
 export const MAX_LEAD = 366 * 1440;
@@ -1040,21 +1156,34 @@ const shortDate = (date: string) => {
 export function setTaskRepeat(data: Data, id: number, input: RepeatInput, now: number) {
 	const task = findTask(data, id);
 	if (input.rule !== undefined && input.rule !== null && !isRecurrence(input.rule)) fail("That isn't a rule OnTrack can repeat by.");
-	if (input.from !== undefined && input.from !== "schedule" && input.from !== "settled") fail("Count from the schedule or from settling.");
+	if (input.from !== undefined && input.from !== "schedule" && input.from !== "settled" && input.from !== "immediate") fail("Count from the schedule or from settling, or repeat as soon as it's settled.");
 	if (input.lead !== undefined && !(Number.isInteger(input.lead) && input.lead >= 0 && input.lead <= MAX_LEAD)) fail("Occurrences appear on their date or up to a year early.");
-	if (input.subtasks !== undefined && input.subtasks !== "copy" && input.subtasks !== "none") fail("Copy the subtasks to each occurrence, or start each one without.");
+	if (input.subtasks !== undefined && !(REPEAT_SUBTASKS as readonly string[]).includes(input.subtasks)) fail("Copy all subtasks fresh, have no subtasks, or move the open ones only.");
+	// A rule given with as soon as it's settled would mean two things: that choice has no rule.
+	const atOnce = input.from === "immediate" && input.rule !== null;
 	const s = seriesOf(data, task);
+	if (input.subtasks === "open" && (input.from ?? (atOnce ? "immediate" : s?.from ?? "schedule")) === "schedule") fail("Moving the open subtasks on needs the next one to follow settling: pick After I settle the last one, or As soon as I settle it.");
 	if (!s) {
 		if (input.rule === null) return;
-		const rule = input.rule ?? fail("Choose how it repeats first.");
 		const clash = repeatingIn(data, parentOf(data, id) ?? id, "above") ?? repeatingIn(data, id, "below");
 		if (clash) fail(`#${clash.id} repeats already: subtasks repeat with their parent, so one can't sit under the other.`);
+		if (atOnce) {
+			// No dates: it's dated today, and the next is made when it's settled. A list starts moving what's left open on.
+			const date = localStamp(now, false);
+			const series: Series = { id: data.nextSeriesId++, from: "immediate", due: false, lead: 0, anchor: date, last: 1 };
+			setSubtasks(series, input.subtasks ?? "open");
+			data.series.push(series);
+			task.series = { id: series.id, n: 1, date };
+			task.updated = now;
+			return;
+		}
+		const rule = input.rule ?? fail("Choose how it repeats first.");
 		const due = !!task.due;
 		const date = task.due ?? (task.state === "snoozed" && task.snoozedUntil ? localStamp(task.snoozedUntil, true) : localStamp(now, false));
 		if (rule.until && rule.until < date.slice(0, 10)) fail(`It would end before this task's date, ${shortDate(date)}.`);
 		const early = due && task.state === "snoozed" && task.snoozedUntil ? Math.max(0, Math.round((startOf(task.due!) - task.snoozedUntil) / MINUTE)) : 0;
 		const series: Series = { id: data.nextSeriesId++, rule, from: input.from ?? "schedule", due, lead: due ? (input.lead ?? Math.min(early, MAX_LEAD)) : 0, anchor: date, last: 1 };
-		if (input.subtasks === "none") series.subtasks = "none";
+		setSubtasks(series, input.subtasks);
 		data.series.push(series);
 		task.series = { id: series.id, n: 1, date };
 		task.updated = now;
@@ -1070,21 +1199,38 @@ export function setTaskRepeat(data: Data, id: number, input: RepeatInput, now: n
 			data.series = data.series.filter((x) => x !== s);
 			return;
 		}
-		const { count: _count, ...rule } = s.rule;
-		s.rule = { ...rule, until: newest.series!.date.slice(0, 10) };
+		if (s.from === "immediate") s.ended = newest.series!.date.slice(0, 10);
+		else {
+			const { count: _count, ...rule } = ruleOf(s);
+			s.rule = { ...rule, until: newest.series!.date.slice(0, 10) };
+		}
 		delete s.next;
+		return;
+	}
+	if (atOnce) {
+		// No schedule from here on: the next comes when the newest is settled (at once, when it is).
+		delete s.rule;
+		delete s.next;
+		delete s.ended;
+		s.from = "immediate";
+		s.due = false;
+		s.lead = 0;
+		setSubtasks(s, input.subtasks);
+		task.updated = now;
 		return;
 	}
 	if (input.rule) {
 		if (input.rule.count !== undefined && input.rule.count < s.last) fail(`It already has occurrence ${s.last}: it can end after ${s.last} at the earliest.`);
 		if (input.rule.until && input.rule.until < newest.series!.date.slice(0, 10)) fail(`Its newest occurrence, #${newest.id}, is on ${shortDate(newest.series!.date)}: it can't end before that.`);
-		if (pattern(input.rule) !== pattern(s.rule)) s.anchor = newest.series!.date;
+		// From as soon as it's settled to a schedule: the rule counts from the newest, nothing made for the time before.
+		if (!s.rule || pattern(input.rule) !== pattern(s.rule)) s.anchor = newest.series!.date;
 		s.rule = input.rule;
+		delete s.ended;
+		if (s.from === "immediate") s.from = input.from === "settled" ? "settled" : "schedule";
 	}
-	if (input.from !== undefined) s.from = input.from;
+	if (input.from !== undefined && s.rule) s.from = input.from;
 	if (input.lead !== undefined) s.lead = s.due ? input.lead : 0;
-	if (input.subtasks === "none") s.subtasks = "none";
-	else if (input.subtasks === "copy") delete s.subtasks;
+	setSubtasks(s, input.subtasks);
 	task.updated = now;
 	planNext(data, s, now);
 }
@@ -1097,7 +1243,7 @@ export function setTaskRepeat(data: Data, id: number, input: RepeatInput, now: n
 export function followDue(data: Data, id: number, now: number) {
 	const task = findTask(data, id);
 	const s = seriesOf(data, task);
-	if (!s || s.last !== 1 || task.series!.n !== 1) return;
+	if (!s || s.from === "immediate" || s.last !== 1 || task.series!.n !== 1) return;
 	s.due = !!task.due;
 	if (!s.due) s.lead = 0;
 	if (task.due && task.due !== task.series!.date) task.series!.date = s.anchor = task.due;

@@ -3,7 +3,7 @@
 import { HUES, isLocalDate, isRecurrence, leastUsedHue, occurrences, type Hue, type Recurrence } from "@toolbelt/sdk";
 import { defaultFilters, normalizeFilters, type FilterSetting } from "./display";
 
-export const SCHEMA = 13;
+export const SCHEMA = 14;
 
 export type LabelType = "string" | "bool";
 
@@ -148,26 +148,32 @@ export type Watch = {
  * A repeating task: the one rule its occurrences share, and what comes next. Each occurrence is a
  * task of its own that names its series (`Task.series`); the series holds the rule, so every
  * occurrence shows and edits the same one. A series always has at least one occurrence: it goes
- * with its last.
+ * with its last. One made `immediate` has no rule: settling its newest occurrence makes the next
+ * at once (a shopping list), so exactly one is open while it goes on.
  */
 export type Series = {
 	id: number;
 	/**
 	 * When it repeats (the SDK's `Recurrence`, an iCalendar RRULE subset on local dates). `until`
-	 * ends it on a date; `count` after that many occurrences, counted by number.
+	 * ends it on a date; `count` after that many occurrences, counted by number. Every series has
+	 * one but an `immediate` one, which has none.
 	 */
-	rule: Recurrence;
-	/** Count from the schedule, or from when its newest occurrence is settled ("3 months after I replace it"). */
-	from: "schedule" | "settled";
+	rule?: Recurrence;
+	/**
+	 * Count from the schedule, from when its newest occurrence is settled ("3 months after I
+	 * replace it"), or make the next the moment the newest is settled (`immediate`, without a rule).
+	 */
+	from: "schedule" | "settled" | "immediate";
 	/** Occurrences are due on their date; without, the date is only when they appear. */
 	due: boolean;
 	/** Minutes before its date an occurrence appears (with `due`; 0: on its date). */
 	lead: number;
 	/**
-	 * `none`: each occurrence starts without subtasks (a shopping list); absent: each copies the
-	 * newest one's, fresh. Optional, so data from before it reads as copying (no schema change).
+	 * `none`: each occurrence starts without subtasks; `open`: the newest one's open subtasks move
+	 * to the next (counting from settling only: what you didn't buy goes on the next list); absent:
+	 * each copies the newest one's, fresh.
 	 */
-	subtasks?: "none";
+	subtasks?: "none" | "open";
 	/**
 	 * The local date (maybe with a time, which every occurrence keeps) the schedule counts from:
 	 * occurrence 1's, or the newest one's when the rule's pattern last changed.
@@ -181,6 +187,16 @@ export type Series = {
 	next?: string;
 	/** The number its newest occurrence got. Numbers are never reused, so a deleted one leaves a gap. */
 	last: number;
+	/**
+	 * An `immediate` series stopped: the date of its newest occurrence then (a rule ends with
+	 * `until` instead). Settling makes nothing while it's set.
+	 */
+	ended?: string;
+	/**
+	 * The open subtasks the newest occurrence took from the one before when it was made: while it's
+	 * untouched, reopening that one gives them back and takes the newest away.
+	 */
+	moved?: number[];
 };
 
 /**
@@ -1147,8 +1163,8 @@ function validSeries(v: Series): boolean {
 		!!v &&
 		typeof v === "object" &&
 		Number.isInteger(v.id) &&
-		isRecurrence(v.rule) &&
-		(v.from === "schedule" || v.from === "settled") &&
+		(v.from === "immediate" ? v.rule === undefined && !v.due && v.lead === 0 && v.next === undefined && (v.ended === undefined || isLocalDate(v.ended, false)) : (v.from === "schedule" || v.from === "settled") && isRecurrence(v.rule) && v.ended === undefined) &&
+		(v.moved === undefined || (Array.isArray(v.moved) && v.moved.every((m) => Number.isInteger(m)))) &&
 		typeof v.due === "boolean" &&
 		Number.isInteger(v.lead) &&
 		v.lead >= 0 &&
@@ -1175,7 +1191,8 @@ function checkSeries(d: Data) {
 		numbers.add(`${o.id}:${o.n}`);
 	}
 	d.series = d.series.filter((s) => d.tasks.some((t) => t.series?.id === s.id));
-	for (const s of d.series) if (s.subtasks !== undefined && s.subtasks !== "none") delete s.subtasks;
+	// Moving open subtasks on needs settling to count from.
+	for (const s of d.series) if (s.subtasks !== undefined && s.subtasks !== "none" && !(s.subtasks === "open" && s.from !== "schedule")) delete s.subtasks;
 }
 
 /** Checks a parsed data file's shape, so a damaged file fails loudly instead of half-loading. */
@@ -1404,12 +1421,12 @@ export function upgrade10to11(old: any): any {
 			members.set(t.id, id);
 			t.series = { id, n, date: t.repeat.date };
 		}
-		const s: Series = { id, rule: r.rule, from: r.from, due: r.due, lead: r.lead, anchor: r.anchor, last: n };
 		const broken = r.next !== undefined || r.ended;
-		if (broken) s.rule = { ...r.rule, until: r.date.slice(0, 10) };
-		if (broken && s.rule.count !== undefined) delete s.rule.count;
+		const rule: Recurrence = broken ? { ...r.rule, until: r.date.slice(0, 10) } : r.rule;
+		if (broken && rule.count !== undefined) delete rule.count;
+		const s: Series = { id, rule, from: r.from, due: r.due, lead: r.lead, anchor: r.anchor, last: n };
 		if (!broken && r.from === "schedule") {
-			const next = ruleDateAfter(s.rule, s.anchor, s.last, r.date);
+			const next = ruleDateAfter(rule, s.anchor, s.last, r.date);
 			if (next) s.next = next;
 		}
 		series.push(s);
@@ -1445,12 +1462,22 @@ export const oldParentNames = (old: any) => Array.isArray(old?.relationTypes) &&
  * Children; renamed by hand it keeps its names (a Child side still reads Children). It takes one
  * Parent, as before; every other type stays unlimited.
  */
-export function upgrade12to13(old: any): Data {
+export function upgrade12to13(old: any): Omit<Data, "schema"> & { schema: 13 } {
 	if (!old || old.schema !== 12 || !Array.isArray(old.relationTypes)) fail("Expected schema 12 data.");
 	const relationTypes = old.relationTypes.map((t: RelationType): RelationType => {
 		if (t.id !== "parent") return t;
 		if (t.name === "Parent" && t.inverse === "Child") return { ...t, name: "Child of", inverse: "Parent of", called: "Parent", inverseCalled: "Children", one: true };
 		return { ...t, ...(t.inverse === "Child" && { inverseCalled: "Children" }), one: true };
 	});
-	return { ...old, schema: SCHEMA, relationTypes };
+	return { ...old, schema: 13 as const, relationTypes };
+}
+
+/**
+ * Schema 13 → 14: a series can repeat as soon as its newest occurrence is settled, without a
+ * rule, and move open subtasks on. Nothing stored changes: older OnTrack refuses such a series, so
+ * the schema says which can read it.
+ */
+export function upgrade13to14(old: any): Data {
+	if (!old || old.schema !== 13) fail("Expected schema 13 data.");
+	return { ...old, schema: SCHEMA };
 }
