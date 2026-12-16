@@ -78,7 +78,7 @@ export function repeatDrawn(r: RepeatDraft, anchor: string | undefined, data?: P
 				description: "On schedule: every date gets its occurrence, even while earlier ones are open. After I settle the last one: one at a time; settling dates the next, a full period on (every 3 months: 3 months after; every other Friday: the Friday two weeks on).",
 			},
 			repeatLead: { indent: true, options: leadOptions(data) },
-			repeatSubtasks: { indent: true, description: "Copy to each one: every occurrence gets the newest one's subtasks, fresh. Start each one empty: add its subtasks as they come, like a shopping list." },
+			repeatSubtasks: { indent: true, description: "Copy all subtasks fresh: every occurrence gets the newest one's subtasks, unsettled. No subtasks: each one starts without any; add them as they come, like a shopping list." },
 		},
 	};
 }

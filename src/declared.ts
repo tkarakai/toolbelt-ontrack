@@ -148,8 +148,8 @@ const REPEAT_FROM = [
 	{ value: "settled", label: "After I settle the last one" },
 ];
 const REPEAT_SUBTASKS = [
-	{ value: "copy", label: "Copy to each one" },
-	{ value: "none", label: "Start each one empty" },
+	{ value: "copy", label: "Copy all subtasks fresh" },
+	{ value: "none", label: "No subtasks" },
 ];
 const SNOOZE_THEN = [
 	{ value: "todo", label: "To do: I've taken it on" },

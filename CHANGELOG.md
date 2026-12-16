@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A repeating task's **Subtasks** choices say plainly what they do: *Copy all subtasks fresh* (was Copy to each one) and *No subtasks* (was Start each one empty).
 
 ## 0.36.0 — 2026-12-15
 - Relation types read from the task that has the relation: Parent / Child is now **Child of** / **Parent of**, so "#23 Child of #12" says what it means. On a task's page the sections still read Parent and Children: each side of a relation type can be shown under a short name of its own ("called"). A Parent / Child type you renamed keeps your names.

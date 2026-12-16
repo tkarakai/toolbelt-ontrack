@@ -357,8 +357,8 @@ the next few dates before you close it. Once it repeats, more fields:
 - **Appears** (for a task with a due date): on its due date, or a day, 3 days, a week, 2 weeks or
   30 days before. A task you scheduled ahead of its due date before giving it a rule starts with
   that lead.
-- **Subtasks**: *Copy to each one* (the default: every occurrence gets the newest one's subtasks,
-  fresh, for a checklist like the monthly close) or *Start each one empty* (add each occurrence's
+- **Subtasks**: *Copy all subtasks fresh* (the default: every occurrence gets the newest one's subtasks,
+  unsettled, for a checklist like the monthly close) or *No subtasks* (add each occurrence's
   subtasks as they come, for a shopping list that's different every week).
 
 **Giving a task a rule** makes it occurrence 1, right where it is: nothing moves and nothing else
@@ -367,7 +367,7 @@ A task with a due date gives its occurrences due dates; one without gives them n
 
 **The next occurrence is made when its date comes**, or when it appears, with Appears: a fresh copy
 of the newest occurrence (name, description, labels, parent, and its subtasks, fresh and unsettled,
-unless Subtasks says to start each one empty),
+unless Subtasks says No subtasks),
 on top of To do, unread: `Repeats · occurrence 2 · due in 7 days`. Nothing waits in Scheduled ahead
 of time. With *After I settle the last one*, settling the newest occurrence dates the next one.
 
@@ -398,7 +398,7 @@ of time. With *After I settle the last one*, settling the newest occurrence date
   and its number isn't given out again. Deleting the last one takes the series with it (Undo
   brings both back).
 - **Repeats don't nest.** Subtasks are copied with each occurrence of their parent, so a task under
-  a repeating task (or above one) can't repeat itself, even in a series that starts each one empty.
+  a repeating task (or above one) can't repeat itself, even in a series with No subtasks.
 
 **Each occurrence names its period** in a gray ↻ pill right after its name wherever it shows
 (the table, the drawer's Series and relation lists; beside the id above the
