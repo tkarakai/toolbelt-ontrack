@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.37.0 — 2026-12-16
 - A repeating task's **Subtasks** choices say plainly what they do: *Copy all subtasks fresh* (was Copy to each one) and *No subtasks* (was Start each one empty).
 - A task can now repeat **as soon as you settle it**, for a list you keep adding to, like groceries: pick it in Repeats, above the rules. There's always one open: settle it and the next is there at once, in To do where the settled one was, already read, numbered (`No. 9`) instead of dated. Its Subtasks start as the new **Move open subtasks only**: what's still open moves to the next one and the toast names it (`Groceries No. 9 is ready in To do, with Olive oil and Dish soap`); Undo takes back both. Move open subtasks only is offered for After I settle the last one too.
 - Settled one too early? Reopen it while the new one is untouched and the new one goes, its subtasks back where they were. Archiving the open one stops the series (the toast says so, with Undo); deleting it asks whether to **Start a fresh one** or **Stop repeating**.
