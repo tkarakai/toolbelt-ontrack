@@ -389,7 +389,11 @@ function describeDelete(data: Data, id: number, now: number, subtasks = false, s
 			}),
 	);
 	if (named.length) lines.push(`Its relations go too:\n\n${bullets(named)}`);
-	if (!branch && children.length) lines.push(`Its subtasks stay, without a parent:\n\n${bullets(children.map(ref))}`);
+	const back = branch ? undefined : life.goesBack(data, task, now);
+	const back2 = back ? children.filter((t) => back.ids.includes(t.id)) : [];
+	if (back2.length) lines.push(`Its open subtasks go back to ${ref(model.findTask(data, back!.to))}, where they were before it was made:\n\n${bullets(back2.map(ref))}`);
+	const stay = children.filter((t) => !back2.includes(t));
+	if (!branch && stay.length) lines.push(`Its subtasks stay, without a parent:\n\n${bullets(stay.map(ref))}`);
 	const ended = branch ? endedSeries(data, gone, task) : [];
 	if (ended.length) lines.push(`Repeating series under it end with them: ${ended.map((t) => `${ref(t)} (*${esc(life.repeatWords(life.seriesOf(data, t)!))}*)`).join(", ")}.`);
 	const s = life.seriesOf(data, task);

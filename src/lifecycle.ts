@@ -1089,6 +1089,17 @@ export function freesItsDate(data: Data, task: Task, now: number): boolean {
 }
 
 /**
+ * Deleting the newest occurrence ahead of its time (`freesItsDate`), keeping what's under it: the
+ * open subtasks moved to it when it was made (`moved`) go back to the one before.
+ */
+export function goesBack(data: Data, task: Task, now: number): { to: number; ids: number[] } | undefined {
+	if (!freesItsDate(data, task, now)) return undefined;
+	const s = seriesOf(data, task)!;
+	const ids = (s.moved ?? []).filter((id) => data.tasks.some((t) => t.id === id) && parentOf(data, id) === task.id);
+	return ids.length ? { to: occurrencesOf(data, s.id).at(-2)!.id, ids } : undefined;
+}
+
+/**
  * Deletes a task (`model.deleteTask`). When that frees an occurrence's date (`freesItsDate`), the
  * series takes its number back (`last` is the newest remaining one's) and works its next date out
  * afresh, so that date makes a fresh occurrence, copied from the newest remaining one, when it
@@ -1102,6 +1113,9 @@ export function deleteTask(data: Data, id: number, now: number, opts: { subtasks
 	// place (made once the change is done, from the newest left), or with `stop` it ends there.
 	const atOnce = endsWithArchive(data, task) && occurrencesOf(data, task.series!.id).length > 1 ? seriesOf(data, task) : undefined;
 	const s = freesItsDate(data, task, now) ? seriesOf(data, task) : undefined;
+	const back = opts.subtasks ? undefined : goesBack(data, task, now);
+	for (const t of data.tasks) if (back?.ids.includes(t.id)) for (const r of t.relations) if (r.type === "parent" && r.task === id) (r.task = back.to), (t.updated = now);
+	if (s) delete s.moved;
 	// One under it may repeat (a repeating task has no repeating one above or below it): each goes
 	// as Delete takes it alone, so a series ends with its last occurrence, or its date comes round.
 	if (opts.subtasks) for (const { task: under } of descendantsOf(data, id).reverse()) deleteTask(data, under.id, now);
@@ -1127,11 +1141,10 @@ export function deleteTask(data: Data, id: number, now: number, opts: { subtasks
 export type RepeatInput = { rule?: Recurrence | null; from?: Series["from"]; lead?: number; subtasks?: "copy" | "none" | "open" };
 export const REPEAT_SUBTASKS = ["copy", "none", "open"] as const;
 
-/** Keeps the series' subtasks choice: copying is the default, so it isn't stored; moving open ones on needs settling to count from. */
+/** Keeps the series' subtasks choice: copying is the default, so it isn't stored. */
 function setSubtasks(s: Series, choice: RepeatInput["subtasks"]) {
 	if (choice === "copy") delete s.subtasks;
 	else if (choice) s.subtasks = choice;
-	if (s.subtasks === "open" && s.from === "schedule") delete s.subtasks;
 }
 
 /** The longest lead: occurrences appear at most a year early. */
@@ -1162,7 +1175,6 @@ export function setTaskRepeat(data: Data, id: number, input: RepeatInput, now: n
 	// A rule given with as soon as it's settled would mean two things: that choice has no rule.
 	const atOnce = input.from === "immediate" && input.rule !== null;
 	const s = seriesOf(data, task);
-	if (input.subtasks === "open" && (input.from ?? (atOnce ? "immediate" : s?.from ?? "schedule")) === "schedule") fail("Moving the open subtasks on needs the next one to follow settling: pick After I settle the last one, or As soon as I settle it.");
 	if (!s) {
 		if (input.rule === null) return;
 		const clash = repeatingIn(data, parentOf(data, id) ?? id, "above") ?? repeatingIn(data, id, "below");

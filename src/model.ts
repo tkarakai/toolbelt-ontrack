@@ -1192,7 +1192,7 @@ function checkSeries(d: Data) {
 	}
 	d.series = d.series.filter((s) => d.tasks.some((t) => t.series?.id === s.id));
 	// Moving open subtasks on needs settling to count from.
-	for (const s of d.series) if (s.subtasks !== undefined && s.subtasks !== "none" && !(s.subtasks === "open" && s.from !== "schedule")) delete s.subtasks;
+	for (const s of d.series) if (s.subtasks !== undefined && s.subtasks !== "none" && s.subtasks !== "open") delete s.subtasks;
 }
 
 /** Checks a parsed data file's shape, so a damaged file fails loudly instead of half-loading. */

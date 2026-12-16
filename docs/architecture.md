@@ -413,7 +413,7 @@ each a task of its own whose `series` (`Occurrence`: `{id, n, date}`) names it, 
 the date it was made for. The series holds the one rule (the SDK's `Recurrence`; `count` counts
 occurrences by number), `from` (`schedule`, `settled` or `immediate`), `due` (occurrences get due dates), `lead`
 (minutes early they appear), `subtasks` (optional: `none` when occurrences start without subtasks,
-`open` when the open ones move to the next occurrence (not on a schedule); absent, they copy them;
+`open` when the open ones move to the next occurrence; absent, they copy them;
 `parseData` drops any other value), `anchor` (what the schedule counts from: occurrence 1's date, or the
 newest one's when the pattern changed), `next` (the next occurrence's date, when there is one) and
 `last` (the last number given out).
@@ -421,9 +421,10 @@ newest one's when the pattern changed), `next` (the next occurrence's date, when
 An `immediate` series (schema 14) has no `rule`, `due`, `lead` or `next`: settling its newest
 occurrence makes the next one at once, dated today. It may have `ended` (the day it stopped:
 archiving its open occurrence, deleting it with Stop repeating, Doesn't repeat; picking the kind
-again clears it) and `moved` (the ids of the subtasks moved to the newest occurrence, so reopening
-the one before can give them back). `checkSeries` refuses a rule or `next` on one, `ended` on any
-other, and drops `open` on a schedule. Every occurrence shows and edits that rule; nothing is copied
+again clears it). Any series that moves open subtasks on keeps `moved`, the ids of those moved to
+its newest occurrence, so reopening the one before (immediate) or deleting the newest before its
+date (`goesBack`) can give them back. `checkSeries` refuses a rule or `next` on one, `ended` on any
+other. Every occurrence shows and edits that rule; nothing is copied
 per occurrence and there are no relations between them.
 
 Integrity, kept by the code and checked by `parseData` (`checkSeries`): every occurrence names a
@@ -478,9 +479,11 @@ match the field's preview.
   sets `last` to the newest remaining number and runs `planNext`, stepping past any date whose
   time has already come (so nothing is made at once), and returns the occurrence to come, `{n,
   date}`. Its date then makes a fresh occurrence, copied from the newest remaining one, with that
-  number. Deleting any other occurrence leaves `last` and `next`: its date is skipped.
+  number. Deleting any other occurrence leaves `last` and `next`: its date is skipped. Unless its
+  subtasks go too, `goesBack` gives the open subtasks moved to it (`moved`) back to the one
+  before; the Delete dialog and its approval say so ("Will go back to #12").
 - `setTaskRepeat(data, id, { rule?, from?, lead?, subtasks? }, now)` (`subtasks`: `copy`, `none`
-  or `open`, stored only as `none` or `open`; `open` refused on a schedule). `from: "immediate"`
+  or `open`, stored only as `none` or `open`). `from: "immediate"`
   makes or converts the series (no rule, dated today, `open` by default) and clears `ended`; a rule
   given to an immediate series counts from its newest occurrence's date; `null` sets `ended`: on a plain task, a rule makes a series
   with the task as occurrence 1, dated its due date (or its start, or today), `due` from whether it
@@ -496,9 +499,8 @@ match the field's preview.
 The drawer's `task` form has `repeat` (a `recurrence` field: value the series' rule or null, `anchor`
 the newest occurrence's date, else the due date or start, `none` "Doesn't repeat", a `description`
 on an occurrence saying it's the series' rule), then `repeatFrom`, with `due` `repeatLead`, and `repeatSubtasks`
-(`copy`/`none`, on a schedule) or `repeatSubtasksSettled` (adding `open`, when it follows settling),
-two fields because the host checks declared options exactly, shown by the facts `scheduled`,
-`onSchedule` and `settles` (`repeatFacts`) (`repeatFields`). The `repeat` value of an immediate
+(`copy`/`none`/`open`, for every kind), shown by the facts `repeats`, `scheduled` and `appears`
+(`repeatFacts`) (`repeatFields`). The `repeat` value of an immediate
 series is `REPEAT_AT_ONCE` (`"immediate"`), which the plugin maps to `{from: "immediate"}`; the field
 declares it as a choice (`RECURRENCE_CHOICES`, capability `ui.recurrence-choices`); the Due field on an occurrence says whether it moves the schedule (`dueNote`). The
 `series` card (`seriesCard`) has a `list` of occurrences (`rel:<id>` items, `number` `3.`,
