@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.38.0 — 2026-12-16
 - Deleting a task with subtasks no longer assumes you'll keep them: neither **Keep them** nor **Delete them too** is picked at first, and Delete waits for your answer. The same goes for the open task of a list that repeats as soon as it's settled: **Start a fresh one** or **Stop repeating**.
 - An agent asked to delete such a task asks you what happens to the tasks under it, unless you said. Its approval shows the answer in the Delete window's own words, with the tasks under it nested below, in red when they go too, and "Delete 6 tasks" when they do. It no longer lists each subtask's "Parent of" link or repeats every task's details. Before, the answer was only visible under Look.
 - An agent deleting a task without subtasks presses Delete in one go instead of only opening the window and saying it deleted the task.
