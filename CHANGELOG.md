@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.41.0 — 2026-12-17
 - **Find by meaning** says why when it can't: if Retrieval is allowed but finding by words only, for example because oMLX refused its API key or isn't reachable, a search shows one quiet line under **By meaning** with Retrieval's reason and where to fix it (*Finding by words only: oMLX refused the API key. Fix it on Retrieval's screen*). A search that fails, takes too long, or finds Retrieval stopped says so too. The line goes by itself within seconds once meaning works again. Agents reading your tasks see the same line.
 - **By meaning** lists up to 20 tasks instead of 3, the closest first, after your words' matches and within your filters.
 
