@@ -119,14 +119,17 @@ Upgrading from OnTrack 0.14 or earlier keeps the filters and grouping you had.
 
 With the [Retrieval](https://github.com/tkarakai/toolbelt-retrieval) plugin installed and allowed,
 the search finds tasks by what they're about too, not only by their words: "teeth" finds *Book the
-dentist*. What your words match comes first, as always; up to three more tasks close in meaning
-follow under **By meaning**, within your filters. Allow it in Settings → Plugins → OnTrack, under
-Services (ToolBelt 0.41.0 or newer). OnTrack then sends Retrieval each task's name, description and
-updates, except archived tasks, and keeps them in step as you change them; stopping it there can
-delete what Retrieval kept. Retrieval runs on your Mac with a local model (oMLX). Without it, or
-when its model isn't running, the search works as before; with Retrieval installed but not
-allowed, a search says where to allow it. Agents reading your tasks with a search get the same
-tasks by meaning.
+dentist*. What your words match comes first, as always; up to 20 more tasks close in meaning
+follow under **By meaning**, the closest first, within your filters. Allow it in Settings → Plugins
+→ OnTrack, under Services (ToolBelt 0.41.0 or newer). OnTrack then sends Retrieval each task's name,
+description and updates, except archived tasks, and keeps them in step as you change them;
+stopping it there can delete what Retrieval kept. Retrieval runs on your Mac with a local model
+(oMLX). Without Retrieval the search works as before. When Retrieval is there but can't find by
+meaning, a search says why under **By meaning** and where to fix it: not allowed yet, not running,
+or finding by words only because of its model (for example *Finding by words only: oMLX refused
+the API key. Fix it on Retrieval's screen*). The line goes by itself within seconds once meaning
+works again. Agents reading your tasks with a search get the same tasks by meaning, and the same
+line.
 
 AI agents connected to Toolbelt can read your tasks, each with search, filters, grouping and
 Subtasks choice of its own: what an agent looks at never changes what you see. When you allow it

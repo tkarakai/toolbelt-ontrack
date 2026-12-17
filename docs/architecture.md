@@ -117,22 +117,33 @@ It's created in `ontrack()` with the data and an `invalidate` for the Tasks scre
   the index and sends it all again. `unavailable` and `unauthorized` stop sending; another failure
   is logged and retried after 30 s. Probe mode sends nothing.
 - **Searching.** `tasksScreen` takes `View.meaning` from `lookup(view.search)`: a search of at
-  least 3 characters that isn't a task number asks `search` (`limit` 20) and remembers the last 20
-  answers, cleared when the index changes or the state does. Only answers in `mode: "meaning"`
-  count (a provider whose model is down answers by words, which OnTrack's own search already
-  does). One without meaning, or a failed call, is forgotten 10 s later (`unansweredMs`, one
-  timer) and the screen draws again, which asks again: an open search, or an agent's instance
-  ToolBelt keeps open, gets its meaning back with the model, without a change to the tasks. `byMeaning` takes the hits the words didn't match that pass the filters, at most
-  `MEANING_SHOWN` (3), as rows of the By meaning section (`MEANING_SECTION`, after the words'
-  sections and before Older, `order: false`). The closest in meaning isn't always close (a search
-  about nothing in the list still has a closest task; neither a similarity floor nor a z-score
-  separated those on the recall set), so they stay few and below the words' matches. Filter
-  counts are the words' matches. While `unauthorized`, a search shows `HINT`: in the By meaning
-  section beside the words' matches, or in the empty list's text.
+  least 3 characters that isn't a task number asks `search` (`limit` 50, Retrieval's most) and
+  remembers the last 20 answers, cleared when the index changes or the state does. Only answers in
+  `mode: "meaning"` give tasks (a provider whose model is down answers by words, which OnTrack's
+  own search already does). One without meaning, or a failed call, keeps a hint saying why
+  (`unansweredHint`): Retrieval's `reason` cut to its first clause (`shortReason`, at most 100
+  characters) and "Fix it on Retrieval's screen", or OnTrack's own line for a call that failed
+  (`timeout`, `busy`, `unavailable`, other codes; those last are logged). 10 s later
+  (`unansweredMs`, one timer) such answers turn stale and the screen draws again: a stale answer
+  still shows its hint, so the line doesn't blink, and asks again; a new answer redraws only when
+  what it shows differs. An open search, or an agent's instance ToolBelt keeps open, so gets its
+  meaning back with the model, and loses the line, without a change to the tasks. `byMeaning`
+  takes the hits the words didn't match that pass the filters, at most `MEANING_SHOWN` (20), the
+  closest first, as rows of the By meaning section (`MEANING_SECTION`, after the words' sections
+  and before Older, `order: false`). The closest in meaning isn't always close (a search about
+  nothing in the list still has a closest task; neither a similarity floor nor a z-score separated
+  those on the recall set), so they stay below the words' matches. Filter counts are the words'
+  matches. A hint (`Meaning`'s `{ hint }`) shows in the By meaning section beside the words'
+  matches, or in the empty list's text: `HINT` while `unauthorized`; the unanswered hints (kept,
+  stale, when a task change makes the answers ask again); and,
+  once a provider was there this run (`seen`), ToolBelt's `unavailable` reason (not running, wrong
+  API) with "See Settings → Plugins", except "No installed plugin provides…". Without a provider
+  since the start, or when meaning answers with nothing beyond the words' matches, nothing shows.
 - **The person's screen never waits**: the render draws without meaning, the answer invalidates
   the screen and it draws again. **An agent's read** (any instance but `PERSON`) waits for its
   search's meaning, at most `MEANING_WAIT_MS` (2 s), then draws the instance's latest view, so the
-  one tree an agent reads has the tasks by meaning in it. The SDK renders instances one after
+  one tree an agent reads has the tasks by meaning in it, or the same hint the person sees; still
+  unanswered then, `lookup(search, true)` says Retrieval didn't answer in time. The SDK renders instances one after
   another, so that wait holds other renders of the same flush too, at most that long.
 
 ### Subtasks
@@ -978,7 +989,7 @@ tasks become lines, how they read and what each button does through the fake hos
 `line()`, `test/scale.test.ts` that a thousand tasks fit Toolbelt's limits and draw quickly
 (lazy drawers, the catalog, Older and `LISTED_MAX`), `test/meaning.test.ts` Find by meaning
 against a fake Retrieval provider (the fake host's `services`: what the index gets and when,
-reconciling, batches, By meaning, the hint, providers that fail or match only words, and agents'
-reads waiting for meaning), and `test/store.test.ts` covers
+reconciling, batches, By meaning and its 20 rows, the hints, the lines saying why for providers
+that fail, stop or match only words and their clearing, and agents' reads waiting for meaning), and `test/store.test.ts` covers
 persistence and the migration process.
 `scripts/verify-package.ts` runs the built archive from an empty temporary folder.

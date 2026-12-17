@@ -1590,9 +1590,10 @@ function olderSection(older: Task[], room: number): Section {
 export const MEANING_SECTION = "meaning";
 /**
  * The most tasks listed by meaning. The closest in meaning isn't always close enough (a search
- * with no task about it still has a closest one), so they stay few, after the words' matches.
+ * with no task about it still has a closest one), so they come after the words' matches, the
+ * closest first, and the list stops at a screenful.
  */
-export const MEANING_SHOWN = 3;
+export const MEANING_SHOWN = 20;
 
 /**
  * The tasks close to the search in meaning that its words didn't find, the closest first, that
@@ -1609,7 +1610,10 @@ function byMeaning(data: Data, meaning: Meaning | undefined, byWords: Set<number
 	return out;
 }
 
-/** By meaning: what the search's words didn't find but its meaning did, or where to allow Find by meaning. */
+/**
+ * By meaning: what the search's words didn't find but its meaning did, or a line saying why it can't
+ * find by meaning (not allowed, or the provider finding by words only) and where to fix it.
+ */
 function meaningSection(hint?: string): Section {
 	return { id: MEANING_SECTION, label: "By meaning", icon: "sparkles", order: false, ...(hint && { empty: hint }) };
 }
@@ -1645,7 +1649,8 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 		rows = [...groups].flatMap(([key, tasks]) => treeRows(data, forest(data, tasks), key || undefined, now, po));
 	}
 	rows.push(...meant.map((t) => taskRow(data, t, now, po, MEANING_SECTION)));
-	// The hint shows in its own section beside the words' matches, and in the empty list's text when there are none.
+	// The hint (why the search finds by words only) shows in its own section beside the words'
+	// matches, and in the empty list's text when there are none.
 	const tail = [...(meant.length || (hint && rows.length) ? [meaningSection(meant.length ? undefined : hint)] : []), ...(older.length ? [olderSection(older, room - limit)] : [])];
 	const filters = data.filters.map((f) => filterNode(data, f, pool, now));
 	return {
