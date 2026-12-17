@@ -17,7 +17,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, SETTLED_SHOWN, canSettleStop, draftRepeats, draftWithRepeat, REPEAT_AT_ONCE, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, SETTLED_SHOWN, canSettleStop, draftRepeats, draftWithRepeat, REPEAT_AT_ONCE, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, pickerMeaning, relatedId, relatedItemRef, relatedValue, TASK_CATALOG, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number; /** How long after a change Find by meaning's index follows, and a search answered without meaning is asked again (meaning.ts). */ meaningAfterMs?: number; meaningRetryMs?: number };
@@ -39,6 +39,11 @@ const TICK_MS = 60_000;
  * it draws again when they come.
  */
 export const MEANING_WAIT_MS = 2_000;
+/**
+ * How long a Related picker's search waits for its meaning: within the 2 s ToolBelt waits for the
+ * answer (`TAG_SEARCH_LIMITS.ms`), so the line saying it didn't come in time still arrives.
+ */
+export const PICKER_MEANING_WAIT_MS = 1_500;
 /** ToolBelt opens a revert's form-field edit in an instance of its own, named so. */
 const REVERT_INSTANCE = "toolbelt:revert:";
 
@@ -962,7 +967,7 @@ else if (p.field === "related") {
 			// The drawer shows the task's history where ToolBelt offers the history element.
 			// The search finds by meaning too, where the person allows it (meaning.ts).
 			"screen:tasks": (c, v) => {
-				const draw = (view: SdkView, late = false) => tasksScreen(data, { ...screenView(view), history: c.capabilities.has("ui.history"), createRelated: c.capabilities.has("ui.tag-create"), meaning: index.lookup(view.search, late) }, now());
+				const draw = (view: SdkView, late = false) => tasksScreen(data, { ...screenView(view), history: c.capabilities.has("ui.history"), createRelated: c.capabilities.has("ui.tag-create"), meaning: index.lookup(view.search, late), meaningSearch: index.offered() }, now());
 				if (v.instance === PERSON || !index.pending(v.search)) return draw(v);
 				// An agent's read waits briefly for its search's meaning, then draws the instance's latest view
 				// (saying so if the meaning still hasn't come).
@@ -982,6 +987,14 @@ else if (p.field === "related") {
 				clearTimeout(reading);
 				readingId = undefined;
 			}
+		},
+		// A Related picker over the task catalog finds by meaning too (`ui.tag-search`), with the search
+		// the Tasks screen uses: the tasks closest to what the person typed, or why it can't.
+		async onTagSearch(catalog, query) {
+			if (catalog !== TASK_CATALOG) return null;
+			loadOnce();
+			await index.wait(query, PICKER_MEANING_WAIT_MS);
+			return pickerMeaning(data, index.lookup(query, true));
 		},
 		// What an agent's run would do, for the person to read before allowing it (preview.ts):
 		// computed on a copy, so nothing changes and nothing is sent.

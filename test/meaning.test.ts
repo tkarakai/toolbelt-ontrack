@@ -4,7 +4,7 @@ import { fakeHost, type FakeService } from "@toolbelt/sdk/testing";
 import { addTask, addUpdate, seed, type Data } from "../src/model";
 import { batches, HINT, itemOf, queryOf, SEARCH_LIMIT, shortReason } from "../src/meaning";
 import { ontrack } from "../src/plugin";
-import { MEANING_SECTION, MEANING_SHOWN, tasksScreen } from "../src/ui";
+import { MEANING_SECTION, MEANING_SHOWN, pickerMeaning, TASK_CATALOG, tasksScreen } from "../src/ui";
 
 const START = new Date(2026, 10, 14, 12, 0).getTime();
 const CAPS = ["agent.declared-map", "ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "move-on", "ui.lines", "agent.lists", "event.unchanged", "services"];
@@ -354,6 +354,59 @@ test("an agent's read doesn't wait long for a provider that doesn't answer", asy
 	// It says the meaning didn't come in time; the person's screen, which never waits, shows nothing yet.
 	expect(line(AGENT)).toBe("Finding by words only: Retrieval didn't answer in time");
 	expect(line()).toBeUndefined();
+});
+
+/** The task catalog the Tasks screen sends its Related pickers. */
+const catalog = (): any => tree().tagCatalogs?.[TASK_CATALOG];
+
+test("a Related picker finds tasks by meaning, as the catalog names them, the closest first", async () => {
+	const r = fakeRetrieval((q) => ({ mode: "meaning", ids: q === "teeth" ? ["3", "1", "9", "1"] : [] }));
+	await start(tasks(["Book the dentist", "Call mom", "Buy toothpaste"]), { retrieval: r.service });
+	await until(() => calls("status").length === 1);
+	await until(() => catalog()?.search === true);
+	// The same search as the Tasks screen's: one call, remembered.
+	expect(await host!.tagSearch(TASK_CATALOG, "teeth")).toEqual({ values: ["#3 Buy toothpaste", "#1 Book the dentist"], label: "By meaning" });
+	expect(await host!.tagSearch(TASK_CATALOG, "teeth")).toEqual({ values: ["#3 Buy toothpaste", "#1 Book the dentist"], label: "By meaning" });
+	expect(calls("search")).toHaveLength(1);
+	// Nothing close, a number or another catalog: nothing to add.
+	expect(await host!.tagSearch(TASK_CATALOG, "zebra")).toBeNull();
+	expect(await host!.tagSearch(TASK_CATALOG, "#12")).toBeNull();
+});
+
+test("a Related picker says why it finds by words only, and doesn't ask without the service", async () => {
+	const d = tasks(["Book the dentist", "Call mom"]);
+	await start(d);
+	expect(catalog()).toBeDefined();
+	expect(catalog().search).toBeUndefined();
+	expect(await host!.tagSearch(TASK_CATALOG, "teeth")).toBeNull();
+	host!.close();
+
+	const r = fakeRetrieval();
+	await start(d, { retrieval: { ...r.service, state: { state: "unauthorized", reason: "Allow OnTrack…", provider: AVAILABLE.provider } } });
+	await until(() => catalog()?.search === true);
+	expect(await host!.tagSearch(TASK_CATALOG, "teeth")).toEqual({ values: [], label: "By meaning", note: HINT });
+	expect(calls()).toEqual([]);
+	host!.close();
+
+	// A provider that doesn't answer: the picker hears so within ToolBelt's 2 s.
+	const slow = fakeRetrieval();
+	slow.service.methods!.search = () => new Promise(() => {});
+	await start(d, { retrieval: slow.service });
+	await until(() => calls("status").length === 1);
+	const started = Date.now();
+	expect(await host!.tagSearch(TASK_CATALOG, "teeth")).toEqual({ values: [], label: "By meaning", note: "Finding by words only: Retrieval didn't answer in time" });
+	expect(Date.now() - started).toBeLessThan(2000);
+});
+
+test("the picker's meaning lists at most MEANING_SHOWN tasks that exist", () => {
+	const d = tasks(Array.from({ length: 30 }, (_, i) => `Errand ${i + 1}`));
+	const ids = [99, ...Array.from({ length: 30 }, (_, i) => 30 - i)];
+	const m = pickerMeaning(d, { ids })!;
+	expect(m.values).toHaveLength(MEANING_SHOWN);
+	expect(m.values.slice(0, 2)).toEqual(["#30 Errand 30", "#29 Errand 29"]);
+	expect(pickerMeaning(d, { ids: [99] })).toBeNull();
+	expect(pickerMeaning(d, undefined)).toBeNull();
+	expect(pickerMeaning(d, { hint: "why" })).toEqual({ values: [], label: "By meaning", note: "why" });
 });
 
 test("items, queries and batches", () => {

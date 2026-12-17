@@ -131,6 +131,10 @@ the API key. Fix it on Retrieval's screen*). The line goes by itself within seco
 works again. Agents reading your tasks with a search get the same tasks by meaning, and the same
 line.
 
+The Related pickers find by meaning too (ToolBelt 0.43.0 or newer): type a few words of what a task
+is about when you add a related task, pause, and the tasks close in meaning that your words didn't
+match follow under **By meaning**, the closest first, or the same quiet line says why it can't.
+
 AI agents connected to Toolbelt can read your tasks, each with search, filters, grouping and
 Subtasks choice of its own: what an agent looks at never changes what you see. When you allow it
 (Settings → Agent Access, *Read and act*), an agent can also work with your tasks the way you do: create
