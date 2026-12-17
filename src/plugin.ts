@@ -962,11 +962,12 @@ else if (p.field === "related") {
 			// The drawer shows the task's history where ToolBelt offers the history element.
 			// The search finds by meaning too, where the person allows it (meaning.ts).
 			"screen:tasks": (c, v) => {
-				const draw = (view: SdkView) => tasksScreen(data, { ...screenView(view), history: c.capabilities.has("ui.history"), createRelated: c.capabilities.has("ui.tag-create"), meaning: index.lookup(view.search) }, now());
+				const draw = (view: SdkView, late = false) => tasksScreen(data, { ...screenView(view), history: c.capabilities.has("ui.history"), createRelated: c.capabilities.has("ui.tag-create"), meaning: index.lookup(view.search, late) }, now());
 				if (v.instance === PERSON || !index.pending(v.search)) return draw(v);
-				// An agent's read waits briefly for its search's meaning, then draws the instance's latest view.
+				// An agent's read waits briefly for its search's meaning, then draws the instance's latest view
+				// (saying so if the meaning still hasn't come).
 				latestView.set(v.instance, v);
-				return index.wait(v.search, MEANING_WAIT_MS).then(() => draw(latestView.get(v.instance) ?? v));
+				return index.wait(v.search, MEANING_WAIT_MS).then(() => draw(latestView.get(v.instance) ?? v, true));
 			},
 			// The screen id stays `labels` (renderer state and shortcuts key on it); it's titled Settings.
 			"screen:labels": (_c, v) => settingsScreen(data, screenView(v), now()),

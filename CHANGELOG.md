@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Find by meaning** says why when it can't: if Retrieval is allowed but finding by words only, for example because oMLX refused its API key or isn't reachable, a search shows one quiet line under **By meaning** with Retrieval's reason and where to fix it (*Finding by words only: oMLX refused the API key. Fix it on Retrieval's screen*). A search that fails, takes too long, or finds Retrieval stopped says so too. The line goes by itself within seconds once meaning works again. Agents reading your tasks see the same line.
+- **By meaning** lists up to 20 tasks instead of 3, the closest first, after your words' matches and within your filters.
 
 ## 0.40.0 — 2026-12-17
 - **Find by meaning**: with the Retrieval plugin installed and allowed (Settings → Plugins → OnTrack, under Services), the search finds tasks by what they're about too, not only by their words. Your words' matches come first as always; up to three tasks close in meaning follow under **By meaning**, within your filters. OnTrack sends Retrieval each task's name, description and updates, except archived tasks, and keeps them in step as you change them. Agents reading your tasks with a search get the same. Without Retrieval, or while its model isn't running, the search works as before; installed but not allowed, a search says where to allow it.
