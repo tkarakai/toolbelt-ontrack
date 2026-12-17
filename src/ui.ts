@@ -1231,7 +1231,7 @@ export function relationCards(data: Data, task: Task, now: number): Node[] {
  * pasted list (`lines`, ToolBelt's `ui.composer-lines`) adds one per line, after a look.
  */
 function subtaskComposer(title: string): Node {
-	// @ts-expect-error `lines` arrives with SDK 0.31.0 (ui.composer-lines); this goes when it's pinned.
+	// @ts-expect-error `lines` arrives with SDK 0.32.0 (ui.composer-lines); this goes when it's pinned.
 	return { type: "composer", id: SUBTASK_COMPOSER, single: true, lines: true, placeholder: `Add to ${title}… or paste a list`, action: ui.action("add-subtasks") };
 }
 export const SUBTASK_COMPOSER = "subtask";
