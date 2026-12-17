@@ -6,6 +6,7 @@ import { declarationProblem } from "@toolbelt/sdk";
 import { MOVES, targetOf, taskFacts, ui } from "../src/declared";
 import { STATES, TRANSITIONS } from "../src/lifecycle";
 import type { Task } from "../src/model";
+import { taskActions } from "../src/ui";
 
 const task = (state: Task["state"], accepted: boolean): Task => ({ state, ...(accepted && { accepted: true }) }) as Task;
 
@@ -61,6 +62,57 @@ test("an archived task offers only what an archived task can do", () => {
 	expect(ui.offers("tasks", taskFacts({ ...task("todo", true), unread: true } as Task, true, { freesDate: true, settleStop: true }, { canIndent: true }))).toEqual(
 		["work", "settle", "settle-stop", "snooze", "watch", "inbox", "edit", "write-update", "relate", "mark-read", "indent", "up", "down", "archive", "delete-early"],
 	);
+});
+
+/**
+ * What a swipe reveals on a row with these facts, as ToolBelt picks it (`ui.row-swipe`): the
+ * table's actions the row offers, in the table's order, with that `swipe`; the first runs on a
+ * full swipe. Labels, so the test reads as the phone does.
+ */
+const swipes = (facts: ReturnType<typeof taskFacts>) => {
+	const offers = ui.offers("tasks", facts);
+	const row = taskActions(0).filter((a) => offers.includes(a.id));
+	const side = (s: "leading" | "trailing") => row.filter((a) => a.swipe === s).map((a) => a.label);
+	return { right: side("leading"), left: side("trailing") };
+};
+
+test("a swipe right reveals a row's main move, a swipe left Settle, Schedule… and Watch…", () => {
+	const of = (state: Task["state"], accepted = true, archived = false) => swipes(taskFacts({ ...task(state, accepted), ...(archived && { archived: true }) } as Task, true));
+	const putOff = ["Settle", "Schedule…", "Watch…"];
+	expect(of("inbox", false)).toEqual({ right: ["Start working on it", "Accept"], left: putOff });
+	expect(of("todo")).toEqual({ right: ["Start working on it"], left: putOff });
+	expect(of("working")).toEqual({ right: ["Done for now"], left: putOff });
+	expect(of("stalled")).toEqual({ right: ["Back to To do", "Write the next step"], left: putOff });
+	expect(of("snoozed")).toEqual({ right: ["Bring back now"], left: putOff });
+	expect(of("snoozed", false)).toEqual({ right: ["Accept", "Bring back now"], left: putOff });
+	expect(of("watching")).toEqual({ right: ["Stop watching"], left: ["Settle", "Watch…"] });
+	expect(of("settled")).toEqual({ right: ["Reopen"], left: ["Watch…"] });
+	expect(of("settled", false)).toEqual({ right: ["Accept", "Reopen"], left: ["Watch…"] });
+	expect(of("todo", true, true)).toEqual({ right: ["Unarchive"], left: [] });
+});
+
+test("every row reveals at most three a side, its main move first, and never Delete", () => {
+	for (const state of STATES)
+		for (const accepted of [false, true])
+			for (const archived of [false, true])
+				for (const stalling of [false, true])
+					for (const more of [false, true]) {
+						const t = { ...task(state, accepted), ...(archived && { archived: true }) } as Task;
+						const facts = taskFacts(t, stalling, { settleStop: more, scheduleForItsTime: more, freesDate: more }, { canIndent: more, canOutdent: more });
+						const { right, left } = swipes(facts);
+						expect(right.length).toBeLessThanOrEqual(3);
+						expect(left.length).toBeLessThanOrEqual(3);
+						// The full swipe right is the row's main move: the first workflow move it offers, as its dock shows it.
+						const main = taskActions(0).find((a) => a.group === "flow" && a.inline && ui.offers("tasks", facts).includes(a.id));
+						expect(right[0]).toBe(archived ? "Unarchive" : main!.label);
+						if (!archived) expect(left[0]).toBe(state === "settled" ? "Watch…" : "Settle");
+					}
+	// Swiping is a shortcut to what is safe in one gesture: nothing destructive, nothing that asks first.
+	for (const a of taskActions(0).filter((a) => a.swipe)) {
+		expect(a.tone).toBeUndefined();
+		expect(a.confirm).toBeUndefined();
+	}
+	for (const id of ["delete", "delete-early"]) expect(taskActions(0).find((a) => a.id === id)!.swipe).toBeUndefined();
 });
 
 test("agents get one way to make each change", () => {

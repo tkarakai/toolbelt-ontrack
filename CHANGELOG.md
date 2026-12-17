@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- On a phone or other touch screen, swipe a task sideways for its quick actions. Swiped right, a task offers its next step: **Start working on it** (and **Accept** in the Inbox), **Done for now**, **Back to To do** (and **Write the next step**) when stalled, **Bring back now**, **Stop watching**, **Reopen**, or **Unarchive**; a scheduled or settled task you haven't accepted offers **Accept** first. Swiped left, it offers **Settle**, **Schedule…** and **Watch…**, as the task allows. Swipe all the way to run the first: right for the next step, left to settle (Undo brings it back). Delete stays in the ⋯ menu. Needs ToolBelt 0.41.0 or newer; nothing changes with a mouse or keyboard, or on older versions.
+- Built with ToolBelt SDK 0.31.0 (was 0.30.0).
 
 ## 0.38.0 — 2026-12-16
 - Deleting a task with subtasks no longer assumes you'll keep them: neither **Keep them** nor **Delete them too** is picked at first, and Delete waits for your answer. The same goes for the open task of a list that repeats as soon as it's settled: **Start a fresh one** or **Stop repeating**.
