@@ -2,7 +2,7 @@
 
 ## Unreleased
 - On a phone or other touch screen, swipe a task sideways for its quick actions. Swiped right, a task offers its next step: **Start working on it** (and **Accept** in the Inbox), **Done for now**, **Back to To do** (and **Write the next step**) when stalled, **Bring back now**, **Stop watching**, **Reopen**, or **Unarchive**; a scheduled or settled task you haven't accepted offers **Accept** first. Swiped left, it offers **Settle**, **Schedule…** and **Watch…**, as the task allows. Swipe all the way to run the first: right for the next step, left to settle (Undo brings it back). Delete stays in the ⋯ menu. Needs ToolBelt 0.41.0 or newer; nothing changes with a mouse or keyboard, or on older versions.
-- Built with ToolBelt SDK 0.31.0 (was 0.30.0).
+- Built with ToolBelt SDK 0.32.0 (was 0.30.0).
 - Adding subtasks is one line each: a task's **Children** section, always in its drawer now, has a box at its top. Type a name and press ↵, and it's a subtask; the box is ready for the next. New subtasks start in the Inbox with the parent's labels, the drawer stays on the parent, and the toast offers Undo.
 - Paste a list into that box and its lines become subtasks, after a look: bullets, numbers and checkboxes come off, indented lines go under the one above, and ticked lines, subtasks you already have and the list's title start left out. Leave any line out or put it back, then **Add**.
 - Agents can add several subtasks in one step, one per line; the approval shows them nested under the task.
