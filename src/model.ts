@@ -596,6 +596,103 @@ export function addTask(data: Data, input: TaskInput, now: number, random?: () =
 	return task;
 }
 
+/** The most subtasks one add makes: a longer paste adds its first ones. */
+export const MAX_SUBTASKS_AT_ONCE = 50;
+
+/** A line of a pasted or written list, as a subtask: its name, how deep it nests, and whether it was ticked (`[x]`). */
+export type SubtaskLine = { name: string; depth: number; ticked?: boolean };
+
+/**
+ * Reads a list as subtasks, one per line: bullets, numbers and checkboxes (`- `, `* `, `• `,
+ * `1. `, `2) `, `[ ]`, `[x]`) come off, blank lines are skipped, and a line indented further than
+ * the one above goes one level under it (a tab counts as four spaces). Going back out returns to
+ * the level whose indent it matches, or the nearest shallower one.
+ */
+export function subtaskLines(text: string): SubtaskLine[] {
+	const out: SubtaskLine[] = [];
+	// The indents of the levels open above the current line, outermost first.
+	const levels: number[] = [];
+	for (const raw of text.replace(/\r\n?/g, "\n").split("\n")) {
+		const indent = (raw.match(/^[ \t]*/)![0] ?? "").replace(/\t/g, "    ").length;
+		let rest = raw.trim();
+		rest = rest.replace(/^(?:[-*+•–](?:\s+|$)|\d{1,3}[.)](?:\s+|$))/, "");
+		const box = rest.match(/^\[( |x|X)\]\s*/);
+		if (box) rest = rest.slice(box[0].length);
+		const name = rest.trim();
+		if (!name) continue;
+		while (levels.length && indent < levels.at(-1)!) levels.pop();
+		if (!levels.length) levels.push(indent);
+		else if (indent > levels.at(-1)!) {
+			// One level under the line above, however far in it is.
+			if (levels.length > out.at(-1)!.depth) levels.push(indent);
+		}
+		const depth = Math.min(levels.length - 1, out.length ? out.at(-1)!.depth + 1 : 0);
+		out.push({ name, depth, ...(box && box[1] !== " " && { ticked: true }) });
+	}
+	return out;
+}
+
+/**
+ * Why a pasted line starts left out, if it does: it was ticked (`[x]`, done already), an open
+ * subtask of the parent has its name, or it's the list's title (the first of several lines,
+ * named as the parent or ending in a colon, with the others under it or beside it).
+ */
+export function leftOutWhy(data: Data, parentId: number, lines: SubtaskLine[], i: number): string | undefined {
+	const line = lines[i]!;
+	if (line.ticked) return "Ticked";
+	const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+	const open = data.tasks.filter((t) => t.state !== "settled" && !t.archived && parentOf(data, t.id) === parentId);
+	if (open.some((t) => norm(t.name) === norm(line.name))) return "Already there";
+	if (i === 0 && lines.length > 1 && line.depth === 0 && (/:$/.test(line.name) || norm(line.name) === norm(findTask(data, parentId).name))) return "The list's title";
+	return undefined;
+}
+
+/**
+ * The lines kept once those at `out` are left out: a kept line under a left-out one moves up to
+ * the nearest kept line above it at a lower depth (or the top level).
+ */
+export function keptLines(lines: SubtaskLine[], out: ReadonlySet<number>): SubtaskLine[] {
+	const kept: SubtaskLine[] = [];
+	// The original depths of the kept lines open above: a kept line nests under as many of them.
+	const above: number[] = [];
+	lines.forEach((line, i) => {
+		while (above.length && above.at(-1)! >= line.depth) above.pop();
+		if (out.has(i)) return;
+		kept.push({ ...line, depth: above.length });
+		above.push(line.depth);
+	});
+	return kept;
+}
+
+/**
+ * Adds `lines` as subtasks of `parentId`, nested as their depths say (each one under the nearest
+ * line above that's one level out), in order. Each starts in the Inbox, on top, in the lines'
+ * order, with the parent's labels. Returns the new tasks.
+ */
+export function addSubtasks(data: Data, parentId: number, lines: SubtaskLine[], now: number): Task[] {
+	const parent = findTask(data, parentId);
+	findRelationType(data, "parent");
+	if (!lines.length) fail("Write a subtask's name.");
+	if (lines.length > MAX_SUBTASKS_AT_ONCE) fail(`Add at most ${MAX_SUBTASKS_AT_ONCE} subtasks at once.`);
+	// Labels the parent has that still exist (a label deleted meanwhile is just left off).
+	const labels = Object.fromEntries(Object.entries(parent.labels).filter(([id]) => data.labels.some((l) => String(l.id) === id)));
+	const made: Task[] = [];
+	// The task made last at each depth: a deeper line goes under the one a level out.
+	const chain: number[] = [parent.id];
+	for (const line of lines) {
+		const depth = Math.max(0, Math.min(line.depth, chain.length - 1));
+		const task = addTask(data, { name: line.name, due: "", desc: "", labels: { ...labels } }, now);
+		setParent(data, task.id, chain[depth]!, now);
+		chain.length = depth + 1;
+		chain.push(task.id);
+		made.push(task);
+	}
+	// addTask put each on top of the Inbox, so the last line is first: put them in the lines' order.
+	const ids = new Set(made.map((t) => t.id));
+	data.order.inbox = [...made.map((t) => t.id), ...data.order.inbox.filter((id) => !ids.has(id))];
+	return made;
+}
+
 export function updateTask(data: Data, id: number, input: TaskInput, now: number, random?: () => number): Task {
 	const task = findTask(data, id);
 	const next = checkTask(data, input);

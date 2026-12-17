@@ -56,13 +56,14 @@ groups as pills), `ui.row-dot` (the overdue dot), `ui.pane-buttons` (the drawer'
 lists), `ui.duration-field` (the Stalling settings), `ui.recurrence-field`
 (the Repeats field), `ui.recurrence-choices` (its As soon as I settle it), `ui.cell-suffix` (an occurrence's period after its name),
 `ui.collapsible-cards`, `ui.card-segments` and `ui.list-rail-dot` (the drawer's relation
-sections: closed until opened, a bar in the header, each row's dot its mark's color),
+sections: a bar in the header, each row's dot its mark's color),
 `ui.tag-add-only` (the drawer's Related field is only its Add button), `agent.lists` and
 `event.unchanged` (a task's relations and updates as lists, and "nothing changed" as an answer;
 "Agents" below), `ui.focus-tag-key` (a
 section's Add opens the Related picker at its relation, there), `ui.tag-add-button` (that button
-reads Add relationship, filled), `ui.card-pinned` (the Updates composer stays while its section
-is closed), `ui.card-description-at` (the times in the Updates and History summaries),
+reads Add relationship, filled), `ui.card-pinned` (the Updates and Children composers stay while
+their sections are closed), `ui.composer-lines` (a list pasted into the Children box arrives with
+its lines), `ui.card-description-at` (the times in the Updates and History summaries),
 `ui.rich-tag-picker` (the Related pickers' rich rows and suggestions), `ui.lazy-panes` (drawers
 built only for the rows asked for), `ui.section-more` (Older's button) and `ui.catalog-values`
 (the Related keys take the task catalog's values); see [Long lists](#long-lists). Optional
@@ -82,7 +83,7 @@ some 50 ms (`test/scale.test.ts`):
 - Each row's drawer is `lazyPane(() => drawerFor(…))` (`ui.lazy-panes`): rows go with
   `lazyPane: true` and the SDK builds drawers only for the rows Toolbelt asks for (the selected
   row and those beside it, the rows agents read). `drawerFor` adds what the view opens in a
-  drawer (`PaneOptions`: New related, History, a whole series, an opened relation).
+  drawer (`PaneOptions`: New related, History, a whole series).
 - The list shows at most `SETTLED_SHOWN` (100) settled and archived tasks, the most recently
   closed (`recentClosed`), plus 100 for each press of Older's button (`show-older`, a `view`
   action counted per instance in `View.older`), and never more than `LISTED_MAX` (700) tasks
@@ -173,10 +174,19 @@ Each task row carries a `pane` (`taskPane` in `src/ui.ts`): an inline form `task
 heading with the id as its `note`, the description right under it, unlabeled and `indent`ed,
 then status, due, the repeat fields and labels), a facts line when archived or worked, then the
 sections: the Series and stall cards, the `task-related` form (`RELATED_FORM`, below), a card
-per relation and Updates (`updatesCard`). Every section is a `collapsible` card, closed until the
-person opens it, whose `description` sums it up (Updates: how many and, as `descriptionAt`, when
-the latest was added). The Updates card's `update` composer is `pinned`, so it shows while the
-card is closed; its children are the editable `updates` timeline. The row's actions show in ToolBelt's dock over the drawer's
+per relation and Updates (`updatesCard`). Every section is a `collapsible` card whose
+`description` sums it up (Updates: how many and, as `descriptionAt`, when the latest was added).
+The stall cards, the relation cards and Updates send `open: true`, so they start open and then
+stay as the person leaves them; Series and History start closed. The Updates card's `update`
+composer is `pinned`, so it shows while the card is closed; its children are the editable
+`updates` timeline. The Children card (`rel-children`) is there with no children too: its
+pinned `subtask` composer (`single`, `lines`) sends `add-subtasks` with `text`. `subtaskLines`
+in the model reads the text (bullets and checkboxes off, indents nest) and `addSubtasks` makes the
+tasks under the parent (Inbox, on top in line order, the parent's labels), with Undo. Several
+lines from the person open the `subtasks` dialog (`SubtasksDialog`: the lines, those left out,
+`leftOutWhy` picking the first ones, `keptLines` re-nesting what's kept); its `add-listed` adds
+them. Several lines from an agent are added at once, its approval (`describeSubtasks`) nesting
+them under the parent. The row's actions show in ToolBelt's dock over the drawer's
 bottom, in their groups: flow, edit, order, other, then danger (Delete); the first flow action
 is the main one, so `actionsFor` puts the likeliest move first. `paneButtons` stays for older
 hosts and changes nothing on 0.18. Pane events carry

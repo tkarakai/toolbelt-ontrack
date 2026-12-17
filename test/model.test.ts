@@ -492,3 +492,59 @@ test("stalling settings are checked together, in minutes: amber before stalling,
 	expect(loaded.stall).toEqual({ on: true, after: 600, warnAfter: 400, remindEvery: 1440, weekends: false });
 	expect(m.parseData({ ...JSON.parse(JSON.stringify(m.seed())), stall: undefined }).stall).toEqual(m.DEFAULT_STALL);
 });
+
+describe("subtasks from a list", () => {
+	test("each line is a subtask: bullets, numbers and checkboxes come off, blank lines go, indents nest", () => {
+		expect(m.subtaskLines("Groceries:\n- Milk  \n* [ ] Eggs\n\n2) Olive oil\n• [x] Bread\n  - Sourdough\n\t\tSliced\n- Rice")).toEqual([
+			{ name: "Groceries:", depth: 0 },
+			{ name: "Milk", depth: 0 },
+			{ name: "Eggs", depth: 0 },
+			{ name: "Olive oil", depth: 0 },
+			{ name: "Bread", depth: 0, ticked: true },
+			{ name: "Sourdough", depth: 1 },
+			// However far in, one level under the line above.
+			{ name: "Sliced", depth: 2 },
+			{ name: "Rice", depth: 0 },
+		]);
+		// Out again to a level whose indent it doesn't match: the nearest shallower one.
+		expect(m.subtaskLines("A\n    B\n        C\n  D").map((l) => l.depth)).toEqual([0, 1, 2, 0]);
+		// The first line indented: still the top level.
+		expect(m.subtaskLines("    A\nB").map((l) => l.depth)).toEqual([0, 0]);
+		expect(m.subtaskLines(" \n\n")).toEqual([]);
+	});
+
+	test("they go under the task, nested, in the Inbox on top in their order, with its labels", () => {
+		const d = m.seed();
+		const parent = m.addTask(d, { name: "Offsite", due: "", desc: "", labels: { 3: "High" } }, 1);
+		const other = m.addTask(d, { name: "Other", due: "", desc: "", labels: {} }, 1);
+		const made = m.addSubtasks(d, parent.id, m.subtaskLines("Venue\nAgenda\n  Draft\n  Sign-off\nCatering"), 2);
+		expect(made.map((t) => [t.name, m.parentOf(d, t.id), t.state, t.labels])).toEqual([
+			["Venue", parent.id, "inbox", { 3: "High" }],
+			["Agenda", parent.id, "inbox", { 3: "High" }],
+			["Draft", made[1]!.id, "inbox", { 3: "High" }],
+			["Sign-off", made[1]!.id, "inbox", { 3: "High" }],
+			["Catering", parent.id, "inbox", { 3: "High" }],
+		]);
+		expect(d.order.inbox).toEqual([...made.map((t) => t.id), other.id, parent.id]);
+		expect(() => m.addSubtasks(d, parent.id, [], 3)).toThrow("Write a subtask's name.");
+		expect(() => m.addSubtasks(d, parent.id, Array.from({ length: 51 }, (_, i) => ({ name: `#${i}`, depth: 0 })), 3)).toThrow("Add at most 50 subtasks at once.");
+		expect(() => m.addSubtasks(d, 999, [{ name: "X", depth: 0 }], 3)).toThrow();
+	});
+
+	test("a line starts left out when it's ticked, already an open subtask, or the list's title", () => {
+		const d = m.seed();
+		const parent = m.addTask(d, { name: "Groceries", due: "", desc: "", labels: {} }, 1);
+		m.addSubtasks(d, parent.id, [{ name: "Milk", depth: 0 }], 1);
+		const lines = m.subtaskLines("Groceries\n- milk\n- [x] Eggs\n- Rice");
+		expect(lines.map((_, i) => m.leftOutWhy(d, parent.id, lines, i))).toEqual(["The list's title", "Already there", "Ticked", undefined]);
+		// A single line is never the list's title.
+		expect(m.leftOutWhy(d, parent.id, [{ name: "Groceries:", depth: 0 }], 0)).toBeUndefined();
+	});
+
+	test("leaving a line out moves the lines under it up", () => {
+		const lines = m.subtaskLines("A\n  B\n    C\n  D\nE");
+		expect(m.keptLines(lines, new Set([1])).map((l) => [l.name, l.depth])).toEqual([["A", 0], ["C", 1], ["D", 1], ["E", 0]]);
+		expect(m.keptLines(lines, new Set([0])).map((l) => [l.name, l.depth])).toEqual([["B", 0], ["C", 1], ["D", 0], ["E", 0]]);
+		expect(m.keptLines(lines, new Set([0, 1, 2, 3, 4]))).toEqual([]);
+	});
+});

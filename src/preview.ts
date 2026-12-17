@@ -363,6 +363,30 @@ function describeUpdate(data: Data, id: number, text: string, now: number): Prev
 }
 
 /**
+ * Adding subtasks: the task they go under as the subject, and the new ones nested under it as
+ * the summary's choice, the way Delete nests the tasks that go. They start in the Inbox with its labels.
+ */
+function describeSubtasks(data: Data, id: number, lines: model.SubtaskLine[], now: number): PreviewResult {
+	const task = model.findTask(data, id);
+	model.addSubtasks(structuredClone(data), id, lines, now);
+	const labels = labelsText(data, task.labels);
+	const where = `in the Inbox${labels ? `, with its labels (${esc(labels)})` : ""}`;
+	const lines_ = [`Adds ${plural(lines.length, "subtask")} under ${ref(task)}, ${where}:`, lines.map((l) => `${"  ".repeat(l.depth)}- ${esc(l.name)}`).join("\n")];
+	const shown = lines.slice(0, SUMMARY_LIMITS.items);
+	const choices: SummaryChoice[] = [
+		{
+			question: "Under it",
+			answer: plural(lines.length, "new subtask"),
+			description: fit(`They start ${where}.`),
+			items: shown.map((l) => ({ title: fit(l.name), ...(l.depth && { depth: Math.min(l.depth, 32) }) })),
+			...(lines.length > shown.length && { more: lines.length - shown.length }),
+		},
+	];
+	const summary: PreviewSummary = { verb: lines.length === 1 ? "Add a subtask" : `Add ${plural(lines.length, "subtask")}`, icon: "list-plus", tone: "add", noun: "tasks", item: "task", subjects: [subjectOf(data, task, now, undefined, { children: false })], changes: [], choices };
+	return answer(lines_.join("\n\n"), [], summary);
+}
+
+/**
  * Deleting a task: its updates and relations go. Its subtasks stay, at the top level, or with
  * `subtasks` every task under it goes too, with theirs. The summary names the task alone, with
  * the dialog's answers as its choices (the tasks under it nested under the first); the prose, for
@@ -676,6 +700,8 @@ function describeSave(data: Data, dialog: Dialog | undefined, now: number): Prev
 	switch (dialog.kind) {
 		case "delete":
 			return { unavailable: "The Delete dialog's button is delete-task." };
+		case "subtasks":
+			return { unavailable: "A pasted list's dialog is the person's: add subtasks with add-subtasks and their names as text." };
 		case "task":
 			return dialog.id ? describeEdit(data, { ...dialog, id: dialog.id }, now) : describeNewTask(data, dialog, now);
 		case "snooze":
@@ -785,6 +811,9 @@ export function describe(stored: Data, dialog: Dialog | undefined, name: string,
 			case "add-update":
 				if (typeof payload?.text !== "string") return { unavailable: "There's no update text." };
 				return describeUpdate(data, rowTask(payload), payload.text, now);
+			case "add-subtasks":
+				if (typeof payload?.text !== "string") return { unavailable: "There are no subtask names." };
+				return describeSubtasks(data, rowTask(payload), model.subtaskLines(payload.text), now);
 			case "delete-task":
 				if (dialog?.kind !== "delete") return { unavailable: "The Delete dialog isn't open; read the screen again." };
 				return describeDelete(data, dialog.id, now, dialog.subtasks, dialog.stop);

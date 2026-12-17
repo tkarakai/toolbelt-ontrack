@@ -15,7 +15,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, SETTLED_SHOWN, canSettleStop, draftRepeats, draftWithRepeat, REPEAT_AT_ONCE, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationSectionId, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type OpenedRelation, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, SETTLED_SHOWN, canSettleStop, draftRepeats, draftWithRepeat, REPEAT_AT_ONCE, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
@@ -59,8 +59,6 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	const wholeSeries = new Map<string, Set<number>>();
 	/** Instance → how many settled and archived tasks past the most recent `SETTLED_SHOWN` it shows (the Older section's button). */
 	const olderShown = new Map<string, number>();
-	/** Per screen instance: the relation section a drawer opens, the one just added to (until the next event). */
-	const openedRelations = new Map<string, OpenedRelation>();
 	/** The view declarations last sent, to send them again only when they change. */
 	let declared = "";
 	/**
@@ -186,6 +184,14 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	function offerUndo(c: Context, text: string, before: Data) {
 		undo = { data: before, until: now() + UNDO_MS, token: ++undoToken, text };
 		c.toast(text, "default", { id: "undo", label: "Undo", key: "cmd+z", payload: { token: undo.token } });
+	}
+
+	/** Adds subtasks under `parentId` and offers Undo; the drawer stays on the parent. */
+	function addSubtasks(parentId: number, lines: model.SubtaskLine[], c: Context, before: Data): boolean {
+		const made = model.addSubtasks(data, parentId, lines, now());
+		answer = { tasks: made.map((t) => t.id) };
+		offerUndo(c, made.length === 1 ? `Added #${made[0]!.id} ${made[0]!.name} under #${parentId}` : `Added ${made.length} subtasks under #${parentId}`, before);
+		return true;
 	}
 
 	/** What a move offers to undo, by where the task went. */
@@ -323,7 +329,7 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 		if (field === "repeatSubtasks") return life.setTaskRepeat(data, task.id, { subtasks: value as "copy" | "none" | "open" }, t), true;
 		if (field === "warnBefore") return model.setWarnBefore(data, task.id, value === null || value === undefined ? null : Number(value), t), true;
 		const input = { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } };
-		if (field === "related") return addRelations(task, Array.isArray(value) ? (value as TagValue[]) : [], c, instance, before);
+		if (field === "related") return addRelations(task, Array.isArray(value) ? (value as TagValue[]) : [], c, before);
 if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? value : []);
 		else if (field === "name" || field === "due") input[field] = String(value);
 		// `description` (unlabeled, so ToolBelt's records name it by its id); `desc` before 0.18.1.
@@ -338,10 +344,10 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 	/**
 	 * The drawer's Related field, which only adds to the Related list: each tag it sends is a
 	 * relation to make. One this task already has stays as it is, and the sender is told nothing
-	 * changed (`same`); a second Parent is refused (model.relate), never a replacement. The
-	 * relation's section opens, so the new row shows. One Undo covers it.
+	 * changed (`same`); a second Parent is refused (model.relate), never a replacement. One
+	 * Undo covers it.
 	 */
-	function addRelations(task: model.Task, tags: TagValue[], c: Context, instance: string, before: Data): boolean {
+	function addRelations(task: model.Task, tags: TagValue[], c: Context, before: Data): boolean {
 		const t = now();
 		const current = relatedEntries(data, task.id);
 		const added = tags.filter((n) => typeof n?.key === "string" && !current.some((e) => e.value.key === n.key && relatedId(e.value.value) === relatedId(n.value)));
@@ -350,8 +356,6 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 			if (to === undefined) throw new InvalidInput("Choose a task.");
 			model.relate(data, task.id, n.key.replace(/^~/, ""), to, n.key.startsWith("~"), t);
 		}
-		const last = tags.filter((n) => typeof n?.key === "string").at(-1);
-		if (last) openedRelations.set(instance, { task: task.id, section: relationSectionId(last.key) });
 		if (!added.length) return (same = tags.length > 0), false;
 		offerUndo(c, `Changed the relations of #${task.id}`, before);
 		return true;
@@ -396,9 +400,8 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		const subtasks = v.controls.subtasks as model.SubtaskMode | undefined;
 		const dialog = dialogs.get(v.instance);
 		const whole = wholeSeries.get(v.instance);
-		const opened = openedRelations.get(v.instance);
 		const older = olderShown.get(v.instance);
-		return { search: v.search, filters: v.filters, arrange: v.arrange, ...(subtasks && model.SUBTASK_MODES.includes(subtasks) && { subtasks }), ...(dialog && { dialog }), ...(whole?.size && { allSeries: [...whole] }), ...(opened && { openedRelation: opened }), ...(older && { older }) };
+		return { search: v.search, filters: v.filters, arrange: v.arrange, ...(subtasks && model.SUBTASK_MODES.includes(subtasks) && { subtasks }), ...(dialog && { dialog }), ...(whole?.size && { allSeries: [...whole] }), ...(older && { older }) };
 	};
 
 	/** Saves and updates after a change the clock made since the last look. */
@@ -431,8 +434,6 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		const { instance } = ev;
 		const dialog = dialogs.get(instance);
 		const setDialog = (next: Dialog | undefined) => (next ? dialogs.set(instance, next) : dialogs.delete(instance));
-		// A section opened by the last add stays as the person leaves it from here on.
-		openedRelations.delete(instance);
 		const rowId = () => rowTask(p);
 		const t = now();
 		const name2 = (id: number) => `#${id}`;
@@ -645,6 +646,40 @@ else if (p.field === "related") {
 				if (typeof p?.text !== "string") return (unknown = true), false;
 				answer = { task: rowId(), update: model.addUpdate(data, rowId(), p.text, t).id };
 				return true;
+			// ── subtasks ──
+			// The Children section's box: a name adds one; a list (pasted, or an agent's lines) one per
+			// line. A person's pasted list is looked at first, in a dialog; an agent's approval is that look.
+			case "add-subtasks": {
+				if (typeof p?.text !== "string") return (unknown = true), false;
+				const parent = model.findTask(data, rowId());
+				const lines = model.subtaskLines(p.text);
+				if (!lines.length) throw new InvalidInput("Write a subtask's name.");
+				if (lines.length > 1 && ev.origin === "person") {
+					const shown = lines.slice(0, model.MAX_SUBTASKS_AT_ONCE);
+					setDialog({ kind: "subtasks", id: parent.id, lines: shown, more: lines.length - shown.length, out: shown.flatMap((_, i) => (model.leftOutWhy(data, parent.id, shown, i) ? [i] : [])) });
+					return false;
+				}
+				return addSubtasks(parent.id, lines, c, before);
+			}
+			case "subtask-leave-out":
+			case "subtask-put-back": {
+				if (dialog?.kind !== "subtasks") return (unknown = true), false;
+				const i = Number(String(p?.rowId ?? "").replace(/^l/, ""));
+				if (!Number.isInteger(i) || !dialog.lines[i]) throw new InvalidInput("That line is no longer in the list.");
+				const out = new Set(dialog.out);
+				if (name === "subtask-leave-out") out.add(i);
+				else out.delete(i);
+				setDialog({ ...dialog, out: [...out].sort((a, b) => a - b), error: undefined });
+				return false;
+			}
+			case "add-listed": {
+				if (dialog?.kind !== "subtasks") return (unknown = true), false;
+				const kept = model.keptLines(dialog.lines, new Set(dialog.out));
+				if (!kept.length) throw new InvalidInput("Every line is left out: put one back to add it.");
+				const changed = addSubtasks(dialog.id, kept, c, before);
+				setDialog(undefined);
+				return changed;
+			}
 			case "write-update":
 				// A row's Add update when the drawer can't take it: the Updates dialog.
 				{
@@ -785,7 +820,7 @@ else if (p.field === "related") {
 			case "save-label-losing":
 			case "save":
 				// The label editor is saved by its own two actions, every other dialog by Save.
-				if (!dialog || dialog.kind === "delete" || (dialog.kind === "label") !== (name !== "save")) return (unknown = true), false;
+				if (!dialog || dialog.kind === "delete" || dialog.kind === "subtasks" || (dialog.kind === "label") !== (name !== "save")) return (unknown = true), false;
 				// Each of the two is the Save of its own case: the plain one never saves what should have asked.
 				if (dialog.kind === "label" && (name === "save-label-losing") !== labelFacts(data, dialog).loses) return (unknown = true), false;
 				if (dialog.kind === "task") {

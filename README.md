@@ -159,6 +159,17 @@ their own:
 - **Follow their parent**: a task's whole family sits in its top parent's group, a subtask in a
   different state from the group showing its own as a pill.
 
+**Adding subtasks.** A task's **Children** section is always in its drawer, even with none yet,
+and the box at its top adds them: type a name and press ↵, and the box is empty and ready for the
+next. Paste a list there (from Notes, a message, a recipe) and a window shows its lines as
+subtasks-to-be: bullets, numbers and checkboxes come off, blank lines are skipped, and an
+indented line goes under the one above. Some lines start left out, saying why: ticked already
+(`[x]`), an open subtask with the same name, or the list's title (the first line, named as the
+task or ending in a colon). **Leave out** and **Put back** change that (the lines under a line
+left out move up), and **Add 6 subtasks** makes them; up to 50 at once. New subtasks start in
+the Inbox, on top, in your order, with the parent's labels; the drawer stays on the parent, and
+the toast offers Undo. An agent adds subtasks the same way, its lines added once you allow it.
+
 A parent shows how many of its subtasks are settled (`1/3`). With subtasks on, **⌥→** makes a
 task a subtask of the one above it and **⌥←** moves it out a level; dropping a task onto another
 makes it that task's subtask. Each offers Undo, and a task can't become its own ancestor.
@@ -177,9 +188,10 @@ The details drawer edits the selected task in place; there's no dialog to open. 
 - **Repeats**, after Due, with **Next one**, **Appears** and **Subtasks** once it repeats, and a **Series**
   section further down: see [Repeating tasks](#repeating-tasks).
 - A quiet line when it's archived or has time worked.
-- Then the sections. Every one is closed until you open it (ToolBelt remembers which you opened,
-  per task) and sums itself up on the right of its title, so a closed drawer still tells you how
-  things stand:
+- Then the sections. Stalled, the relation sections and Updates start open; Series and History
+  start closed. Each opens and closes from its title (ToolBelt remembers how you left it, per
+  task) and sums itself up on the right of its title, so a closed one still tells you how things
+  stand:
   - **Series**, on a repeating task: which occurrence this is and when the next one comes
     (`No. 3 of 10 · next Mon, Dec 14`).
   - **Stalled** or **Stalls soon**, in amber: how long it's been untouched, or when it will stall.
@@ -565,9 +577,9 @@ task.
 
 ### Relation sections
 
-In a task's drawer, each relation it has is a section of its own, closed until you open it
-(ToolBelt remembers which you opened, per task). Closed, a section is one line that says how it
-stands:
+In a task's drawer, each relation it has is a section of its own, open to start with (ToolBelt
+remembers how you leave it, per task). Children is there even with none yet: its box adds
+subtasks (see [Subtasks](#subtasks)). Closed, a section is one line that says how it stands:
 
 - A **bar** with one mark per related task: green for settled (archived counts), gray for being
   worked on (Working on, Scheduled, Watching), amber for stalled, red for overdue, and an outline
@@ -592,7 +604,7 @@ The section's **+** opens the Add relationship picker right there, already set t
 (**Add to Children…**), where **New task** makes one on the spot. The Parent section has none: a
 task has one parent, and adding a second is refused, naming the one it has. To give a task another
 parent, remove the relation and add the new one (or drag the task, or indent and outdent it, in
-the list). A section opens by itself when you add to it, and goes away with its last relation.
+the list). A section goes away with its last relation; Children stays, saying None yet.
 
 ### Relations
 

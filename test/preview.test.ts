@@ -99,7 +99,7 @@ test("the previewed actions and the person-only Workflow field are declared", as
 	await start();
 	const { actions, forms } = host!.declarations;
 	const previewed = Object.entries(actions).filter(([, a]) => (a as any).preview).map(([id]) => id).sort();
-	expect(previewed).toEqual(["accept", "add-update", "delete-task", "done", "inbox", "reopen", "save", "save-label", "save-label-losing", "schedule-for-its-time", "settle", "settle-stop", "snooze:3h", "snooze:evening", "snooze:monday", "snooze:tomorrow", "stall", "unstall", "unwatch", "wake", "work"]);
+	expect(previewed).toEqual(["accept", "add-subtasks", "add-update", "delete-task", "done", "inbox", "reopen", "save", "save-label", "save-label-losing", "schedule-for-its-time", "settle", "settle-stop", "snooze:3h", "snooze:evening", "snooze:monday", "snooze:tomorrow", "stall", "unstall", "unwatch", "wake", "work"]);
 	// The drawer's Workflow field is the person's: ToolBelt refuses agents filling it and points them to the moves.
 	expect(forms.task).toMatchObject({ effect: "write", fields: { state: { agent: false, describe: WORKFLOW_ACTIONS } } });
 	// Every action the describe names is one OnTrack declares, not a view-only opener disguised as a move.
@@ -558,4 +558,16 @@ test("an agent tightening a relation type is told what goes, and each task keeps
 	await agent("save", { dialog: "relationType" }, "screen:labels", SETTINGS_AGENT);
 	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)!.relations).toEqual([{ type: "supersedes", task: 2 }]);
 	expect(saved.at(-1)!.relationTypes.find((t) => t.id === "supersedes")).toMatchObject({ called: "Replaced", one: true });
+});
+
+test("adding subtasks names the task they go under and nests the new ones, as the approval shows them", async () => {
+	const d = fixture();
+	d.tasks.find((t) => t.id === 1)!.labels[3] = "High";
+	const saved = await start(d);
+	const p = await preview("add-subtasks", { rowId: "1", text: "- Outline\n  - Goals\n- Draft" });
+	expect(p.text).toBe("Adds 3 subtasks under **#1 Write spec**, in the Inbox, with its labels (Priority: High):\n\n- Outline\n  - Goals\n- Draft");
+	expect(p.summary).toMatchObject({ verb: "Add 3 subtasks", tone: "add", subjects: [{ title: "Write spec" }], choices: [{ question: "Under it", answer: "3 new subtasks", items: [{ title: "Outline" }, { title: "Goals", depth: 1 }, { title: "Draft" }] }] });
+	expect(await preview("add-subtasks", { rowId: "1", text: " \n " })).toEqual({ unavailable: "Write a subtask's name." });
+	expect(await preview("add-subtasks", { rowId: "1" })).toEqual({ unavailable: "There are no subtask names." });
+	expect(saved).toEqual([]);
 });
