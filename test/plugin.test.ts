@@ -965,8 +965,8 @@ test("the drawer edits a task in place: name, status, due, labels, description, 
 	// No created/changed line: History says when it was created and last updated.
 	const pane = rows().find((r) => r.id === "1").pane;
 	expect(pane.some((n: any) => n.type === "text" && /^Created /.test(n.text))).toBe(false);
-	// Every section with items opens and closes, and starts closed.
-	expect(pane.filter((n: any) => n.type === "card").map((n: any) => [n.id, n.collapsible, n.open])).toEqual([["updates", true, undefined]]);
+	// Every section opens and closes, and starts open: Children (where subtasks are added, so there with none) and Updates.
+	expect(pane.filter((n: any) => n.type === "card").map((n: any) => [n.id, n.collapsible, n.open])).toEqual([["rel-children", true, true], ["updates", true, true]]);
 	expect(table().enter).toBe("write-update");
 	expect(table().actions.find((a: any) => a.id === "write-update").focus).toBe("update");
 
@@ -1449,9 +1449,9 @@ test("the drawer's Related field only adds relations; a section's row removes on
 	// Add relationship sits just above the first relation section.
 	const pane = rows().find((r) => r.id === "2").pane;
 	expect(pane.findIndex((n: any) => n.id === "task-related")).toBe(pane.findIndex((n: any) => String(n.id).startsWith("rel-")) - 1);
-	// The section just added to opens, until the next event.
+	// Every relation section starts open, the one just added to too.
 	expect(section("2", "rel-relatedTo").open).toBe(true);
-	expect(section("2", "rel-parent").open).toBeUndefined();
+	expect(section("2", "rel-parent").open).toBe(true);
 	// One it already has changes nothing, and says so.
 	const writes = saved.length;
 	expect(await event("field", { form: "task-related", field: "related", value: [{ key: "parent", value: "#1 Write spec" }], rowId: "2" })).toMatchObject({ handled: true, unchanged: true });
@@ -1464,12 +1464,11 @@ test("the drawer's Related field only adds relations; a section's row removes on
 	expect((await event("field", { form: "task-related", field: "related", value: [{ key: "~parent", value: "#2 Reply to Anna" }], rowId: "3" })).error).toContain("#2 Reply to Anna already has its Parent, #1 Write spec");
 	await event("field", { form: "task-related", field: "related", value: [{ key: "parent", value: "#1 Write spec" }], rowId: "2" });
 	expect(section("2", "rel-parent").open).toBe(true);
-	expect(section("2", "rel-relatedTo").open).toBeUndefined();
 	// #1 lists #2 under Children; removed from there, the relation #2 holds goes.
 	expect(section("1", "rel-children").children[0].items.map((i: any) => i.id)).toEqual(["rel:2@~parent"]);
 	await event("unrelate", { list: "rel-children", item: "rel:2@~parent", rowId: "1" });
 	expect(saved.at(-1)!.tasks.find((t) => t.id === 2)!.relations).toEqual([{ task: 3, type: "relatedTo" }]);
-	expect(section("1", "rel-children")).toBeUndefined();
+	expect(section("1", "rel-children")).toMatchObject({ description: "None yet", children: [] });
 	expect(toasts().at(-1)).toMatchObject({ text: "Removed #2 from the relations of #1", action: { id: "undo" } });
 	await event("undo", undoPayload(), "toast");
 	expect(saved.at(-1)!.tasks.find((t) => t.id === 2)!.relations).toEqual([{ task: 1, type: "parent" }, { task: 3, type: "relatedTo" }]);
@@ -1487,9 +1486,9 @@ test("the drawer has a section per relation, summarized while closed, and follow
 	const { event } = await start(d);
 	const cards = (rowId: string) => rows().find((r) => r.id === rowId).pane.filter((n: any) => String(n.id).startsWith("rel-"));
 	const [children] = cards("1");
-	// Closed until opened, with a mark per task and a line of words; its button adds to it.
+	// Open to start with, with a mark per task and a line of words; its button adds to it.
 	expect(children).toMatchObject({ id: "rel-children", title: "Children", description: "0 of 2 settled", collapsible: true, segments: [{}, { hollow: true }] });
-	expect(children.open).toBeUndefined();
+	expect(children.open).toBe(true);
 	expect(children.descriptionTone).toBeUndefined();
 	expect(children.actions).toEqual([{ id: "add-related", label: "Add to Children…", icon: "plus", primary: true, focus: "related", focusKey: "~parent" }]);
 	const kids = children.children[0];
@@ -1500,10 +1499,10 @@ test("the drawer has a section per relation, summarized while closed, and follow
 	expect(kids.items[0]).toMatchObject({ title: "Fix login bug", prefix: { text: "#3" }, tags: [{ text: "Working on" }, { text: "High" }], railDot: {}, actions: [{ id: "unrelate", label: "Remove relation", icon: "unlink", key: "x" }] });
 	expect(kids.items[1].railDot).toEqual({ hollow: true });
 	expect(kids.items[0].icon).toBeUndefined();
-	expect(cards("3").map((c: any) => [c.title, c.description])).toEqual([["Parent", "#1 Write spec"], ["Needed for", "#2 Reply to Anna · waiting only on this"]]);
+	expect(cards("3").map((c: any) => [c.title, c.description])).toEqual([["Parent", "#1 Write spec"], ["Children", "None yet"], ["Needed for", "#2 Reply to Anna · waiting only on this"]]);
 	// A task has one parent and nothing replaces it: its section offers no Add.
 	expect(cards("3")[0].actions).toBeUndefined();
-	expect(cards("2").map((c: any) => [c.title, c.description])).toEqual([["Parent", "#1 Write spec"], ["Needs", "#3 Fix login bug"]]);
+	expect(cards("2").map((c: any) => [c.title, c.description])).toEqual([["Parent", "#1 Write spec"], ["Children", "None yet"], ["Needs", "#3 Fix login bug"]]);
 	// Clicking a row goes to that task.
 	await event("open-task", { list: "rel-parent", item: "rel:1@parent", rowId: "2" });
 	expect(host!.messages.filter((m: any) => m.type === "navigate").at(-1)).toMatchObject({ screen: "tasks", select: "1" });
@@ -2186,4 +2185,68 @@ test("a relation type is edited as a sentence from each task; tightening a limit
 	expect(fields("relationType-other")).toEqual(["inverse", "inverseCalled"]);
 	expect(dialog().children.find((c: any) => c.type === "text").text).toBe("Built in: Child of one · Parent of many. Its names can change, not its limits.");
 	expect(host!.rejected).toEqual([]);
+});
+
+test("the Children box adds a subtask per ↵: in the Inbox with the parent's labels, the drawer staying put, with Undo", async () => {
+	const d = fixture();
+	d.tasks.find((t) => t.id === 1)!.labels[3] = "High";
+	const { event, saved } = await start(d);
+	// There with no subtasks yet, at the top of Children whether it's open or closed.
+	expect(paneNode("1", "rel-children").pinned).toMatchObject([{ type: "composer", id: "subtask", single: true, placeholder: "Add to Children… or paste a list", action: { id: "add-subtasks" } }]);
+	const r = await event("add-subtasks", { composer: "subtask", text: "Milk", rowId: "1" });
+	expect(r.data).toEqual({ tasks: [4] });
+	const milk = saved.at(-1)!.tasks.find((t) => t.id === 4)!;
+	expect([milk.name, milk.state, milk.labels, milk.relations]).toEqual(["Milk", "inbox", { 3: "High" }, [{ task: 1, type: "parent" }]]);
+	expect(saved.at(-1)!.order.inbox[0]).toBe(4);
+	expect(toasts().at(-1)).toMatchObject({ text: "Added #4 Milk under #1", action: { id: "undo" } });
+	expect(paneNode("1", "rel-children").children[0].items.map((i: any) => i.title)).toEqual(["Milk"]);
+	await event("add-subtasks", { composer: "subtask", text: "Eggs", rowId: "1" });
+	expect(paneNode("1", "rel-children").description).toBe("0 of 2 settled");
+	// Undo takes back the last one only.
+	await event("undo", undoPayload(), "toast");
+	expect(saved.at(-1)!.tasks.map((t) => t.name)).toEqual(["Write spec", "Reply to Anna", "Fix login bug", "Milk"]);
+	// Nothing to add: refused, nothing saved.
+	const writes = saved.length;
+	expect((await event("add-subtasks", { composer: "subtask", text: "  - ", rowId: "1" })).error).toBe("Write a subtask's name.");
+	expect(saved.length).toBe(writes);
+});
+
+test("a pasted list is looked at first: lines nested, some left out saying why, any put back, then added at once", async () => {
+	const { event, saved } = await start(fixture());
+	await event("add-subtasks", { composer: "subtask", text: "Write spec:\n- Outline\n  - Goals\n  - [x] Scope\n- Draft\n- Review", rowId: "1" });
+	// Nothing made yet.
+	expect(saved.length).toBe(0);
+	const dialog = () => tree("screen:tasks").dialog;
+	expect(dialog()).toMatchObject({ id: "subtasks", title: "Add these as subtasks?", actions: [{ id: "add-listed", label: "Add 4 subtasks" }] });
+	expect(dialog().children[0]).toMatchObject({ type: "list", appearance: "subject", items: [{ title: "Write spec", prefix: { text: "#1" } }] });
+	const lines = () => dialog().children.find((n: any) => n.id === "subtasks-lines").children[0].items;
+	expect(lines().map((i: any) => [i.title, i.number ?? "", i.meta ?? "", i.actions[0].id])).toEqual([
+		["Write spec:", "", "The list's title", "subtask-put-back"],
+		["Outline", "", "", "subtask-leave-out"],
+		["Goals", "↳", "", "subtask-leave-out"],
+		["Scope", "↳", "Ticked", "subtask-put-back"],
+		["Draft", "", "", "subtask-leave-out"],
+		["Review", "", "", "subtask-leave-out"],
+	]);
+	await event("subtask-put-back", { rowId: "l3" });
+	await event("subtask-leave-out", { rowId: "l1" });
+	expect(lines()[1].meta).toBe("Left out");
+	expect(dialog().actions[0].label).toBe("Add 4 subtasks");
+	await event("add-listed", { dialog: "subtasks" });
+	expect(dialog()).toBeUndefined();
+	const after = saved.at(-1)!;
+	const made = after.tasks.filter((t) => t.id > 3);
+	// Outline left out: Goals and Scope move up to the top level under #1.
+	expect(made.map((t) => [t.name, t.relations[0]!.task])).toEqual([["Goals", 1], ["Scope", 1], ["Draft", 1], ["Review", 1]]);
+	expect(toasts().at(-1)).toMatchObject({ text: "Added 4 subtasks under #1", action: { id: "undo" } });
+	await event("undo", undoPayload(), "toast");
+	expect(saved.at(-1)!.tasks.length).toBe(3);
+});
+
+test("an agent's list of subtasks is added at once: its approval is the look", async () => {
+	const { saved } = await start(fixture());
+	const r = await send("screen:tasks", "add-subtasks", { text: "Milk\nEggs\n  Free range", rowId: "1" }, "agent:a");
+	expect(r.error).toBeUndefined();
+	expect(tree("screen:tasks", "agent:a")?.dialog).toBeUndefined();
+	expect(saved.at(-1)!.tasks.filter((t) => t.id > 3).map((t) => [t.name, t.relations[0]!.task])).toEqual([["Milk", 1], ["Eggs", 1], ["Free range", 5]]);
 });

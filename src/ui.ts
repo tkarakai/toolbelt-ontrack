@@ -5,7 +5,7 @@ import { appearsAt, deleteNeeds, endsWithArchive, autoWarnWindow, warnsAt, frees
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import { labelFilterOptions, leadChoices, leadsReadAs, REPEAT_AT_ONCE, REPEAT_CHOICES, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
-import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch } from "./model";
+import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
 
 export type Dialog =
 	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; repeat?: RepeatDraft; error?: string }
@@ -15,7 +15,15 @@ export type Dialog =
 	| DeleteDialog
 	| { kind: "label"; id?: number; draft: LabelDraft; error?: string }
 	| { kind: "relationType"; id?: string; draft: RelationTypeDraft; keep: Record<string, number>; error?: string }
-	| { kind: "updates"; id: number; draft: string; editing?: UpdateDraft; resume?: boolean; error?: string };
+	| { kind: "updates"; id: number; draft: string; editing?: UpdateDraft; resume?: boolean; error?: string }
+	| SubtasksDialog;
+
+/**
+ * A pasted list's look before its lines become subtasks of task `id`: `lines` as read (at most
+ * `MAX_SUBTASKS_AT_ONCE`; `more` counts the ones past that, left off), and `out`, the indexes
+ * left out (some start so: `leftOutWhy`).
+ */
+export type SubtasksDialog = { kind: "subtasks"; id: number; lines: SubtaskLine[]; out: number[]; more: number; error?: string };
 
 /**
  * A relation type as its dialog holds it until Save: one sentence from each task ("This task →
@@ -497,9 +505,7 @@ export const updateDraft = (u: Update, closeAfter?: boolean): UpdateDraft => ({ 
  * `createRelated`: the host offers a `tags` field's `create` (`ui.tag-create`), so the drawer's
  * Related picker can start a new related task.
  */
-export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[]; openedRelation?: OpenedRelation; /** Settled and archived tasks shown past the most recent `SETTLED_SHOWN` (Older's button). */ older?: number };
-/** The relation section a task's drawer opens: the one just added to. */
-export type OpenedRelation = { task: number; section: string };
+export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[]; /** Settled and archived tasks shown past the most recent `SETTLED_SHOWN` (Older's button). */ older?: number };
 
 /**
  * The Watch dialog's fields as shown: who it waits on, a `repeat` choice (see `REPEATS`) and the
@@ -1035,6 +1041,7 @@ function stallCard(data: Data, task: Task, now: number): Node | undefined {
 			id: "stall",
 			title: "Stalled",
 			collapsible: true,
+			open: true,
 			description: `Untouched ${idle.value}${n > 1 ? ` · stalled ${n}×` : ""}`,
 			descriptionTone: "warning",
 			children: [
@@ -1058,6 +1065,7 @@ function stallCard(data: Data, task: Task, now: number): Node | undefined {
 		id: "stall",
 		title: "Stalls soon",
 		collapsible: true,
+		open: true,
 		description: `Stalls ${at(stalls)}`,
 		descriptionTone: "warning",
 		children: [{ type: "details", items: [idle, { label: "Stalls", value: at(stalls) }] }, hint("Add an update or edit it to keep it in Working on.")],
@@ -1187,7 +1195,9 @@ export function relationCards(data: Data, task: Task, now: number): Node[] {
 	const order = tableOrder(data);
 	return sectionKeys(data).flatMap(({ key, title }): Node[] => {
 		const ids = new Set(entries.filter((e) => e.value.key === key).map((e) => e.relation.task));
-		if (!ids.size) return [];
+		// Children shows with none yet too: its box is where subtasks are added.
+		const children = key === "~parent";
+		if (!ids.size && !children) return [];
 		const listed = order.filter((t) => ids.has(t.id));
 		const tasks = STANDINGS.flatMap((s) => listed.filter((t) => standingOf(t, now) === s));
 		const summary = relationSummary(data, task, key, tasks, now);
@@ -1197,20 +1207,34 @@ export function relationCards(data: Data, task: Task, now: number): Node[] {
 				type: "card",
 				id,
 				title,
-				description: summary.text,
-				...(summary.tone && { descriptionTone: summary.tone }),
+				description: ids.size ? summary.text : "None yet",
+				...(ids.size && summary.tone && { descriptionTone: summary.tone }),
 				segments: tasks.map((t) => SEGMENTS[standingOf(t, now)]),
 				collapsible: true,
+				// Open to start with; then as the person leaves it.
+				open: true,
+				// The box that adds subtasks stays on top, open or closed, as Updates' does.
+				...(children && { pinned: [subtaskComposer(title)] }),
 				// A task has one parent, and nothing replaces it: its section offers no Add (remove it, then add another).
 				// Filled (`primary`), so it can't pass for the section's chevron; its picker opens right here.
 				...(key !== "parent" && { actions: [{ id: "add-related", label: `Add to ${title}…`, icon: "plus", primary: true, focus: "related", focusKey: key }] }),
 				// No icons (the state pill says it); the section's line sets the rows in. Each row is an
 				// item of the task's Related list (`of`), read by agents as "<section> → <task>".
-				children: [{ type: "list", id, of: "related", group: title, open: GO_TO_TASK, items: tasks.map((t) => ({ ...relatedItem(data, t, now), id: relatedItemId(t.id, key), railDot: SEGMENTS[standingOf(t, now)], actions: UNRELATE })) }],
+				children: tasks.length ? [{ type: "list", id, of: "related", group: title, open: GO_TO_TASK, items: tasks.map((t) => ({ ...relatedItem(data, t, now), id: relatedItemId(t.id, key), railDot: SEGMENTS[standingOf(t, now)], actions: UNRELATE })) }] : [],
 			},
 		];
 	});
 }
+
+/**
+ * The Children section's box: a name and ↵ adds a subtask, and the box is ready for the next; a
+ * pasted list (`lines`, ToolBelt's `ui.composer-lines`) adds one per line, after a look.
+ */
+function subtaskComposer(title: string): Node {
+	// @ts-expect-error `lines` arrives with SDK 0.32.0 (ui.composer-lines); this goes when it's pinned.
+	return { type: "composer", id: SUBTASK_COMPOSER, single: true, lines: true, placeholder: `Add to ${title}… or paste a list`, action: ui.action("add-subtasks") };
+}
+export const SUBTASK_COMPOSER = "subtask";
 
 /** A related task as a list item, with what its table row shows. */
 function relatedItem(data: Data, t: Task, now: number) {
@@ -1375,6 +1399,7 @@ function updatesCard(task: Task): Node {
 		id: "updates",
 		title: "Updates",
 		collapsible: true,
+		open: true,
 		description: updates.length ? `${updates.length} update${updates.length === 1 ? "" : "s"} · latest` : "None yet",
 		...(updates.length && { descriptionAt: updates[0]!.added }),
 		pinned: [{ type: "composer", id: "update", placeholder: "Add an update… Markdown works", action: ui.action("add-update") }],
@@ -1468,10 +1493,9 @@ export const NEW_RELATED: Action = { id: "new-related", label: "New task", icon:
 
 /**
  * What the drawer adds for the viewer: New task under the Related picker (`ui.tag-create`), the
- * History section (`ui.history`), the whole series where they chose Show all, and the relation
- * section just added to, opened.
+ * History section (`ui.history`), and the whole series where they chose Show all.
  */
-export type PaneOptions = { createRelated?: boolean; history?: boolean; allSeries?: ReadonlySet<number>; opened?: OpenedRelation };
+export type PaneOptions = { createRelated?: boolean; history?: boolean; allSeries?: ReadonlySet<number> };
 
 /** A task's whole drawer, as the viewer's options have it (`taskPane` with what they add). */
 export function drawerFor(data: Data, task: Task, now: number, po: PaneOptions = {}, facts?: Facts): Node[] {
@@ -1480,8 +1504,6 @@ export function drawerFor(data: Data, task: Task, now: number, po: PaneOptions =
 		pane = pane.map((n) => (n.type === "form" && n.id === RELATED_FORM ? { ...n, fields: n.fields.map((f) => (f.type === "tags" && f.id === "related" ? { ...f, create: NEW_RELATED } : f)) } : n));
 	if (po.history) pane = [...pane, historyCard(task)];
 	if (task.series && po.allSeries?.has(task.series.id)) pane = pane.map((n) => (n.type === "card" && n.id === "series" ? seriesCard(data, task, now, true)! : n));
-	const opened = po.opened;
-	if (opened?.task === task.id) pane = pane.map((n) => (n.type === "card" && n.id === opened.section ? { ...n, open: true } : n));
 	return pane;
 }
 
@@ -1580,7 +1602,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 	const mode = data.subtasks;
 	const { sections, groupOf } = groupTasks(data, shown, now, LOOKS, placement(data, shown, mode));
 	let rows: Row[];
-	const po: PaneOptions = { createRelated: view.createRelated, history: view.history, ...(view.allSeries?.length && { allSeries: new Set(view.allSeries) }), opened: view.openedRelation };
+	const po: PaneOptions = { createRelated: view.createRelated, history: view.history, ...(view.allSeries?.length && { allSeries: new Set(view.allSeries) }) };
 	if (mode === "off") rows = shown.map((t) => taskRow(data, t, now, po, groupOf.get(t.id)));
 	else {
 		// Each group's tasks (in table order) as a tree.
@@ -1625,7 +1647,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 						: { title: "No tasks yet", description: "Create one with New task (N).", icon: "list-checks" },
 			},
 		],
-		dialog: view.dialog && ["task", "relate", "snooze", "watch", "updates", "delete"].includes(view.dialog.kind) ? dialogNode(data, view.dialog, now) : undefined,
+		dialog: view.dialog && ["task", "relate", "snooze", "watch", "updates", "delete", "subtasks"].includes(view.dialog.kind) ? dialogNode(data, view.dialog, now) : undefined,
 		// Every task once, for the Related pickers on every row and in the New task dialog.
 		...(data.relationTypes.length && { tagCatalogs: { [TASK_CATALOG]: taskCatalog(data, now) } }),
 	};
@@ -1916,6 +1938,55 @@ export function underChoices(data: Data, task: Task, now?: number): { keep: stri
 }
 
 /**
+ * A pasted list, before its lines become subtasks: the task they go under, drawn to stand out as
+ * Delete draws its task, and the lines nested as they'll be, each with Leave out (or Put back).
+ * Some start left out, saying why: ticked already, an open subtask has the name, the list's title.
+ * The button counts what it adds.
+ */
+export function subtasksDialog(data: Data, dialog: SubtasksDialog, now: number): DialogNode {
+	const parent = taskById(data, dialog.id);
+	if (!parent) return { id: "subtasks", title: "Add subtasks", actions: [{ id: "add-listed", label: "Add", primary: true, disabled: true }], children: error(`#${dialog.id} no longer exists.`) };
+	const out = new Set(dialog.out);
+	const adds = keptLines(dialog.lines, out).length;
+	return {
+		id: "subtasks",
+		title: "Add these as subtasks?",
+		actions: [{ id: "add-listed", label: adds === 1 ? "Add 1 subtask" : `Add ${adds} subtasks`, primary: true, disabled: adds === 0 }],
+		children: [
+			...error(dialog.error),
+			{ type: "list", id: "subtasks-parent", appearance: "subject", items: [{ ...relatedItem(data, parent, now), id: `t${parent.id}` }] },
+			{ type: "text", text: `Each starts in the Inbox${Object.keys(parent.labels).length ? ` with #${parent.id}'s labels` : ""}. A line left out takes nothing with it: the lines under it move up.` },
+			{
+				type: "card",
+				id: "subtasks-lines",
+				boxed: true,
+				title: count(dialog.lines.length, "line"),
+				children: [
+					{
+						type: "list",
+						id: "subtasks-lines",
+						items: dialog.lines.map((line, i) => {
+							const left = out.has(i);
+							const why = left ? (leftOutWhy(data, dialog.id, dialog.lines, i) ?? "Left out") : undefined;
+							return {
+								id: `l${i}`,
+								title: line.name,
+								...(line.depth > 0 && { number: `${"\u2003".repeat(line.depth - 1)}↳` }),
+								...(why && { meta: why, titleStyle: { color: "muted" as const } }),
+								actions: [left ? SUBTASK_PUT_BACK : SUBTASK_LEAVE_OUT],
+							};
+						}),
+					},
+				],
+			},
+			...(dialog.more ? [{ type: "text" as const, text: `Only the first ${MAX_SUBTASKS_AT_ONCE} lines can be added at once: ${count(dialog.more, "more line")} left off.`, tone: "warning" as const }] : []),
+		],
+	};
+}
+const SUBTASK_LEAVE_OUT: Action = { id: "subtask-leave-out", label: "Leave out", icon: "minus", key: "x" };
+const SUBTASK_PUT_BACK: Action = { id: "subtask-put-back", label: "Put back", icon: "plus", key: "x" };
+
+/**
  * Delete: the task it deletes, drawn to stand out (`appearance: "subject"`) as its row shows it
  * (its id before the title, an occurrence's period after it), what goes with it, and when it has
  * subtasks, the question what happens to them, answered by two cards that each say what they do
@@ -2161,6 +2232,8 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 			return labelDialog(data, dialog);
 		case "updates":
 			return updatesDialog(data, dialog);
+		case "subtasks":
+			return subtasksDialog(data, dialog, now);
 		case "delete":
 			return deleteDialog(data, dialog, now);
 		case "relationType":

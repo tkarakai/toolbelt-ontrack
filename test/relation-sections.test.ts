@@ -58,9 +58,9 @@ test("sections come in order: Parent, Children, Needs, Needed for, then the othe
 	task(d, 3).relations.push({ task: 1, type: "parent" });
 	task(d, 4).relations.push({ task: 1, type: "blocks" });
 	expect(cards(d, 1).map((c) => [c.id, c.title])).toEqual([["rel-parent", "Parent"], ["rel-children", "Children"], ["rel-blocked-by", "Needs"], ["rel-blocks", "Needed for"], ["rel-relatedTo", d.relationTypes.find((t) => t.id === "relatedTo")!.name]]);
-	// A task with no relations has no sections.
+	// A task with no relations has only Children, with none yet: its box adds subtasks.
 	expect(cards(d, 2).map((c) => c.id)).toEqual(["rel-children"]);
-	expect(relationCards(tasks(1), task(tasks(1), 1), NOW)).toEqual([]);
+	expect(relationCards(tasks(1), task(tasks(1), 1), NOW)).toMatchObject([{ id: "rel-children", description: "None yet", segments: [], children: [], open: true, pinned: [{ type: "composer", id: "subtask", single: true, lines: true, action: { id: "add-subtasks" } }] }]);
 });
 
 test("a section's line: one task is named, several counted, all settled said so", () => {

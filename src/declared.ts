@@ -379,6 +379,18 @@ export const ui = declarePlugin({
 		"show-older": { ...view("Shows 100 more of the older settled and archived tasks the list leaves out."), label: "Show {count} more", on: "page:tasks", icon: "chevrons-down" },
 		// ── a task's drawer ──
 		"add-update": { ...previewed("Adds an update to the task, its text as `text`. On a stalled task it is the next step: the task moves back to Working on."), label: "Add update", on: DETAILS, adds: "updates", text: true, icon: "send-horizontal" },
+		// The Children section's box. A name is one subtask; a list, one per line, nested by indent.
+		"add-subtasks": {
+			...previewed("Adds subtasks under the task, one per line of `text`, each named by its line; a line indented further than the one above goes under it. Each starts in the Inbox with the task's labels. For a subtask with a due date or description, use new-task with Related parent."),
+			label: "Add subtasks",
+			on: DETAILS,
+			text: true,
+			icon: "list-plus",
+		},
+		// A pasted list's look before it's added: leave a line out or put it back, then add them.
+		"subtask-leave-out": { ...view(), agent: false, label: "Leave out", icon: "minus", key: "x" },
+		"subtask-put-back": { ...view(), agent: false, label: "Put back", icon: "plus", key: "x" },
+		"add-listed": { ...write(), agent: false },
 		"edit-update-text": { ...revertible(write("Changes an update's text to `text`.")), label: "Edit", on: "items:updates", text: true, icon: "pencil", key: "e" },
 		// Its times are the person's to correct, in the Updates dialog.
 		"edit-update": { ...view("Opens an update to change its text and times."), agent: false },
@@ -412,6 +424,7 @@ export const ui = declarePlugin({
 	dialogs: {
 		task: { title: "New task", forms: ["task-draft"], submit: "save", facts: { repeats: { label: "Repeats holds a rule or As soon as I settle it" }, scheduled: { label: "Repeats holds a rule" }, appears: { label: "Repeats holds a rule and Due a date" } } },
 		"task-edit": { agent: false },
+		subtasks: { agent: false },
 		relate: { agent: false },
 		updates: { agent: false },
 		label: {
