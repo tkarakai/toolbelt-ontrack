@@ -41,6 +41,12 @@ keeps room for a real agent later.
   **↵** or **⇧U** adds an update, **R** goes to the drawer's Add relationship, **U** marks read/unread, **⌥↑/⌥↓** move (Inbox,
   To do and Working on), **⌥→/⌥←** make a subtask or move it out (with [subtasks](#subtasks) on), and
   **Back to Inbox** and **Delete** are in the ⋯ menu.
+- **Swipe** a task sideways on a phone or another touch screen (ToolBelt 0.41.0 or newer). Right
+  is its next step, the one its drawer labels first: Start working on it (then Accept, in the
+  Inbox), Done for now, Back to To do (then Write the next step), Bring back now, Stop watching,
+  Reopen or Unarchive; a scheduled or settled task you haven't accepted offers Accept, then the
+  move back. Left is **Settle**, **Schedule…** and **Watch…**, as its state allows. Swiping all
+  the way runs the first. Delete stays in the ⋯ menu.
 - **Undo** follows every move between states (by key, drag, the drawer's Workflow or a line
   in the popover) and every removal: archiving or deleting a task, deleting an update, removing a
   relation, deleting a label or relation type. Click it or press ⌘Z (in a text field ⌘Z still

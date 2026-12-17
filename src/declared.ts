@@ -321,25 +321,29 @@ export const ui = declarePlugin({
 	},
 	actions: {
 		// ── a task's row, in the order its menu shows them: the state machine (TRANSITIONS in lifecycle.ts) first ──
-		work: { ...revertible(previewed("Starts working on the task: it moves to Working on.")), label: "Start working on it", on: ROWS, when: { ...OPEN, state: ["inbox", "todo"] }, icon: "play", key: "p", inline: true, group: "flow" },
-		accept: { ...revertible(previewed("Accepts the task: it moves to To do, reviewed and taken on but not started.")), label: "Accept", on: ROWS, when: [{ ...OPEN, state: "inbox" }, { ...OPEN, state: ["snoozed", "settled"], accepted: false }], icon: "list-todo", key: "t", inline: true, group: "flow" },
-		done: { ...revertible(previewed("Stops working on it for now: back to To do. It doesn't finish the task; Settle does.")), label: "Done for now", on: ROWS, when: { ...OPEN, state: "working" }, icon: "list-todo", key: "p", inline: true, group: "flow" },
-		wake: { ...revertible(previewed("Ends the schedule now: back to To do, or to the Inbox if it wasn't accepted.")), label: "Bring back now", on: ROWS, when: { ...OPEN, state: "snoozed" }, icon: "calendar-x", key: "p", inline: true, group: "flow" },
-		unwatch: { ...revertible(previewed("Stops watching it: back to To do.")), label: "Stop watching", on: ROWS, when: { ...OPEN, state: "watching" }, icon: "eye-off", key: "p", inline: true, group: "flow" },
-		reopen: { ...revertible(previewed("Reopens a settled task: back to To do, or to the Inbox if it wasn't accepted.")), label: "Reopen", on: ROWS, when: { ...OPEN, state: "settled" }, icon: "rotate-ccw", key: "p", inline: true, group: "flow" },
-		unstall: { ...revertible(previewed("Back to To do from Stalled.")), label: "Back to To do", on: ROWS, when: { ...OPEN, state: "stalled" }, icon: "list-todo", key: "p", inline: true, group: "flow" },
+		// `swipe` (touch screens): swiped right, a row reveals its moves back into play, in this order,
+		// so the first, which a full swipe runs, is its main move as the drawer's dock labels it (P's,
+		// or Accept before Bring back now and Reopen); swiped left, Settle, Schedule… and Watch…, so a
+		// full swipe settles. Delete stays in the menu. test/declared.test.ts lists them per state.
+		work: { ...revertible(previewed("Starts working on the task: it moves to Working on.")), label: "Start working on it", on: ROWS, when: { ...OPEN, state: ["inbox", "todo"] }, icon: "play", key: "p", inline: true, group: "flow", swipe: "leading" },
+		accept: { ...revertible(previewed("Accepts the task: it moves to To do, reviewed and taken on but not started.")), label: "Accept", on: ROWS, when: [{ ...OPEN, state: "inbox" }, { ...OPEN, state: ["snoozed", "settled"], accepted: false }], icon: "list-todo", key: "t", inline: true, group: "flow", swipe: "leading" },
+		done: { ...revertible(previewed("Stops working on it for now: back to To do. It doesn't finish the task; Settle does.")), label: "Done for now", on: ROWS, when: { ...OPEN, state: "working" }, icon: "list-todo", key: "p", inline: true, group: "flow", swipe: "leading" },
+		wake: { ...revertible(previewed("Ends the schedule now: back to To do, or to the Inbox if it wasn't accepted.")), label: "Bring back now", on: ROWS, when: { ...OPEN, state: "snoozed" }, icon: "calendar-x", key: "p", inline: true, group: "flow", swipe: "leading" },
+		unwatch: { ...revertible(previewed("Stops watching it: back to To do.")), label: "Stop watching", on: ROWS, when: { ...OPEN, state: "watching" }, icon: "eye-off", key: "p", inline: true, group: "flow", swipe: "leading" },
+		reopen: { ...revertible(previewed("Reopens a settled task: back to To do, or to the Inbox if it wasn't accepted.")), label: "Reopen", on: ROWS, when: { ...OPEN, state: "settled" }, icon: "rotate-ccw", key: "p", inline: true, group: "flow", swipe: "leading" },
+		unstall: { ...revertible(previewed("Back to To do from Stalled.")), label: "Back to To do", on: ROWS, when: { ...OPEN, state: "stalled" }, icon: "list-todo", key: "p", inline: true, group: "flow", swipe: "leading" },
 		// A stalled task goes back to Working on through an update: this lands in the drawer's box.
 		// For agents that is add-update on the stalled task.
-		resume: { ...view("Opens the Next step box for a stalled task; adding that update moves it back to Working on."), agent: false, label: "Write the next step", on: ROWS, when: { ...OPEN, state: "stalled" }, icon: "footprints", inline: true, group: "flow", focus: "update" },
+		resume: { ...view("Opens the Next step box for a stalled task; adding that update moves it back to Working on."), agent: false, label: "Write the next step", on: ROWS, when: { ...OPEN, state: "stalled" }, icon: "footprints", inline: true, group: "flow", focus: "update", swipe: "leading" },
 		stall: { ...revertible(previewed("Marks a task you're working on stalled.")), label: "Mark stalled", on: ROWS, when: { ...OPEN, state: "working", stalling: true }, icon: "hourglass", key: "shift+p", group: "flow" },
-		settle: { ...revertible(previewed("Marks the task done: it moves to Settled. Reopen (reopen) brings it back. On a repeating task set to After I settle the last one, it dates the next occurrence.")), label: "Settle", on: ROWS, when: { ...OPEN, state: UNSETTLED }, icon: "check", key: "s", group: "flow" },
+		settle: { ...revertible(previewed("Marks the task done: it moves to Settled. Reopen (reopen) brings it back. On a repeating task set to After I settle the last one, it dates the next occurrence.")), label: "Settle", on: ROWS, when: { ...OPEN, state: UNSETTLED }, icon: "check", key: "s", group: "flow", swipe: "trailing" },
 		// A repeating task's newest copy: settled, with no next copy.
 		"settle-stop": { ...previewed("Settles it and ends its repeating series here. A series of one becomes a plain task; changing the rule later lets it go on."), label: "Settle and stop repeating", on: ROWS, when: { ...OPEN, settleStop: true }, icon: "check-check", group: "flow" },
 		// An occurrence made ahead of its time: Scheduled until it would have appeared.
 		"schedule-for-its-time": { ...revertible(previewed("Schedules an occurrence made ahead of its time until it would have appeared. It keeps its number, date and everything added to it.")), label: "Schedule for its time", on: ROWS, when: { ...OPEN, itsTime: true }, icon: "calendar-clock", group: "flow" },
-		snooze: { ...view("Schedules the task out of sight until a time of your own, coming back to To do or the Inbox."), label: "Schedule…", on: ROWS, when: { ...OPEN, state: ["inbox", "todo", "working", "stalled", "snoozed"] }, opens: "snooze", alternates: SNOOZE_CHOICE_IDS.map((id) => `snooze:${id}`), icon: "calendar-clock", key: "z", group: "flow" },
+		snooze: { ...view("Schedules the task out of sight until a time of your own, coming back to To do or the Inbox."), label: "Schedule…", on: ROWS, when: { ...OPEN, state: ["inbox", "todo", "working", "stalled", "snoozed"] }, opens: "snooze", alternates: SNOOZE_CHOICE_IDS.map((id) => `snooze:${id}`), icon: "calendar-clock", key: "z", group: "flow", swipe: "trailing" },
 		...Object.fromEntries(SNOOZE_CHOICE_IDS.map((id) => [`snooze:${id}`, { ...revertible(previewed("Schedules the task out of sight until this time.")), label: SNOOZE_LABELS[id], icon: "calendar-clock" } satisfies ActionDefinition])),
-		watch: { ...view("Moves the task to Watching: who it waits on and when to check in."), label: "Watch…", on: ROWS, when: OPEN, opens: "watch", icon: "eye", key: "w", group: "flow" },
+		watch: { ...view("Moves the task to Watching: who it waits on and when to check in."), label: "Watch…", on: ROWS, when: OPEN, opens: "watch", icon: "eye", key: "w", group: "flow", swipe: "trailing" },
 		// Un-accepting: rare, so it has no key; the ⋯ menu, the drawer's Workflow and drags do it.
 		inbox: { ...revertible(previewed("Sends the task back to the Inbox, as not reviewed yet.")), label: "Back to Inbox", on: ROWS, when: [{ ...OPEN, state: ["todo", "working", "stalled"] }, { ...OPEN, state: ["snoozed", "settled"], accepted: true }], icon: "inbox", group: "flow" },
 		// Both go into the details drawer when it's showing; otherwise they open a dialog. Agents set a task's fields in its drawer.
@@ -356,7 +360,7 @@ export const ui = declarePlugin({
 		up: { ...write(), label: "Move up", on: ROWS, when: { ...OPEN, state: ["inbox", "todo", "working"] }, icon: "arrow-up", key: "alt+up", group: "order" },
 		down: { ...write(), label: "Move down", on: ROWS, when: { ...OPEN, state: ["inbox", "todo", "working"] }, icon: "arrow-down", key: "alt+down", group: "order" },
 		archive: { ...revertible(write()), label: "Archive", on: ROWS, when: OPEN, icon: "archive", key: "a", group: "other" },
-		unarchive: { ...revertible(write()), label: "Unarchive", on: ROWS, when: { archived: true }, icon: "archive-restore", key: "a", group: "other" },
+		unarchive: { ...revertible(write()), label: "Unarchive", on: ROWS, when: { archived: true }, icon: "archive-restore", key: "a", group: "other", swipe: "leading" },
 		delete: { ...view(DELETES), label: "Delete", on: ROWS, when: { freesDate: false }, opens: "delete", icon: "trash-2", tone: "destructive", group: "danger" },
 		// Delete on the newest occurrence of a series, made ahead of its time: its date comes round again.
 		"delete-early": {

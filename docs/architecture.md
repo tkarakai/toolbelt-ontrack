@@ -68,10 +68,10 @@ built only for the rows asked for), `ui.section-more` (Older's button) and `ui.c
 (the Related keys take the task catalog's values); see [Long lists](#long-lists). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), and `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before). The package is portable JavaScript, uses SDK 0.29.0 (plugin
+[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before), and `ui.row-swipe` reveals a row's workflow moves under a sideways swipe on touch screens (ToolBelt 0.41.0 or newer; older hosts ignore `swipe`, below). The package is portable JavaScript, uses SDK 0.31.0 (plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
 the `recurrence` field, its rule helpers and `choices`, `ui.cell-suffix`, card `segments`, list `railDot`,
-tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values, declared mode, lists on a row, `unchanged` results) and needs ToolBelt 0.39.0 or newer (`requires.host`; the release tooling probes
+tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values, declared mode, lists on a row, `unchanged` results, required select fields, approval choices, row `swipe`) and needs ToolBelt 0.40.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Long lists
@@ -335,6 +335,18 @@ Next step box; other states are a `transition` at once. The drawer's
 Status offers only the states the table allows from where the task is. Other row keys: A
 archive/unarchive (a flag, not a state), E edit, ⇧U add update, R relate, U read/unread. Actions
 sharing a key never appear on the same row.
+
+On touch screens a sideways swipe on a row reveals the row actions declared with `swipe`
+(`ui.row-swipe`), and a full swipe runs a side's first. ToolBelt takes them in the table's order,
+which is the declaration's, not `ROW_ORDER`. Leading (swiped right) are the moves back into play:
+`work`, `accept`, `done`, `wake`, `unwatch`, `reopen`, `unstall`, `resume` and `unarchive`, so
+the first a row offers is its main move as the drawer's dock labels it: P's, except that `accept`
+comes before `wake` and `reopen` on a task that isn't accepted. Trailing (swiped left) are
+`settle`, `snooze` and `watch`, so a full swipe settles (Watch… on a settled task). No row offers
+more than three a side; Delete and the series' moves stay in the menu. `swipe` is drawing only,
+like `icon` and `inline`: it isn't in the declarations agents read, and older hosts ignore it, so
+`ui.row-swipe` is optional and `requires.host` stays as it was. `test/declared.test.ts` lists what
+each state reveals.
 
 `watch` on a task a check-in brought back (it still has `watch` but isn't in Watching) opens the
 Watch dialog in check-in mode (`checkIn`): the next date from `nextOnSchedule` and a `note`.
