@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.42.0 — 2026-12-17
 - **The Related pickers find by meaning too.** When you add a related task, type a few words of what it's about and pause: the tasks close in meaning that your words didn't match follow under **By meaning**, the closest first, as on the Tasks screen. When Retrieval isn't allowed or can't find by meaning, a quiet line there says why. Needs ToolBelt 0.43.0 or newer; older versions find by words, as before.
 
 ## 0.41.0 — 2026-12-17
