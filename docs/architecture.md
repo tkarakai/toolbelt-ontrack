@@ -145,6 +145,15 @@ It's created in `ontrack()` with the data and an `invalidate` for the Tasks scre
   one tree an agent reads has the tasks by meaning in it, or the same hint the person sees; still
   unanswered then, `lookup(search, true)` says Retrieval didn't answer in time. The SDK renders instances one after
   another, so that wait holds other renders of the same flush too, at most that long.
+- **The Related pickers** (`ui.tag-search`): while a search could say something (`offered()`: a
+  provider available, not allowed yet, or one seen this run that can't be used), the task catalog
+  carries `search: true` (`View.meaningSearch`). When the person pauses on a query in a picker over
+  it, ToolBelt asks `onTagSearch`, which waits for that query's meaning at most
+  `PICKER_MEANING_WAIT_MS` (1.5 s, inside ToolBelt's 2 s) through the same `wait` and `lookup(query,
+  true)` the Tasks screen and agents use (one call per query, remembered). `pickerMeaning` answers
+  with the tasks as the catalog names them (`#id name`), the closest first, at most `MEANING_SHOWN`,
+  headed `MEANING_LABEL`; or the hint as the group's note. ToolBelt drops the tasks the words already
+  matched and those the key can't take. Older hosts ignore `search` and never ask.
 
 ### Subtasks
 

@@ -339,6 +339,15 @@ export function meaning({ data, syncAfterMs = 1_000, invalidate, unansweredMs = 
 			if (a) return shown(a);
 			return late ? { hint: unansweredHint(provider, { answered: false, error: "late" }) } : undefined;
 		},
+		/**
+		 * Whether a search can say anything by meaning now: tasks (a provider available) or why it can't
+		 * (not allowed, or a provider OnTrack had can't be used). The Related pickers ask only then.
+		 */
+		offered(): boolean {
+			if (state.state === "unauthorized") return true;
+			if (state.state === "unavailable") return seen && !!unavailableHint(state.reason);
+			return available();
+		},
 		/** Whether a search's meaning is still to come: an agent's read waits for it (`wait`). */
 		pending: (search: string) => {
 			const query = queryOf(search);

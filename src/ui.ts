@@ -268,9 +268,11 @@ export const CATALOG_CLOSED = 1000;
  * amber as it nears), its state and labels on the second line, and its description for the
  * search. Settled and archived tasks, which pile up, go with their icon, id, name and state only,
  * the most recent `CATALOG_CLOSED` of them. The pickers group them: open tasks first, then
- * settled, then archived.
+ * settled, then archived. With `search` (Find by meaning can say something, meaning.ts), the pickers
+ * also ask OnTrack for the tasks close in meaning to what the person types (`ui.tag-search`,
+ * `pickerMeaning`).
  */
-export function taskCatalog(data: Data, now: number): TagCatalog {
+export function taskCatalog(data: Data, now: number, search = false): TagCatalog {
 	const closed = data.tasks.filter((t) => t.archived || t.state === "settled");
 	const dropped = new Set(closed.length > CATALOG_CLOSED ? closed.sort((a, b) => closedAt(b) - closedAt(a) || b.id - a.id).slice(CATALOG_CLOSED).map((t) => t.id) : []);
 	const details = Object.fromEntries(
@@ -293,7 +295,25 @@ export function taskCatalog(data: Data, now: number): TagCatalog {
 			return [relatedValue(t), detail];
 		}),
 	);
-	return { details, groups: [{ id: "open", label: "Open" }, { id: "settled", label: "Settled" }, { id: "archived", label: "Archived" }] };
+	return { details, groups: [{ id: "open", label: "Open" }, { id: "settled", label: "Settled" }, { id: "archived", label: "Archived" }], ...(search && { search: true }) };
+}
+
+/**
+ * What a Related picker shows by meaning for what the person typed (`ui.tag-search`): the tasks its
+ * meaning found, as the catalog names them, the closest first, at most `MEANING_SHOWN` (ToolBelt
+ * leaves out those the words already found, and those the key can't take); or the line saying why
+ * it can't find by meaning, as the Tasks screen's search says it. Null: nothing to add.
+ */
+export function pickerMeaning(data: Data, meaning: Meaning | undefined): { values: string[]; label: string; note?: string } | null {
+	if (!meaning) return null;
+	if ("hint" in meaning) return { values: [], label: MEANING_LABEL, note: meaning.hint };
+	const values: string[] = [];
+	for (const id of new Set(meaning.ids)) {
+		const t = taskById(data, id);
+		if (t) values.push(relatedValue(t));
+		if (values.length >= MEANING_SHOWN) break;
+	}
+	return values.length ? { values, label: MEANING_LABEL } : null;
 }
 
 /** Why a Related key can't take a task it already holds, by key (the others say "Already related"). */
@@ -506,7 +526,7 @@ export const updateDraft = (u: Update, closeAfter?: boolean): UpdateDraft => ({ 
  * `createRelated`: the host offers a `tags` field's `create` (`ui.tag-create`), so the drawer's
  * Related picker can start a new related task.
  */
-export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[]; /** Settled and archived tasks shown past the most recent `SETTLED_SHOWN` (Older's button). */ older?: number; /** What Find by meaning offers for the search (meaning.ts). */ meaning?: Meaning };
+export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[]; /** Settled and archived tasks shown past the most recent `SETTLED_SHOWN` (Older's button). */ older?: number; /** What Find by meaning offers for the search (meaning.ts). */ meaning?: Meaning; /** Whether the Related pickers ask Find by meaning too (`ui.tag-search`). */ meaningSearch?: boolean };
 
 /**
  * The Watch dialog's fields as shown: who it waits on, a `repeat` choice (see `REPEATS`) and the
@@ -1588,6 +1608,8 @@ function olderSection(older: Task[], room: number): Section {
 
 /** The section of tasks found by meaning, after the ones the search's words found. */
 export const MEANING_SECTION = "meaning";
+/** What the tasks found by meaning are headed, on the Tasks screen and in the Related pickers. */
+export const MEANING_LABEL = "By meaning";
 /**
  * The most tasks listed by meaning. The closest in meaning isn't always close enough (a search
  * with no task about it still has a closest one), so they come after the words' matches, the
@@ -1615,7 +1637,7 @@ function byMeaning(data: Data, meaning: Meaning | undefined, byWords: Set<number
  * find by meaning (not allowed, or the provider finding by words only) and where to fix it.
  */
 function meaningSection(hint?: string): Section {
-	return { id: MEANING_SECTION, label: "By meaning", icon: "sparkles", order: false, ...(hint && { empty: hint }) };
+	return { id: MEANING_SECTION, label: MEANING_LABEL, icon: "sparkles", order: false, ...(hint && { empty: hint }) };
 }
 
 export function tasksScreen(stored: Data, view: View, now: number): Node {
@@ -1688,7 +1710,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 		],
 		dialog: view.dialog && ["task", "relate", "snooze", "watch", "updates", "delete", "subtasks"].includes(view.dialog.kind) ? dialogNode(data, view.dialog, now) : undefined,
 		// Every task once, for the Related pickers on every row and in the New task dialog.
-		...(data.relationTypes.length && { tagCatalogs: { [TASK_CATALOG]: taskCatalog(data, now) } }),
+		...(data.relationTypes.length && { tagCatalogs: { [TASK_CATALOG]: taskCatalog(data, now, view.meaningSearch) } }),
 	};
 }
 

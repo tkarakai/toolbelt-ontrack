@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **The Related pickers find by meaning too.** When you add a related task, type a few words of what it's about and pause: the tasks close in meaning that your words didn't match follow under **By meaning**, the closest first, as on the Tasks screen. When Retrieval isn't allowed or can't find by meaning, a quiet line there says why. Needs ToolBelt 0.43.0 or newer; older versions find by words, as before.
 
 ## 0.41.0 — 2026-12-17
 - **Find by meaning** says why when it can't: if Retrieval is allowed but finding by words only, for example because oMLX refused its API key or isn't reachable, a search shows one quiet line under **By meaning** with Retrieval's reason and where to fix it (*Finding by words only: oMLX refused the API key. Fix it on Retrieval's screen*). A search that fails, takes too long, or finds Retrieval stopped says so too. The line goes by itself within seconds once meaning works again. Agents reading your tasks see the same line.
