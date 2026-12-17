@@ -3,6 +3,7 @@
 import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Facts, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
 import { appearsAt, deleteNeeds, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, goesBack, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
+import type { Meaning } from "./meaning";
 import { labelFilterOptions, leadChoices, leadsReadAs, REPEAT_AT_ONCE, REPEAT_CHOICES, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
 import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
@@ -505,7 +506,7 @@ export const updateDraft = (u: Update, closeAfter?: boolean): UpdateDraft => ({ 
  * `createRelated`: the host offers a `tags` field's `create` (`ui.tag-create`), so the drawer's
  * Related picker can start a new related task.
  */
-export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[]; /** Settled and archived tasks shown past the most recent `SETTLED_SHOWN` (Older's button). */ older?: number };
+export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[]; /** Settled and archived tasks shown past the most recent `SETTLED_SHOWN` (Older's button). */ older?: number; /** What Find by meaning offers for the search (meaning.ts). */ meaning?: Meaning };
 
 /**
  * The Watch dialog's fields as shown: who it waits on, a `repeat` choice (see `REPEATS`) and the
@@ -1585,6 +1586,34 @@ function olderSection(older: Task[], room: number): Section {
 	};
 }
 
+/** The section of tasks found by meaning, after the ones the search's words found. */
+export const MEANING_SECTION = "meaning";
+/**
+ * The most tasks listed by meaning. The closest in meaning isn't always close enough (a search
+ * with no task about it still has a closest one), so they stay few, after the words' matches.
+ */
+export const MEANING_SHOWN = 3;
+
+/**
+ * The tasks close to the search in meaning that its words didn't find, the closest first, that
+ * pass the filters: at most `MEANING_SHOWN`.
+ */
+function byMeaning(data: Data, meaning: Meaning | undefined, byWords: Set<number>, now: number): Task[] {
+	if (!meaning || !("ids" in meaning)) return [];
+	const out: Task[] = [];
+	for (const id of new Set(meaning.ids)) {
+		const t = taskById(data, id);
+		if (t && !byWords.has(id) && passes(data, t, now)) out.push(t);
+		if (out.length >= MEANING_SHOWN) break;
+	}
+	return out;
+}
+
+/** By meaning: what the search's words didn't find but its meaning did, or where to allow Find by meaning. */
+function meaningSection(hint?: string): Section {
+	return { id: MEANING_SECTION, label: "By meaning", icon: "sparkles", order: false, ...(hint && { empty: hint }) };
+}
+
 export function tasksScreen(stored: Data, view: View, now: number): Node {
 	// The viewer's filter row and Subtasks choice stand in for the stored ones.
 	// A copy only read while drawn, so lookups by id and in the subtask tree use an index.
@@ -1598,6 +1627,9 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 	const room = Math.max(0, LISTED_MAX - passing.filter((t) => !t.archived && t.state !== "settled").length);
 	const limit = Math.min(SETTLED_SHOWN + (view.older ?? 0), room);
 	const { shown, older } = recentClosed(passing, limit);
+	// What the words didn't find but the meaning did, after the words' matches (meaning.ts).
+	const meant = byMeaning(data, view.meaning, new Set(pool.map((t) => t.id)), now);
+	const hint = view.meaning && "hint" in view.meaning ? view.meaning.hint : undefined;
 	const mode = data.subtasks;
 	const { sections, groupOf } = groupTasks(data, shown, now, LOOKS, placement(data, shown, mode));
 	let rows: Row[];
@@ -1612,6 +1644,9 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 		}
 		rows = [...groups].flatMap(([key, tasks]) => treeRows(data, forest(data, tasks), key || undefined, now, po));
 	}
+	rows.push(...meant.map((t) => taskRow(data, t, now, po, MEANING_SECTION)));
+	// The hint shows in its own section beside the words' matches, and in the empty list's text when there are none.
+	const tail = [...(meant.length || (hint && rows.length) ? [meaningSection(meant.length ? undefined : hint)] : []), ...(older.length ? [olderSection(older, room - limit)] : [])];
 	const filters = data.filters.map((f) => filterNode(data, f, pool, now));
 	return {
 		type: "page",
@@ -1632,7 +1667,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 				],
 				appearance: "document",
 				...(sections.length && { sections, reorder: true }),
-				...(older.length && { sections: [...sections, olderSection(older, room - limit)] }),
+				...(tail.length && { sections: [...sections, ...tail] }),
 				...(mode !== "off" && { reorder: true, reorderOnto: "Make it a subtask", contextSelect: true }),
 				// Kept for older hosts; ToolBelt 0.18 shows the row's actions in the drawer's dock.
 				paneButtons: true,
@@ -1642,7 +1677,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 				rows,
 				actions: taskActions(now),
 				empty: data.tasks.length
-						? { title: "No matching tasks", description: "Change the search or filters.", icon: "search-x" }
+						? { title: "No matching tasks", description: hint ? `Change the search or filters. ${hint}.` : "Change the search or filters.", icon: "search-x" }
 						: { title: "No tasks yet", description: "Create one with New task (N).", icon: "list-checks" },
 			},
 		],

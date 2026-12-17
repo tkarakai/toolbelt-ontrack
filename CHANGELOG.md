@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Find by meaning**: with the Retrieval plugin installed and allowed (Settings → Plugins → OnTrack, under Services), the search finds tasks by what they're about too, not only by their words. Your words' matches come first as always; up to three tasks close in meaning follow under **By meaning**, within your filters. OnTrack sends Retrieval each task's name, description and updates, except archived tasks, and keeps them in step as you change them. Agents reading your tasks with a search get the same. Without Retrieval, or while its model isn't running, the search works as before; installed but not allowed, a search says where to allow it.
 
 ## 0.39.0 — 2026-12-17
 - On a phone or other touch screen, swipe a task sideways for its quick actions. Swiped right, a task offers its next step: **Start working on it** (and **Accept** in the Inbox), **Done for now**, **Back to To do** (and **Write the next step**) when stalled, **Bring back now**, **Stop watching**, **Reopen**, or **Unarchive**; a scheduled or settled task you haven't accepted offers **Accept** first. Swiped left, it offers **Settle**, **Schedule…** and **Watch…**, as the task allows. Swipe all the way to run the first: right for the next step, left to settle (Undo brings it back). Delete stays in the ⋯ menu. Needs ToolBelt 0.41.0 or newer; nothing changes with a mouse or keyboard, or on older versions.
