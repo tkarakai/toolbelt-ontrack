@@ -115,6 +115,19 @@ Upgrading from OnTrack 0.14 or earlier keeps the filters and grouping you had.
   with an earlier date) and No date. Groups move on by themselves at midnight.
 - A **label** offers its values and *No <label>* (a yes/no label: Yes and No).
 
+### Find by meaning
+
+With the [Retrieval](https://github.com/tkarakai/toolbelt-retrieval) plugin installed and allowed,
+the search finds tasks by what they're about too, not only by their words: "teeth" finds *Book the
+dentist*. What your words match comes first, as always; up to three more tasks close in meaning
+follow under **By meaning**, within your filters. Allow it in Settings → Plugins → OnTrack, under
+Services (ToolBelt 0.41.0 or newer). OnTrack then sends Retrieval each task's name, description and
+updates, except archived tasks, and keeps them in step as you change them; stopping it there can
+delete what Retrieval kept. Retrieval runs on your Mac with a local model (oMLX). Without it, or
+when its model isn't running, the search works as before; with Retrieval installed but not
+allowed, a search says where to allow it. Agents reading your tasks with a search get the same
+tasks by meaning.
+
 AI agents connected to Toolbelt can read your tasks, each with search, filters, grouping and
 Subtasks choice of its own: what an agent looks at never changes what you see. When you allow it
 (Settings → Agent Access, *Read and act*), an agent can also work with your tasks the way you do: create

@@ -6,11 +6,13 @@
 // they near, stalls tasks left untouched and reminds you of stalled ones; probe mode starts no
 // timers. Every write reports what
 // it changed, row by row (records.ts), and the person can revert workflow moves, schedules, label
-// edits and field changes later (`onRevert`).
+// edits and field changes later (`onRevert`). Find by meaning (meaning.ts) keeps the Retrieval
+// service's index in step after every save and adds what a search means to the Tasks screen.
 import { HUES, InvalidInput as Refusal, PERSON, type Context, type EventInfo, type Hue, type PluginDefinition, type TagValue, type View as SdkView } from "@toolbelt/sdk";
 import { bind, targetOf, ui } from "./declared";
 import * as display from "./display";
 import * as life from "./lifecycle";
+import { meaning, SERVICE } from "./meaning";
 import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
@@ -18,7 +20,7 @@ import * as records from "./records";
 import { applyValues, attention, SETTLED_SHOWN, canSettleStop, draftRepeats, draftWithRepeat, REPEAT_AT_ONCE, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, relatedId, relatedItemRef, relatedValue, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
-export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number };
+export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number; /** How long after a change Find by meaning's index follows, and a search answered without meaning is asked again (meaning.ts). */ meaningAfterMs?: number; meaningRetryMs?: number };
 
 /** How long an Undo stays offered: as long as Toolbelt shows a toast with a button. */
 export const UNDO_MS = 8_000;
@@ -31,11 +33,27 @@ export const READ_AFTER_MS = 1_600;
 const SAVES = ["save", "save-label", "save-label-losing"];
 /** The longest wait between checks, so a sleeping Mac catches up soon after waking. */
 const TICK_MS = 60_000;
+/**
+ * How long an agent's read of the Tasks screen waits for its search's meaning: an agent reads a
+ * screen once, so the tasks found by meaning are in that read. The person's screen never waits;
+ * it draws again when they come.
+ */
+export const MEANING_WAIT_MS = 2_000;
 /** ToolBelt opens a revert's form-field edit in an instance of its own, named so. */
 const REVERT_INSTANCE = "toolbelt:revert:";
 
-export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_MS }: Options): PluginDefinition {
+export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_AFTER_MS, meaningAfterMs, meaningRetryMs }: Options): PluginDefinition {
 	let data: Data = model.seed();
+	let context: Context | undefined;
+	/** Find by meaning: the Retrieval service's index of the tasks, and what searches mean. */
+	const index = meaning({ data: () => data, syncAfterMs: meaningAfterMs, unansweredMs: meaningRetryMs, invalidate: () => context?.invalidate("screen:tasks") });
+	/** Every change is saved at once; the index follows it a moment later. */
+	const save = (d: Data) => {
+		store(d);
+		index.changed();
+	};
+	/** Per agent instance: the view its latest render was asked for (a render waiting for meaning draws that). */
+	const latestView = new Map<string, SdkView>();
 	let loaded = false;
 	/**
 	 * Loads the data file once. The view declarations come from it and are read at the handshake,
@@ -72,7 +90,6 @@ export function ontrack({ load, save, now = Date.now, readAfterMs = READ_AFTER_M
 	/** Marks the selected task read once it has stayed selected; a new selection cancels it. */
 	let reading: ReturnType<typeof setTimeout> | undefined;
 	let readingId: number | undefined;
-	let context: Context | undefined;
 	/** What the event being handled returns to whoever sent it (`{ data }`), such as a created task's id. */
 	let answer: Record<string, unknown> | undefined;
 	/** The event being handled names nothing OnTrack does (not handled). */
@@ -929,16 +946,28 @@ else if (p.field === "related") {
 			life.tick(data, now());
 			badge(c);
 			schedule();
+			index.start(c);
+		},
+		onServiceState(service, status, c) {
+			if (service === SERVICE) index.onState(c, status);
 		},
 		// Every change is written before its event returns, so there is never pending work.
 		prepare: () => ({ ready: true }),
 		stop() {
 			clearTimeout(timer);
 			clearTimeout(reading);
+			index.stop();
 		},
 		render: {
 			// The drawer shows the task's history where ToolBelt offers the history element.
-			"screen:tasks": (c, v) => tasksScreen(data, { ...screenView(v), history: c.capabilities.has("ui.history"), createRelated: c.capabilities.has("ui.tag-create") }, now()),
+			// The search finds by meaning too, where the person allows it (meaning.ts).
+			"screen:tasks": (c, v) => {
+				const draw = (view: SdkView) => tasksScreen(data, { ...screenView(view), history: c.capabilities.has("ui.history"), createRelated: c.capabilities.has("ui.tag-create"), meaning: index.lookup(view.search) }, now());
+				if (v.instance === PERSON || !index.pending(v.search)) return draw(v);
+				// An agent's read waits briefly for its search's meaning, then draws the instance's latest view.
+				latestView.set(v.instance, v);
+				return index.wait(v.search, MEANING_WAIT_MS).then(() => draw(latestView.get(v.instance) ?? v));
+			},
 			// The screen id stays `labels` (renderer state and shortcuts key on it); it's titled Settings.
 			"screen:labels": (_c, v) => settingsScreen(data, screenView(v), now()),
 		},
@@ -987,6 +1016,7 @@ else if (p.field === "related") {
 		onClose(_surface, _c, { instance, origin }) {
 			if (origin === "agent") dialogs.delete(instance);
 			olderShown.delete(instance);
+			latestView.delete(instance);
 		},
 		onEvent(surface, name, payload, c, ev) {
 			// Work on a copy so a rejected change leaves the data exactly as it was.

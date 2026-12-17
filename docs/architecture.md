@@ -17,7 +17,7 @@ read through `agent:…` instances of their own and, with `agent.access` `act`, 
 instance per session and screen. Each instance has its own open dialog (`dialogs` in
 `plugin.ts`, keyed by instance): an event works on its sender's dialog, `screenView` passes each
 instance its own, and `onClose` drops an agent instance's. Rendering is a pure function of the
-data and the instance's view; data, timers and polling stay per surface. See
+data, the instance's view and what its search means ([Find by meaning](#find-by-meaning)); data, timers and polling stay per surface. See
 [Agents](#agents).
 
 The stable plugin id is `ontrack`. Screens are `tasks` (default, shortcut T) and `labels` (titled
@@ -96,6 +96,44 @@ some 50 ms (`test/scale.test.ts`):
 - `tasksScreen` draws from a read-only copy (`forReading`), so `taskById`, `parentOf` and
   `childrenOf` use an index instead of scanning every task (drawing was cubic in the number of
   tasks through the parent's `settled/total` pill).
+
+### Find by meaning
+
+`src/meaning.ts` uses the `retrieval` service (API 1.0, `services.uses` in the manifest,
+capability `services`, optional: older hosts and a missing provider leave the search as it was).
+It's created in `ontrack()` with the data and an `invalidate` for the Tasks screen.
+
+- **Keeping the index in step.** Each task that isn't archived is an item (`itemOf`): id the task
+  id, title its name, text its description and updates (at most 64,000 characters). `save` in
+  `plugin.ts` tells the index after every write (`changed`); a moment later (`syncAfterMs`, 1 s)
+  `step` diffs the tasks against `sent` (task id → hash of what the provider has) and sends
+  `remove` for tasks gone or archived, then `upsert` for new and changed ones, in batches of at
+  most 50 items and 512 KiB. One sync runs at a time and calls go one after another, so the index
+  keeps the order of changes and OnTrack never holds more than one of ToolBelt's 16 calls for it;
+  a change during a sync runs another after it. When ToolBelt says the service is `available`
+  (`onServiceState`, at start and when a provider starts or the person allows it or picks another),
+  `sent` is cleared and everything goes again (Retrieval skips items it already has), then
+  `status` is compared: more items than tasks (deleted while the index wasn't reachable) clears
+  the index and sends it all again. `unavailable` and `unauthorized` stop sending; another failure
+  is logged and retried after 30 s. Probe mode sends nothing.
+- **Searching.** `tasksScreen` takes `View.meaning` from `lookup(view.search)`: a search of at
+  least 3 characters that isn't a task number asks `search` (`limit` 20) and remembers the last 20
+  answers, cleared when the index changes or the state does. Only answers in `mode: "meaning"`
+  count (a provider whose model is down answers by words, which OnTrack's own search already
+  does). One without meaning, or a failed call, is forgotten 10 s later (`unansweredMs`, one
+  timer) and the screen draws again, which asks again: an open search, or an agent's instance
+  ToolBelt keeps open, gets its meaning back with the model, without a change to the tasks. `byMeaning` takes the hits the words didn't match that pass the filters, at most
+  `MEANING_SHOWN` (3), as rows of the By meaning section (`MEANING_SECTION`, after the words'
+  sections and before Older, `order: false`). The closest in meaning isn't always close (a search
+  about nothing in the list still has a closest task; neither a similarity floor nor a z-score
+  separated those on the recall set), so they stay few and below the words' matches. Filter
+  counts are the words' matches. While `unauthorized`, a search shows `HINT`: in the By meaning
+  section beside the words' matches, or in the empty list's text.
+- **The person's screen never waits**: the render draws without meaning, the answer invalidates
+  the screen and it draws again. **An agent's read** (any instance but `PERSON`) waits for its
+  search's meaning, at most `MEANING_WAIT_MS` (2 s), then draws the instance's latest view, so the
+  one tree an agent reads has the tasks by meaning in it. The SDK renders instances one after
+  another, so that wait holds other renders of the same flush too, at most that long.
 
 ### Subtasks
 
@@ -826,6 +864,7 @@ is written whole by write-then-rename, so every snapshot keeps all of it. It kee
 | `assets/` | The state icons (`state-*.svg`), declared under `assets` in the manifest and copied into the package by `scripts/build.ts`. Monochrome: they use `currentColor`, so Toolbelt tints them with the text color. |
 | `src/declared.ts` | Everything the screens offer, declared once (`declarePlugin`): each action with its label, place, the facts of the rows that offer it and how its button is drawn; dialogs, forms and fields; filters; the vocabularies (labels, relation types). ToolBelt's map for agents is computed from it and `src/ui.ts` draws from it. |
 | `src/plugin.ts` | SDK lifecycle, declarations, event dispatch and results, previews, each instance's dialog, Undo and the wake timer; saves after each change. |
+| `src/meaning.ts` | Find by meaning: keeps the Retrieval service's index in step with the tasks and answers what a search means. |
 | `src/preview.ts` | Approval previews: what an agent's event would do, computed on copies of the data. Pure. |
 | `src/records.ts` | Per-record history: the records a change makes (`changes`) and putting one back (`revertChange`). Pure. |
 | `src/index.ts` | Production entry: binds the plugin to `dataDir()`. |
@@ -937,6 +976,9 @@ is sent while describing) and that previews change no data, `test/history.test.t
 each kind of change reports, reverts, their refusals and the drawer's History section, `test/lines.test.ts` which
 tasks become lines, how they read and what each button does through the fake host's `lines` and
 `line()`, `test/scale.test.ts` that a thousand tasks fit Toolbelt's limits and draw quickly
-(lazy drawers, the catalog, Older and `LISTED_MAX`), and `test/store.test.ts` covers
+(lazy drawers, the catalog, Older and `LISTED_MAX`), `test/meaning.test.ts` Find by meaning
+against a fake Retrieval provider (the fake host's `services`: what the index gets and when,
+reconciling, batches, By meaning, the hint, providers that fail or match only words, and agents'
+reads waiting for meaning), and `test/store.test.ts` covers
 persistence and the migration process.
 `scripts/verify-package.ts` runs the built archive from an empty temporary folder.

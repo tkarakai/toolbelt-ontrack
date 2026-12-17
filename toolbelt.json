@@ -80,7 +80,17 @@
       "ui.tag-create",
       "ui.history-created",
       "ui.section-focus",
-      "ui.row-swipe"
+      "ui.row-swipe",
+      "services"
+    ]
+  },
+  "services": {
+    "uses": [
+      {
+        "id": "retrieval",
+        "api": "1.0",
+        "purpose": "Find tasks by what they are about, not only by their words. OnTrack sends each task's name, description and updates, except archived ones."
+      }
     ]
   },
   "data": {
