@@ -6,7 +6,7 @@ import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest,
 import type { Meaning } from "./meaning";
 import { labelFilterOptions, leadChoices, leadsReadAs, REPEAT_AT_ONCE, REPEAT_CHOICES, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
-import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiedLabels, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
+import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
 
 export type Dialog =
 	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; repeat?: RepeatDraft; error?: string }
@@ -2000,21 +2000,19 @@ export function underChoices(data: Data, task: Task, now?: number): { keep: stri
 	};
 }
 
+/** What new subtasks of `parent` take from it: the labels it has that copy into subtasks, by name ("" when none). */
+function subtaskLabels(data: Data, parent: Task): string {
+	const names = data.labels.filter((l) => parent.labels[l.id] !== undefined && copiesInto(l, "subtasks")).map((l) => l.name);
+	if (!names.length) return "";
+	return ` with #${parent.id}'s ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}`;
+}
+
 /**
  * A pasted list, before its lines become subtasks: the task they go under, drawn to stand out as
  * Delete draws its task, and the lines nested as they'll be, each with Leave out (or Put back).
  * Some start left out, saying why: ticked already, an open subtask has the name, the list's title.
  * The button counts what it adds.
  */
-/** What new subtasks of `parent` take from it: its labels, but those that don't copy into subtasks ("" when none copy). */
-function subtaskLabels(data: Data, parent: Task): string {
-	const copied = Object.keys(copiedLabels(data, parent.labels, "subtasks")).length;
-	if (!copied) return "";
-	const left = data.labels.filter((l) => parent.labels[l.id] !== undefined && !copiesInto(l, "subtasks")).map((l) => l.name);
-	const names = left.length > 1 ? `${left.slice(0, -1).join(", ")} and ${left.at(-1)}` : left[0];
-	return ` with #${parent.id}'s labels${names ? `, except ${names}` : ""}`;
-}
-
 export function subtasksDialog(data: Data, dialog: SubtasksDialog, now: number): DialogNode {
 	const parent = taskById(data, dialog.id);
 	if (!parent) return { id: "subtasks", title: "Add subtasks", actions: [{ id: "add-listed", label: "Add", primary: true, disabled: true }], children: error(`#${dialog.id} no longer exists.`) };

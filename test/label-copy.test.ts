@@ -34,9 +34,9 @@ describe("which new tasks a label copies into", () => {
 		const parent = m.addTask(d, { name: "Offsite", due: "", desc: "", labels: { 3: "High", [completion]: "Half", [size]: "L" } }, NOW);
 		const [venue] = m.addSubtasks(d, parent.id, [{ name: "Venue", depth: 0 }], NOW);
 		expect(venue!.labels).toEqual({ 3: "High" });
-		// The dialog for a pasted list names the labels it leaves off.
+		// The dialog for a pasted list names the labels it copies.
 		const text = JSON.stringify(subtasksDialog(d, { kind: "subtasks", id: parent.id, lines: [{ name: "Venue", depth: 0 }], out: [] } as never, NOW));
-		expect(text).toContain("Each starts in the Inbox with #1's labels, except Completion and Size.");
+		expect(text).toContain("Each starts in the Inbox with #1's Priority.");
 	});
 
 	test("a series' next occurrence and its subtasks' copies keep the labels that copy into a series", () => {
