@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.43.0 — 2026-12-19
 - **What tasks are about**: with the World plugin installed and allowed (Settings → Plugins, under Services), a task's **About** picks the people, things and places it's about from World, in the drawer and in New task, and **Record what happened** adds it to World's Happenings. World can list the open tasks about a person or thing and make one in OnTrack, in To do: OnTrack provides the `tasks` service (API 1.0.0) for it. Without World, a task still shows what it was about, by name. Needs ToolBelt 0.41.0 or newer.
 - Labels say which new tasks they copy into: **Copies into new subtasks** and **Copies into the next task in a series**, two switches in the label editor, both on by default (as before). Turn them off for a label that belongs to one task only: with both off, a Completion label isn't on a new subtask or on the next occurrence of a repeating task; with only the first off, Size stays off new subtasks but carries over to the next occurrence. The subtasks dialog names the labels the new subtasks get, and the approval of a label edit says what stops copying.
 
