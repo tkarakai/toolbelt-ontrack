@@ -124,7 +124,7 @@ test("agents get one way to make each change", () => {
 	// asks always or never, so the asking Save is an action of its own and the dialog's facts choose.
 	expect(actions["new-label"]).toMatchObject({ opens: "label", on: ["page:labels"] });
 	expect(actions["edit-label"]).toMatchObject({ opens: "label", on: ["rows:labels"] });
-	expect(dialogs!.label).toMatchObject({ submit: ["save-label", "save-label-losing"], forms: ["label", "label-values", "label-color"] });
+	expect(dialogs!.label).toMatchObject({ submit: ["save-label", "save-label-losing"], forms: ["label", "label-values", "label-color", "label-copy"] });
 	expect(actions["save-label"]).toMatchObject({ when: { loses: [false] } });
 	expect(actions["save-label"]!.confirm).toBeUndefined();
 	expect(actions["save-label-losing"]).toMatchObject({ when: { loses: [true] }, confirm: true });

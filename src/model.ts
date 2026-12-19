@@ -28,7 +28,33 @@ export type Label = {
 	 * first strongest (High · Medium · Low) or the first lightest. Absent: all the same.
 	 */
 	shades?: LabelShades;
+	/**
+	 * Which new tasks don't get it from the task they come from: `subtasks` (a subtask added under
+	 * a task that has it) and `series` (a repeating task's next occurrence, and its subtasks'
+	 * copies). Stored only when off: absent, it copies into both.
+	 */
+	noCopy?: LabelCopy[];
 };
+
+/** The new tasks a label can copy into: subtasks of a task that has it, and a series' next occurrence. */
+export type LabelCopy = "subtasks" | "series";
+export const LABEL_COPIES: readonly LabelCopy[] = ["subtasks", "series"];
+
+/** Whether `label` copies into the new tasks of `kind`. */
+export const copiesInto = (label: Label, kind: LabelCopy) => !label.noCopy?.includes(kind);
+
+/**
+ * The labels of `labels` (a task's) that copy into a new task of `kind`; labels deleted meanwhile
+ * are left off too.
+ */
+export function copiedLabels(data: Data, labels: Task["labels"], kind: LabelCopy): Task["labels"] {
+	return Object.fromEntries(
+		Object.entries(labels).filter(([id]) => {
+			const label = data.labels.find((l) => String(l.id) === id);
+			return label !== undefined && copiesInto(label, kind);
+		}),
+	);
+}
 
 /**
  * A value of a text label. Its color is chosen when the value is added (one the label uses least)
@@ -410,7 +436,19 @@ export function dueAt(due: string): number {
  */
 export type LabelValueInput = { text: string; color?: string; from?: string };
 
-export type LabelInput = { name: string; type: LabelType; color: string; values: LabelValueInput[]; freeform: boolean; valueColors?: boolean; shades?: string };
+export type LabelInput = {
+	name: string;
+	type: LabelType;
+	color: string;
+	values: LabelValueInput[];
+	freeform: boolean;
+	valueColors?: boolean;
+	shades?: string;
+	/** Copies into new subtasks (default on). */
+	copySubtasks?: boolean;
+	/** Copies into a series' next occurrence (default on). */
+	copySeries?: boolean;
+};
 
 const isHue = (c: unknown): c is Hue => (HUES as readonly unknown[]).includes(c);
 
@@ -439,8 +477,18 @@ function checkLabel(data: Data, input: LabelInput, id?: number, random?: () => n
 	const valueColors = string && !!input.valueColors;
 	// Shades need one color and at least two values to differ.
 	const shades = string && !valueColors && values.length > 1 && input.shades ? (input.shades as LabelShades) : undefined;
+	const noCopy = LABEL_COPIES.filter((k) => (k === "subtasks" ? input.copySubtasks : input.copySeries) === false);
 	return {
-		label: { name, type: input.type, color: input.color as Hue, values, freeform: string && input.freeform, ...(valueColors && { valueColors: true as const }), ...(shades && { shades }) },
+		label: {
+			name,
+			type: input.type,
+			color: input.color as Hue,
+			values,
+			freeform: string && input.freeform,
+			...(valueColors && { valueColors: true as const }),
+			...(shades && { shades }),
+			...(noCopy.length && { noCopy }),
+		},
 		renames,
 	};
 }
@@ -479,6 +527,7 @@ export function updateLabel(data: Data, id: number, input: LabelInput, now: numb
 	const { label: checked, renames } = checkLabel(data, input, id, random);
 	delete label.shades;
 	delete label.valueColors;
+	delete label.noCopy;
 	Object.assign(label, checked);
 	for (const task of data.tasks) {
 		const value = task.labels[id];
@@ -667,15 +716,15 @@ export function keptLines(lines: SubtaskLine[], out: ReadonlySet<number>): Subta
 /**
  * Adds `lines` as subtasks of `parentId`, nested as their depths say (each one under the nearest
  * line above that's one level out), in order. Each starts in the Inbox, on top, in the lines'
- * order, with the parent's labels. Returns the new tasks.
+ * order, with the parent's labels that copy into subtasks. Returns the new tasks.
  */
 export function addSubtasks(data: Data, parentId: number, lines: SubtaskLine[], now: number): Task[] {
 	const parent = findTask(data, parentId);
 	findRelationType(data, "parent");
 	if (!lines.length) fail("Write a subtask's name.");
 	if (lines.length > MAX_SUBTASKS_AT_ONCE) fail(`Add at most ${MAX_SUBTASKS_AT_ONCE} subtasks at once.`);
-	// Labels the parent has that still exist (a label deleted meanwhile is just left off).
-	const labels = Object.fromEntries(Object.entries(parent.labels).filter(([id]) => data.labels.some((l) => String(l.id) === id)));
+	// The parent's labels that copy into subtasks (a label deleted meanwhile is just left off).
+	const labels = copiedLabels(data, parent.labels, "subtasks");
 	const made: Task[] = [];
 	// The task made last at each depth: a deeper line goes under the one a level out.
 	const chain: number[] = [parent.id];
@@ -1303,6 +1352,13 @@ export function parseData(value: unknown): Data {
 	checkSeries(d);
 	if (!d.order || !Array.isArray(d.order.inbox) || !Array.isArray(d.order.todo) || !Array.isArray(d.order.working)) fail("The data file is damaged.");
 	if (d.labels.some((l) => !Array.isArray(l?.values) || l.values.some((v) => typeof v?.text !== "string" || !isHue(v.color)))) fail("The data file is damaged.");
+	// Which new tasks a label doesn't copy into: repaired, not refused (absent copies into both).
+	for (const l of d.labels) {
+		if (l.noCopy === undefined) continue;
+		const kept = LABEL_COPIES.filter((k) => Array.isArray(l.noCopy) && l.noCopy.includes(k));
+		if (kept.length) l.noCopy = kept;
+		else delete l.noCopy;
+	}
 	if (!Array.isArray(d.filters) || !SUBTASK_MODES.includes(d.subtasks)) fail("The data file is damaged.");
 	// The filter row follows the labels (it's repaired, not refused), as do stalling settings.
 	d.filters = normalizeFilters(d);

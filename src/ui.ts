@@ -6,7 +6,7 @@ import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest,
 import type { Meaning } from "./meaning";
 import { labelFilterOptions, leadChoices, leadsReadAs, REPEAT_AT_ONCE, REPEAT_CHOICES, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
-import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
+import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiedLabels, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
 
 export type Dialog =
 	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; repeat?: RepeatDraft; error?: string }
@@ -467,11 +467,11 @@ export function relatedEntries(data: Data, id: number): { value: TagValue; relat
  * A label being edited. Each value has a key for the list editor: `v:` and its text when the
  * editor opened (kept in `from`, so a changed text is a rename), or `n:` and a number when added.
  */
-export type LabelDraft = { name: string; type: LabelType; color: Hue; values: ValueDraft[]; freeform: boolean; valueColors: boolean; shades: string };
+export type LabelDraft = { name: string; type: LabelType; color: Hue; values: ValueDraft[]; freeform: boolean; valueColors: boolean; shades: string; copySubtasks: boolean; copySeries: boolean };
 export type ValueDraft = { key: string; text: string; color: Hue; from?: string };
 
 export function labelDraft(label?: Label): LabelDraft {
-	if (!label) return { name: "", type: "string", color: "blue", values: [], freeform: false, valueColors: false, shades: "" };
+	if (!label) return { name: "", type: "string", color: "blue", values: [], freeform: false, valueColors: false, shades: "", copySubtasks: true, copySeries: true };
 	return {
 		name: label.name,
 		type: label.type,
@@ -480,6 +480,8 @@ export function labelDraft(label?: Label): LabelDraft {
 		freeform: label.freeform,
 		valueColors: !!label.valueColors,
 		shades: label.shades ?? "",
+		copySubtasks: copiesInto(label, "subtasks"),
+		copySeries: copiesInto(label, "series"),
 	};
 }
 
@@ -2004,6 +2006,14 @@ export function underChoices(data: Data, task: Task, now?: number): { keep: stri
  * Some start left out, saying why: ticked already, an open subtask has the name, the list's title.
  * The button counts what it adds.
  */
+/** What new subtasks of `parent` take from it: its labels, but those that don't copy into subtasks ("" when none copy). */
+function subtaskLabels(data: Data, parent: Task): string {
+	const copied = Object.keys(copiedLabels(data, parent.labels, "subtasks")).length;
+	if (!copied) return "";
+	const left = data.labels.filter((l) => parent.labels[l.id] !== undefined && !copiesInto(l, "subtasks")).map((l) => l.name);
+	return ` with #${parent.id}'s labels${left.length ? `, except ${left.join(", ")}` : ""}`;
+}
+
 export function subtasksDialog(data: Data, dialog: SubtasksDialog, now: number): DialogNode {
 	const parent = taskById(data, dialog.id);
 	if (!parent) return { id: "subtasks", title: "Add subtasks", actions: [{ id: "add-listed", label: "Add", primary: true, disabled: true }], children: error(`#${dialog.id} no longer exists.`) };
@@ -2016,7 +2026,7 @@ export function subtasksDialog(data: Data, dialog: SubtasksDialog, now: number):
 		children: [
 			...error(dialog.error),
 			{ type: "list", id: "subtasks-parent", appearance: "subject", items: [{ ...relatedItem(data, parent, now), id: `t${parent.id}` }] },
-			{ type: "text", text: `Each starts in the Inbox${Object.keys(parent.labels).length ? ` with #${parent.id}'s labels` : ""}. A line left out takes nothing with it: the lines under it move up.` },
+			{ type: "text", text: `Each starts in the Inbox${subtaskLabels(data, parent)}. A line left out takes nothing with it: the lines under it move up.` },
 			{
 				type: "card",
 				id: "subtasks-lines",
@@ -2462,9 +2472,10 @@ export function taskLines(data: Data, now: number): Line[] {
 }
 
 /**
- * The label editor, in three parts: what it is (name, type), its values (a list to add to,
- * rename, reorder and recolor; whether tasks can add more) and how it's colored (one color,
- * optionally shaded, or each value its own). Settings that don't apply are left out.
+ * The label editor, in four parts: what it is (name, type), its values (a list to add to,
+ * rename, reorder and recolor; whether tasks can add more), how it's colored (one color,
+ * optionally shaded, or each value its own) and which new tasks it copies into (subtasks, a
+ * series' next occurrence). Settings that don't apply are left out.
  */
 function labelDialog(data: Data, dialog: Extract<Dialog, { kind: "label" }>): DialogNode {
 	const d = dialog.draft;
@@ -2500,6 +2511,13 @@ function labelDialog(data: Data, dialog: Extract<Dialog, { kind: "label" }>): Di
 					valueColors: { ...(d.valueColors && { description: "Change a value's color with its dot. New values get the color the label uses least." }) },
 					color: { label: d.type === "string" ? "Label color" : "Color" },
 					shades: { description: "Shades the values in list order (High · Medium · Low)." },
+				},
+			}),
+			ui.form("label-copy", {
+				values: { copySubtasks: d.copySubtasks, copySeries: d.copySeries },
+				fields: {
+					copySubtasks: { description: "A subtask added under a task with this label gets its value too." },
+					copySeries: { description: "A repeating task's next occurrence, and its subtasks, keep the value the one before had." },
 				},
 			}),
 		],

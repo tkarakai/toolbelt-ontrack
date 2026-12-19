@@ -300,6 +300,17 @@ test("Saving a label edit that removes values lists the tasks that lose each val
 	expect((await preview("save-label", { dialog: "label" }, "screen:labels", SETTINGS_AGENT)).text).toBe("Saves the label **Priority**:\n\n- Renames *Medium* → *Normal*");
 });
 
+test("the label editor's copy switches: the preview says what stops copying, and Save stores it", async () => {
+	const saved = await start(fixture());
+	await agent("edit-label", { rowId: "l3" }, "screen:labels", SETTINGS_AGENT);
+	await agent("field", { form: "label-copy", field: "copySubtasks", value: false }, "screen:labels", SETTINGS_AGENT);
+	const p = await preview("save-label", { dialog: "label" }, "screen:labels", SETTINGS_AGENT);
+	expect(p.text).toBe("Saves the label **Priority**:\n\n- No longer copies into new subtasks");
+	expect(p.marks).toEqual([{ kind: "change", form: "label-copy", field: "copySubtasks", from: "On", to: "Off" }]);
+	await agent("save-label", { dialog: "label" }, "screen:labels", SETTINGS_AGENT);
+	expect(saved.at(-1)!.labels.find((l) => l.id === 3)!.noCopy).toEqual(["subtasks"]);
+});
+
 test("each dialog's Save describes the draft as it will be saved", async () => {
 	const d = fixture();
 	d.tasks.find((t) => t.id === 1)!.due = "2026-11-20";
