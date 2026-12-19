@@ -81,7 +81,8 @@
       "ui.history-created",
       "ui.section-focus",
       "ui.row-swipe",
-      "services"
+      "services",
+      "in-view"
     ]
   },
   "services": {
@@ -90,11 +91,24 @@
         "id": "retrieval",
         "api": "1.0",
         "purpose": "Find tasks by what they are about, not only by their words. OnTrack sends each task's name, description and updates, except archived ones."
+      },
+      {
+        "id": "subjects",
+        "api": "1.0",
+        "purpose": "Say which of your people, things and places (from World) a task is about, and record in World what happened. OnTrack sends the task's name and number."
+      }
+    ],
+    "provides": [
+      {
+        "id": "tasks",
+        "api": "1.0.0",
+        "title": "Tasks",
+        "description": "Your tasks about something another plugin keeps (your car in World): lists the open ones and makes new ones, about what that plugin names."
       }
     ]
   },
   "data": {
-    "schema": 14
+    "schema": 15
   },
   "migration": {
     "entry": "migrate.js"

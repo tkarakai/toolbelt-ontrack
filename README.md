@@ -164,6 +164,20 @@ A task's row doesn't repeat what its group's header says: grouped by a label, th
 label's pill. Its workflow state shows as a pill before its labels whenever Workflow isn't
 grouping (or the task, following its parent, is in a different state from its group).
 
+### What tasks are about
+
+With the [World](https://github.com/tkarakai/toolbelt-world) plugin installed and allowed, a task
+can say who or what it's about: **About** in the drawer and in New task picks from your people,
+things and places in World (*Renew Car insurance* about Blue hatchback and Harbor Mutual Insurance).
+**Record what happened** then adds it to World's Happenings, today, about the same people and
+things. World, allowed to use OnTrack's tasks, lists the open tasks about a person or thing in its
+drawer and can make one here, in To do. Allow each in Settings → Plugins, under Services (ToolBelt
+0.41.0 or newer). A person or thing added in World can be picked once you come back to OnTrack.
+Without World, a task still shows what it was about, by the names it had.
+
+For plugin authors: OnTrack provides `tasks` (API 1.0.0) and uses `subjects` (API 1.0). The methods,
+their limits and answers are in [docs/architecture.md](docs/architecture.md#what-tasks-are-about).
+
 ### Subtasks
 
 A task's **Parent** relation makes it a subtask. The **Subtasks** menu, after the filters, picks

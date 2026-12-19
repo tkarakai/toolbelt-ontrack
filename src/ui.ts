@@ -4,9 +4,9 @@ import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Li
 import { appearsAt, deleteNeeds, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, goesBack, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import type { Meaning } from "./meaning";
-import { labelFilterOptions, leadChoices, leadsReadAs, REPEAT_AT_ONCE, REPEAT_CHOICES, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
+import { choosesSubjects, labelFilterOptions, leadChoices, leadsReadAs, recordable, REPEAT_AT_ONCE, REPEAT_CHOICES, showsAbout, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
-import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
+import { aboutKey, BUILT_IN_RELATIONS, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
 
 export type Dialog =
 	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; repeat?: RepeatDraft; error?: string }
@@ -50,7 +50,8 @@ export const relationTypeInput = (id: string | undefined, d: RelationTypeDraft):
  * `#<id> <name>`). `from`: the task whose drawer started it (New task in its Related picker),
  * which stays selected after Save.
  */
-export type NewTaskStart = { state: Task["state"]; related: TagValue[]; from?: number };
+/** Where a new task starts: its state, relations, the task it was started from, and the subjects it is about (their keys). */
+export type NewTaskStart = { state: Task["state"]; related: TagValue[]; from?: number; about?: string[] };
 export const newTaskStart = (): NewTaskStart => ({ state: "inbox", related: [] });
 
 /**
@@ -764,7 +765,7 @@ const ROW_ORDER = ["work", "resume", "done", "unstall", "wake", "unwatch", "reop
 /** What a task's drawer fields depend on: whether its due date warns, and its repeat. */
 function fieldFacts(data: Data, task: Task): RowExtras {
 	const r = repeatDraft(data, task);
-	return { warns: data.dueSoon.on && !!task.due && !task.archived && task.state !== "settled", ...repeatFacts(r, !!(seriesOf(data, task)?.due ?? task.due)) };
+	return { warns: data.dueSoon.on && !!task.due && !task.archived && task.state !== "settled", ...repeatFacts(r, !!(seriesOf(data, task)?.due ?? task.due)), subjects: showsAbout(task), recordable: recordable(task) };
 }
 
 /**
@@ -1468,7 +1469,7 @@ export function taskPane(data: Data, task: Task, now: number, facts: Facts = fac
 		ui.form("task", {
 			appearance: "inline",
 			facts,
-			values: { name: task.name, description: task.desc, due: task.due ?? "", warnBefore: task.warnBefore ?? null, ...repeat.values, labels: toTagValues(task.labels) },
+			values: { name: task.name, description: task.desc, due: task.due ?? "", warnBefore: task.warnBefore ?? null, ...repeat.values, labels: toTagValues(task.labels), about: (task.about ?? []).map((a) => ({ key: aboutKey(a) })) },
 			fields: {
 				name: { heading: true, note: [`#${task.id}`, occurrencePeriod(data, task, now)].filter(Boolean).join(" · ↻ "), placeholder: "What needs doing" },
 				// Right under the name, set in (`indent`): what the task is about.
@@ -2184,7 +2185,7 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 			const d = dialog.draft;
 			const error_ = error(dialog.error);
 			const repeat = dialog.repeat ? repeatDrawn(dialog.repeat, d.due || undefined, data) : undefined;
-			const facts = repeatFacts(dialog.repeat ?? repeatDraft(), dialogDue(data, dialog.id, d.due));
+			const facts = { ...repeatFacts(dialog.repeat ?? repeatDraft(), dialogDue(data, dialog.id, d.due)), ...(!dialog.id && choosesSubjects() && { subjects: true }) };
 			const drawn = {
 				name: { placeholder: "What needs doing" },
 				due: { placeholder: "No due date", description: "Optional. Without a time, it's due at the end of the day." },
@@ -2197,7 +2198,7 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 				// Edit: the person's dialog (agents set a task's fields in its drawer), with the draft's
 				// fields but its Workflow and Related, which the drawer and the task's actions change.
 				const form = ui.form("task-draft", { facts, values, fields: drawn });
-				return { id: "task-edit", title: "Edit task", wide: true, resizable: true, actions: [save], children: [...error_, { ...form, fields: form.fields.filter((f) => f.id !== "state" && f.id !== "related" && (dialog.repeat || !f.id.startsWith("repeat"))) }] };
+				return { id: "task-edit", title: "Edit task", wide: true, resizable: true, actions: [save], children: [...error_, { ...form, fields: form.fields.filter((f) => f.id !== "state" && f.id !== "related" && f.id !== "about" && (dialog.repeat || !f.id.startsWith("repeat"))) }] };
 			}
 			// A new task can start anywhere in the workflow and with relations, as the drawer sets them.
 			const start = dialog.start ?? newTaskStart();
@@ -2211,7 +2212,7 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 					// Not `task`: that's the drawer's form, which saves as it changes.
 					ui.form("task-draft", {
 						facts,
-						values: { ...values, state: start.state, related: start.related },
+						values: { ...values, state: start.state, related: start.related, about: (start.about ?? []).map((key) => ({ key })) },
 						fields: { ...drawn, state: { description: start.state === "snoozed" || start.state === "watching" ? "Saving asks when to bring it back." : undefined }, related: { keys: relatedKeys(data) } },
 					}),
 				],
