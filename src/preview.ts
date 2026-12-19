@@ -607,6 +607,22 @@ function describeNewTask(data: Data, dialog: Extract<Dialog, { kind: "task" }>, 
 	return answer(`Adds ${ref(task)} ${where}.${lines.length ? `\n\n${bullets(lines)}` : ""}`, [], summary);
 }
 
+/** The label editor's copy switches: their field and the new tasks they're about. */
+const COPY_FIELDS: Record<model.LabelCopy, { id: string; into: string }> = {
+	subtasks: { id: "copySubtasks", into: "new subtasks" },
+	series: { id: "copySeries", into: "the next task in a series" },
+};
+
+/** The new tasks a label doesn't copy into, as words ("" when it copies into both). */
+const keptFrom = (label: model.Label) => model.LABEL_COPIES.filter((k) => !model.copiesInto(label, k)).map((k) => COPY_FIELDS[k].into).join(" or ");
+
+/** What a label copies into, short enough for an approval row: Subtasks and series, Subtasks, Series or Neither. */
+function copiesTo(label: model.Label): string {
+	const sub = model.copiesInto(label, "subtasks");
+	const series = model.copiesInto(label, "series");
+	return sub && series ? "Subtasks and series" : sub ? "Subtasks" : series ? "Series" : "Neither";
+}
+
 /** The label editor's Save: what changes, and the tasks that lose a value (listed by value). */
 function describeLabel(data: Data, dialog: Extract<Dialog, { kind: "label" }>): PreviewResult {
 	const input = labelInput(dialog.draft);
@@ -616,7 +632,9 @@ function describeLabel(data: Data, dialog: Extract<Dialog, { kind: "label" }>): 
 		const values = label.type === "string" && label.values.length ? `, with the values ${label.values.map((v) => `*${esc(v.text)}*`).join(", ")}` : label.type === "bool" ? " (yes/no)" : "";
 		const kinds: SummaryRow = label.type === "bool" ? { label: "Type", value: "Yes/no" } : { label: "Type", value: "Text" };
 		const options: SummaryRow[] = label.type === "string" ? [label.values.length ? { label: "Values", value: fit(label.values.map((v) => v.text).join(", ")), chips: label.values.slice(0, SUMMARY_LIMITS.chips).map((v) => ({ text: fit(v.text), color: model.colorOf(label, v.text) })) } : { label: "Values", value: "Any text", muted: true }] : [];
-		return answer(`Adds the label **${esc(label.name)}**${values}.`, [], { verb: "Add a label", icon: "tag", tone: "add", noun: "labels", item: "label", subjects: [{ title: fit(label.name), new: true, details: [{ rows: [kinds, ...options] }] }], changes: [] });
+		const kept = keptFrom(label);
+		const copies: SummaryRow[] = kept ? [{ label: "Copies to", value: copiesTo(label) }] : [];
+		return answer(`Adds the label **${esc(label.name)}**${values}.${kept ? ` It doesn't copy into ${kept}.` : ""}`, [], { verb: "Add a label", icon: "tag", tone: "add", noun: "labels", item: "label", subjects: [{ title: fit(label.name), new: true, details: [{ rows: [kinds, ...options, ...copies] }] }], changes: [] });
 	}
 	const was = model.findLabel(data, dialog.id);
 	const label = model.updateLabel(after, dialog.id, input, 0, () => 0);
@@ -634,6 +652,16 @@ function describeLabel(data: Data, dialog: Extract<Dialog, { kind: "label" }>): 
 		lines.push(`Becomes a ${label.type === "bool" ? "yes/no" : "text"} label`);
 		marks.push({ kind: "change", form: "label", field: "type", from: type(was.type), to: type(label.type) });
 	}
+	for (const kind of model.LABEL_COPIES) {
+		const before = model.copiesInto(was, kind);
+		const next = model.copiesInto(label, kind);
+		if (before === next) continue;
+		const field = COPY_FIELDS[kind];
+		lines.push(`${next ? "Copies" : "No longer copies"} into ${field.into}`);
+		marks.push({ kind: "change", form: "label-copy", field: field.id, from: before ? "On" : "Off", to: next ? "On" : "Off" });
+	}
+	// One row for both switches: two would both read "Copies into…" where the summary cuts its labels short.
+	if (copiesTo(was) !== copiesTo(label)) edits.push({ field: "Copies to", kind: "set", from: copiesTo(was), to: copiesTo(label) });
 	const list = (l: model.Label) => l.values.map((v) => v.text).join(", ");
 	if (label.type === "string" && list(was) !== list(label)) {
 		const removed = was.values.filter((v) => !input.values.some((i) => (i.from ?? i.text) === v.text)).map((v) => v.text);

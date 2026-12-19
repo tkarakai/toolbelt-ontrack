@@ -240,7 +240,7 @@ composer is `pinned`, so it shows while the card is closed; its children are the
 `updates` timeline. The Children card (`rel-children`) is there with no children too: its
 pinned `subtask` composer (`single`, `lines`) sends `add-subtasks` with `text`. `subtaskLines`
 in the model reads the text (bullets and checkboxes off, indents nest) and `addSubtasks` makes the
-tasks under the parent (Inbox, on top in line order, the parent's labels), with Undo. Several
+tasks under the parent (Inbox, on top in line order, the parent's labels that copy into subtasks), with Undo. Several
 lines from the person open the `subtasks` dialog (`SubtasksDialog`: the lines, those left out,
 `leftOutWhy` picking the first ones, `keptLines` re-nesting what's kept); its `add-listed` adds
 them. Several lines from an agent are added at once, its approval (`describeSubtasks`) nesting
@@ -529,7 +529,7 @@ match the field's preview.
   already past.
 - `extendSeries(data, now)`: for each series (counting from settling, planning `next` once the newest
   is settled), while `appearsAt(next)` has come, `makeOccurrence` adds a fresh copy of the newest
-  occurrence through `addTask` (name, description, labels; due on the date when `due`) in To do,
+  occurrence through `addTask` (name, description, the labels that copy into a series; due on the date when `due`) in To do,
   unread (`Repeats · occurrence 3 · due in 7 days`), with its parent and, unless `subtasks` is
   `none`, its unarchived subtasks copied fresh and recursively (due dates shifted by the days
   between the two dates), takes the
@@ -545,7 +545,7 @@ match the field's preview.
   if it wasn't in To do), moving its open unarchived subtasks to it when `subtasks` is `open`
   (`moveOpenSubtasks`, ids kept in `moved`), copying them when `subtasks` is absent. Reopening
   the occurrence before the newest calls `giveBack`: while the newest is as it was made (`asMade`:
-  still in To do, no update, name, description and labels as copied, no subtasks beyond `moved`)
+  still in To do, no update, name, description and labels as copied (`copiedLabels`), no subtasks beyond `moved`)
   it's removed and its subtasks move back; otherwise both stay. `endsWithArchive` is the open
   newest occurrence of a running immediate series: `archive` sets `ended`, and the plugin's toast
   says the series stops. `deleteTask` with `stop` sets `ended` instead of making a fresh one.
@@ -698,7 +698,7 @@ and `src/ui.ts` draws from it (`ui.rowActions`, `ui.row`, `ui.form`, `ui.dialog`
   Updates dialog, `write-update`, `resume` and `edit-update` are.
 - **Dialogs agents fill**: New task (`task`), Schedule (`snooze`), Watch (`watch`) and the relation
   type editor (`relationType`), each with its form and `save` as its submit, and the label editor
-  (`label`: forms `label`, `label-values`, `label-color`). The label editor's Save asks only when
+  (`label`: forms `label`, `label-values`, `label-color`, `label-copy`). The label editor's Save asks only when
   tasks would lose a value, and one action id asks always or never, so it has two: `save-label`
   and `save-label-losing` (with the confirmation), both the dialog's `submit`, chosen by its fact
   `loses` (`labelFacts`). The plugin runs each only in its own case, so the plain one can't save
@@ -912,7 +912,13 @@ makes a changed text a rename, applied to tasks; renaming onto another value mer
 tasks whose value left the list lose it. `labelLosses` works out (on a copy) which tasks a draft
 would take values off; the label dialog's Save then carries a `confirm` naming them, so Toolbelt
 asks before saving. The values field's items carry the editor's keys (`applyValues`); an item
-without one, as agents send the list, is the existing value with that text, keeping its color. `due` is a local
+without one, as agents send the list, is the existing value with that text, keeping its color.
+A label's optional `noCopy` lists the new tasks it doesn't copy into: `subtasks` (`addSubtasks`
+under a task that has it) and `series` (`freshCopy`: an occurrence and its subtasks' copies, each
+from the task it copies). Absent, it copies into both; it is stored only when something is off,
+repaired by `parseData` (no schema change; older OnTrack ignores it and copies every label). The
+editor's `label-copy` form holds it as two switches (`copySubtasks`, `copySeries`); `copiesInto`
+and `copiedLabels` read it. Subtasks moved on by an immediate series keep all their labels. `due` is a local
 wall-clock string, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, deliberately without a time zone. A relation
 `{task, type}` is stored on one task and read from both sides through the relation type's `name`
 and `inverse`. A relation type is `{id, name, inverse}` with optional `called`, `inverseCalled`,

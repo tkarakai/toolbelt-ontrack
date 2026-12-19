@@ -381,7 +381,7 @@ export const ui = declarePlugin({
 		"add-update": { ...previewed("Adds an update to the task, its text as `text`. On a stalled task it is the next step: the task moves back to Working on."), label: "Add update", on: DETAILS, adds: "updates", text: true, icon: "send-horizontal" },
 		// The Children section's box. A name is one subtask; a list, one per line, nested by indent.
 		"add-subtasks": {
-			...previewed("Adds subtasks under the task, one per line of `text`, each named by its line; a line indented further than the one above goes under it. Each starts in the Inbox with the task's labels. For a subtask with a due date or description, use new-task with Related parent."),
+			...previewed("Adds subtasks under the task, one per line of `text`, each named by its line; a line indented further than the one above goes under it. Each starts in the Inbox with the task's labels that copy into new subtasks. For a subtask with a due date or description, use new-task with Related parent."),
 			label: "Add subtasks",
 			on: DETAILS,
 			text: true,
@@ -429,7 +429,7 @@ export const ui = declarePlugin({
 		updates: { agent: false },
 		label: {
 			title: "{title}",
-			forms: ["label", "label-values", "label-color"],
+			forms: ["label", "label-values", "label-color", "label-copy"],
 			submit: ["save-label", "save-label-losing"],
 			facts: {
 				text: { label: "Type is Text" },
@@ -548,6 +548,14 @@ export const ui = declarePlugin({
 				// "Label color" on a text label, else "Color".
 				color: { label: "{color}", type: "color", when: { ownColors: false } },
 				shades: { label: "Intensity", type: "select", options: LABEL_SHADES, when: { text: true, ownColors: false, several: true } },
+			},
+		},
+		// Which new tasks take the label from the task they come from.
+		"label-copy": {
+			effect: "view",
+			fields: {
+				copySubtasks: { label: "Copies into new subtasks", type: "switch", describe: "On: a subtask added under a task with this label gets the same value. Off for labels that describe one task only (Done, Size)." },
+				copySeries: { label: "Copies into the next task in a series", type: "switch", describe: "On: a repeating task's next occurrence, and the copies of its subtasks, keep the value the one before had. Off for labels that record how one occurrence went (Done)." },
 			},
 		},
 		relationType: {

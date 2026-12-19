@@ -7,7 +7,7 @@
 // mark tasks unread, and only a hidden task moves when time comes, to its home: To do once you
 // accepted it, else the Inbox. Time stalls a task left untouched; nothing settles a task but you.
 import { describeRecurrence, isRecurrence, type Recurrence } from "@toolbelt/sdk";
-import { addTask, addUpdate, CADENCE_UNITS, MAX_STALL_MINUTES, deleteTask as dropTask, descendantsOf, dueAt, findTask, InvalidInput, parentOf, repeatingIn, ruleDateAfter, shiftDate, type Cadence, type Data, type Order, type Series, type StallSettings, type Task, type TaskState, type Watch } from "./model";
+import { addTask, addUpdate, CADENCE_UNITS, copiedLabels, MAX_STALL_MINUTES, deleteTask as dropTask, descendantsOf, dueAt, findTask, InvalidInput, parentOf, repeatingIn, ruleDateAfter, shiftDate, type Cadence, type Data, type Order, type Series, type StallSettings, type Task, type TaskState, type Watch } from "./model";
 
 export const ME = "me";
 
@@ -896,9 +896,12 @@ function planNext(data: Data, s: Series, now: number) {
 	else delete s.next;
 }
 
-/** A fresh task like `src` (name, description, labels), due `due`, in To do and unread for `reason`. */
+/**
+ * A fresh task like `src` (name, description, the labels that copy into a series), due `due`, in
+ * To do and unread for `reason`.
+ */
 function freshCopy(data: Data, src: Task, due: string | undefined, reason: string, now: number): Task {
-	const t = addTask(data, { name: src.name, due: due ?? "", desc: src.desc, labels: { ...src.labels } }, now);
+	const t = addTask(data, { name: src.name, due: due ?? "", desc: src.desc, labels: copiedLabels(data, src.labels, "series") }, now);
 	// Occurrences and their subtasks warn as early as the one they're copied from was set to.
 	if (src.warnBefore !== undefined) t.warnBefore = src.warnBefore;
 	// Its reason says how soon it's due: that counts as a reminder.
@@ -931,8 +934,8 @@ function moveOpenSubtasks(data: Data, from: number, to: number, now: number): nu
 }
 
 /**
- * The series' next occurrence: a fresh copy of its newest occurrence (name, description, labels,
- * parent, and its subtasks: fresh, none, or its open ones moved over, as the series says), due on
+ * The series' next occurrence: a fresh copy of its newest occurrence (name, description, the
+ * labels that copy into a series, parent, and its subtasks: fresh, none, or its open ones moved over, as the series says), due on
  * its date when the series is, in To do and unread. Its date is the next one's, or today for a
  * series that makes it as soon as the newest is settled. The next date moves on: the schedule's
  * following date (even one already past, so none is skipped), or, counting from settling, none
@@ -990,12 +993,13 @@ const settledAndGoesOn = (data: Data, s: Series) => s.from === "immediate" && !s
 /**
  * Whether the newest occurrence of a series that repeats as soon as it's settled is still as it was
  * made: in To do, never worked on, no update, its name, description and labels the ones before
- * it has, nothing under it or related to it but the subtasks it took over, each still open.
+ * it has (those of its labels that copy into a series), nothing under it or related to it but the
+ * subtasks it took over, each still open.
  */
 function asMade(data: Data, s: Series, newest: Task, before: Task): boolean {
 	const moved = s.moved ?? [];
 	if (newest.archived || newest.state !== "todo" || newest.sessions.length || newest.updates.length) return false;
-	if (newest.name !== before.name || newest.desc !== before.desc || JSON.stringify(newest.labels) !== JSON.stringify(before.labels)) return false;
+	if (newest.name !== before.name || newest.desc !== before.desc || JSON.stringify(newest.labels) !== JSON.stringify(copiedLabels(data, before.labels, "series"))) return false;
 	if (newest.relations.some((r) => r.type !== "parent")) return false;
 	return data.tasks.every((t) => t.id === newest.id || !t.relations.some((r) => r.task === newest.id) || (moved.includes(t.id) && !t.archived && t.state !== "settled"));
 }

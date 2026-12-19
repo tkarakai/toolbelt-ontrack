@@ -2036,7 +2036,7 @@ test("an agent creates a label and edits it: every state of the editor is one th
 	await agent("new-label", undefined, "screen:labels", SETTINGS);
 	await fill("label", "name", "Billable");
 	await fill("label", "type", "bool");
-	expect(dialog().children.map((c: any) => c.id)).toEqual(["label", "label-color"]);
+	expect(dialog().children.map((c: any) => c.id)).toEqual(["label", "label-color", "label-copy"]);
 	await agent("save-label", { dialog: "label" }, "screen:labels", SETTINGS);
 	expect(last()).toMatchObject({ name: "Billable", type: "bool" });
 	// Editing: a rename and one more value lose nothing, so the plain Save is the one offered.

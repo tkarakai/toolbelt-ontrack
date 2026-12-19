@@ -568,6 +568,7 @@ else if (p.field === "related") {
 					if (p.field === "type") d.type = value === "bool" ? "bool" : "string";
 					if (p.field === "freeform") d.freeform = value === true;
 					if (p.field === "valueColors") d.valueColors = value === "each";
+					if (p.field === "copySubtasks" || p.field === "copySeries") d[p.field as "copySubtasks"] = value === true;
 					if (p.field === "values") applyValues(d, value);
 				} else if (dialog?.kind === "delete" && p?.form === "delete" && p.field === "subtasks") {
 					dialog.subtasks = value === "delete" ? true : value === "keep" ? false : undefined;

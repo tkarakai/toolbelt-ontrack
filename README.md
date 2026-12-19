@@ -590,6 +590,13 @@ With one color, the values can instead get their own **intensity** of it, in lis
 strongest first (High · Medium · Low, as Priority does on a fresh install) or lightest first.
 Every shade and color keeps its text readable in light and dark themes.
 
+**Copies into new subtasks** and **Copies into the next task in a series** (both on by default)
+say which new tasks take the label from the task they come from. A subtask you add gets its
+parent's labels that copy into subtasks; a repeating task's next occurrence, and the copies of its
+subtasks, keep the labels that copy into a series, each from the task it copies. Turn both off for
+a label that records how one task went (Completion), and only the first for one that describes a
+single task's own work (Size). Subtasks moved on to the next occurrence keep all their labels.
+
 A fresh install has Project and Status coloring each value, isPersonal, and Priority shading
 its values (Status: Todo, In progress, Blocked; done is Settled). Colors show on pills, filter
 dots, details and in the task editor's value picker. Deleting a label removes it from every
