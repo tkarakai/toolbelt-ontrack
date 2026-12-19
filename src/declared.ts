@@ -64,6 +64,9 @@ export const WORKFLOW_ACTIONS =
  * What else a task is, for agents. Asked to start a shopping list, a small model otherwise looks
  * for a plugin of that kind, asks whether it should be a task or what goes on it, or makes a label.
  */
+/** What About is, for agents. */
+const ABOUT = "Who or what it's about: the person's people, things and places, kept in World (Blue hatchback, Dr. Okafor; the person is Me), each by its name in Vocabulary.";
+
 export const KEPT_AS_A_TASK = "Starting or keeping a list (shopping, packing, reading) means adding one task named for the list, now and empty. A reminder, a note to self or an idea is one task too.";
 
 /** What the Related field takes, for agents; what each relation does is said with its name (`RELATION_MEANS`). */
@@ -213,6 +216,23 @@ let leadLabel: (minutes: number) => string = (m) => `${m} minutes before`;
 export const leadsReadAs = (label: (minutes: number) => string) => void (leadLabel = label);
 const leads = (): VocabularyEntry[] => leadChoices(source(), leadLabel).map((l) => ({ id: String(l.value), label: l.label }));
 
+/**
+ * What tasks can be about: the `subjects` vocabulary (subjects.ts), and whether its provider can be
+ * used now. plugin.ts binds both when it starts.
+ */
+let subjectEntries: () => VocabularyEntry[] = () => [];
+let subjectsOn: () => boolean = () => false;
+export const bindSubjects = (entries: () => VocabularyEntry[], on: () => boolean) => {
+	subjectEntries = entries;
+	subjectsOn = on;
+};
+/** Whether a task's About shows: subjects can be chosen, or it's about some already. */
+export const showsAbout = (task?: Pick<Task, "about">) => subjectsOn() || !!task?.about?.length;
+/** Whether New task's About shows. */
+export const choosesSubjects = () => subjectsOn();
+/** Whether a task can record what happened with its subjects' provider: it's about some, and the provider can be used. */
+export const recordable = (task: Pick<Task, "about" | "archived">) => subjectsOn() && !!task.about?.length && !task.archived;
+
 /** Who or what tasks have waited on, as the Watch dialog suggests them. */
 export const waitingOn = (data: Pick<Data, "tasks"> | undefined) => [...new Set((data?.tasks ?? []).map((t) => t.watch?.on).filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b));
 
@@ -221,7 +241,7 @@ export const waitingOn = (data: Pick<Data, "tasks"> | undefined) => [...new Set(
 /** What a task's actions depend on beyond itself (`taskOffers` in ui.ts). */
 export type Offers = { settleStop?: boolean; scheduleForItsTime?: boolean; freesDate?: boolean };
 /** Where a row stands in its group's tree, and what its drawer's fields depend on. */
-export type RowExtras = { canIndent?: boolean; canOutdent?: boolean; warns?: boolean; repeats?: boolean; scheduled?: boolean; appears?: boolean };
+export type RowExtras = { canIndent?: boolean; canOutdent?: boolean; warns?: boolean; repeats?: boolean; scheduled?: boolean; appears?: boolean; subjects?: boolean; recordable?: boolean };
 /** What a task's drawer holds, which its drawer's actions depend on (`drawerFacts` in ui.ts). */
 export type DrawerFacts = { linked?: boolean; nextPlanned?: boolean; seriesCut?: boolean; seriesWhole?: boolean };
 
@@ -244,6 +264,8 @@ export function taskFacts(task: Task, stallOn: boolean, offers: Offers = {}, ext
 		repeats: !!extras.repeats,
 		scheduled: !!extras.scheduled,
 		appears: !!extras.appears,
+		subjects: !!extras.subjects,
+		recordable: !!extras.recordable,
 		linked: !!drawer.linked,
 		nextPlanned: !!drawer.nextPlanned,
 		seriesCut: !!drawer.seriesCut,
@@ -294,6 +316,8 @@ export const ui = declarePlugin({
 						repeats: { describe: "Repeats holds a rule, or As soon as I settle it." },
 						scheduled: { describe: "Repeats holds a rule (a schedule)." },
 						appears: { describe: "Its occurrences have due dates." },
+						subjects: { describe: "Its About field shows: the person's people and things (World) can be chosen, or it's about some." },
+						recordable: { describe: "It's about some of the person's people and things, and World can be reached to record what happened." },
 						// What its drawer holds: the drawer's actions are on these parts.
 						linked: { describe: "It has relations or is in a series." },
 						nextPlanned: { label: "its series' next occurrence is planned" },
@@ -361,6 +385,8 @@ export const ui = declarePlugin({
 		down: { ...write(), label: "Move down", on: ROWS, when: { ...OPEN, state: ["inbox", "todo", "working"] }, icon: "arrow-down", key: "alt+down", group: "order" },
 		archive: { ...revertible(write()), label: "Archive", on: ROWS, when: OPEN, icon: "archive", key: "a", group: "other" },
 		unarchive: { ...revertible(write()), label: "Unarchive", on: ROWS, when: { archived: true }, icon: "archive-restore", key: "a", group: "other", swipe: "leading" },
+		// Reaches World through the subjects service: what happened goes in its Happenings.
+		"record-happening": { effect: "external", label: "Record what happened", on: ROWS, when: { recordable: true }, icon: "history", group: "other", describe: "Records in World (as a happening, today) that this happened, to the people and things it's about. For a task done, or something it led to." },
 		delete: { ...view(DELETES), label: "Delete", on: ROWS, when: { freesDate: false }, opens: "delete", icon: "trash-2", tone: "destructive", group: "danger" },
 		// Delete on the newest occurrence of a series, made ahead of its time: its date comes round again.
 		"delete-early": {
@@ -422,7 +448,7 @@ export const ui = declarePlugin({
 		"delete-relation-type": { effect: "destructive", label: "Delete", on: "rows:relation-types", when: { builtIn: false }, confirm: "Delete this relation type?", icon: "trash-2", tone: "destructive" },
 	},
 	dialogs: {
-		task: { title: "New task", forms: ["task-draft"], submit: "save", facts: { repeats: { label: "Repeats holds a rule or As soon as I settle it" }, scheduled: { label: "Repeats holds a rule" }, appears: { label: "Repeats holds a rule and Due a date" } } },
+		task: { title: "New task", forms: ["task-draft"], submit: "save", facts: { subjects: { describe: "The person's people and things (World) can be chosen for About." }, repeats: { label: "Repeats holds a rule or As soon as I settle it" }, scheduled: { label: "Repeats holds a rule" }, appears: { label: "Repeats holds a rule and Due a date" } } },
 		"task-edit": { agent: false },
 		subtasks: { agent: false },
 		relate: { agent: false },
@@ -465,6 +491,7 @@ export const ui = declarePlugin({
 				repeatLead: { label: "Appears", type: "select", options: { vocabulary: "appears" }, when: { repeats: true, appears: true } },
 				repeatSubtasks: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS, when: { repeats: true }, describe: "Copy (fresh), none, or open: when the next occurrence is made, the open ones move to it and the settled ones stay." },
 				labels: { label: "Labels", type: "tags", keys: { vocabulary: "labels" } },
+				about: { label: "About", type: "tags", keys: { vocabulary: "subjects" }, when: { subjects: true }, describe: ABOUT },
 			},
 		},
 		// The drawer's Add relationship: the Related field on its own, saved as it changes.
@@ -481,6 +508,7 @@ export const ui = declarePlugin({
 				repeatLead: { label: "Appears", type: "select", options: { vocabulary: "appears" }, when: { appears: true } },
 				repeatSubtasks: { label: "Subtasks", type: "select", options: REPEAT_SUBTASKS, when: { repeats: true }, describe: "Copy (fresh), none, or open: when the next occurrence is made, the open ones move to it and the settled ones stay." },
 				labels: { label: "Labels", type: "tags", keys: { vocabulary: "labels" } },
+				about: { label: "About", type: "tags", keys: { vocabulary: "subjects" }, when: { subjects: true }, describe: ABOUT },
 				related: { label: "Related", type: "tags", keys: { vocabulary: "relations" }, values: { rows: "tasks" }, adds: "related", describe: RELATIONS },
 				desc: { label: "Description", type: "textarea" },
 			},
@@ -603,6 +631,7 @@ export const ui = declarePlugin({
 		"label-filters": { describe: "A filter per label, by its values", entries: labelFilters },
 		relations: { describe: RELATION_TYPES, entries: relations },
 		appears: { describe: "How early an occurrence of a repeating task appears", entries: leads },
+		subjects: { describe: "The person's people, things and places (from World) a task can be about", entries: () => subjectEntries() },
 		"waiting-on": { describe: "Who or what tasks have waited on; any text is taken", entries: () => waitingOn(source()).map((v) => ({ id: v, label: v })) },
 	},
 });

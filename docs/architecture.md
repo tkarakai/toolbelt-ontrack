@@ -155,6 +155,42 @@ It's created in `ontrack()` with the data and an `invalidate` for the Tasks scre
   headed `MEANING_LABEL`; or the hint as the group's note. ToolBelt drops the tasks the words already
   matched and those the key can't take. Older hosts ignore `search` and never ask.
 
+### What tasks are about
+
+`src/subjects.ts` connects OnTrack with World, the person's people, things and places, through two
+services, both optional (capability `services`): older hosts and a missing provider leave tasks as
+they were.
+
+- **About** uses `subjects` (API 1.0, `services.uses`). `subjects()` keeps the provider's catalog,
+  asked with `list` (`limit` 500, `CATALOG_LIMIT`) when ToolBelt says the service is `available`
+  (`onServiceState`), when OnTrack comes into view (`onInView`, capability `in-view`), and when a
+  render finds it older than `CATALOG_FRESH_MS` (30 s, `touch`); a changed catalog draws the screen
+  again. The `subjects` vocabulary (`entries`) is the catalog's subjects, keyed `provider:id`
+  (`aboutKey`), then the subjects tasks are about that it doesn't hold (another provider's, or gone),
+  by the names they hold, labeled "(not in World)" when the provider is the catalog's. The task and
+  task-draft forms' `about` tags field shows while the service can be used or the task is about
+  something (fact `subjects`). Saving it (`resolve`) refuses keys that are in neither. A task stores
+  `about: [{ provider, id, name }]` (`setAbout`, at most `MAX_ABOUT` 50, without duplicates, removed
+  when empty), so it still reads by name without World.
+- **Record what happened** (`record-happening`, external, on rows with fact `recordable`: about
+  some of the catalog provider's subjects while the service can be used) calls the provider's
+  `recordHappening` with the task's name, those subjects and the notes `From OnTrack #12.`, and
+  toasts `Recorded in World: …`. The provider's refusal (`invalid`) shows as the event's error.
+- **`tasks` 1.0.0** is what OnTrack provides (`services.provides`) so World can list the tasks about
+  its subjects and make one. A caller sees only what tasks say about its own subjects
+  (`caller.plugin` is the `provider` of `about`); its ids are strings of at most 64 characters, at
+  most 50 a call.
+
+| Method | Params | Answer |
+| --- | --- | --- |
+| `about` | `{ subjects?, open? }`: the caller's subject ids (all of them when left out); `open` (default true) leaves settled and archived tasks out | `{ tasks: [{ id, number, title, state, stateLabel, done, due, subjects }] }`, by due date (none last) then number, at most 1000; `state` is a workflow state or `archived`, `due` `""` for none, `subjects` the caller's ids |
+| `create` | `{ title, subjects?, due?, notes? }`: `title` at most 1000 characters, `due` `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, `notes` the description (at most 100,000 characters) | `{ id, number }` of the new task, in To do |
+
+  `create` names each subject as the caller's catalog does, asking it again first for an id it
+  doesn't hold yet (`#id` if it still doesn't), withdraws the standing Undo, saves, and draws the
+  screen. Bad params answer `invalid` with a message the person can read; `forget` keeps
+  everything, as what tasks are about is the person's.
+
 ### Subtasks
 
 A task's parent is the first Parent relation it holds (`parentOf`); `setParent` replaces it,
@@ -885,16 +921,17 @@ is written whole by write-then-rename, so every snapshot keeps all of it. It kee
 | `src/declared.ts` | Everything the screens offer, declared once (`declarePlugin`): each action with its label, place, the facts of the rows that offer it and how its button is drawn; dialogs, forms and fields; filters; the vocabularies (labels, relation types). ToolBelt's map for agents is computed from it and `src/ui.ts` draws from it. |
 | `src/plugin.ts` | SDK lifecycle, declarations, event dispatch and results, previews, each instance's dialog, Undo and the wake timer; saves after each change. |
 | `src/meaning.ts` | Find by meaning: keeps the Retrieval service's index in step with the tasks and answers what a search means. |
+| `src/subjects.ts` | What tasks are about: World's catalog for About, Record what happened, and the `tasks` service OnTrack provides. |
 | `src/preview.ts` | Approval previews: what an agent's event would do, computed on copies of the data. Pure. |
 | `src/records.ts` | Per-record history: the records a change makes (`changes`) and putting one back (`revertChange`). Pure. |
 | `src/index.ts` | Production entry: binds the plugin to `dataDir()`. |
-| `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14. |
+| `src/migrate.ts` | Seeds a fresh install and upgrades schema 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14 → 15. |
 | `scripts/` | Build, package and clean-archive verification. |
 | `templates/ontrack-tasks/` | A template of the agent skill for coding agents taking development tasks from OnTrack (`SKILL.md`) and its `tb` wrapper around the installed Toolbelt's `toolbelt` command; people copy it into their agent's skills folder. Not packaged, and not loaded from here. Its commands use the Tasks screen's action ids (`work`, `stall`, `done`, `settle`) and filter labels (Workflow, Project): renaming those breaks it. |
 
 ## Data
 
-Schema 13 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `nextSeriesId`, `tasks`, `series` (repeating tasks, above), `labels`,
+Schema 15 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `nextSeriesId`, `tasks`, `series` (repeating tasks, above), `labels`,
 `relationTypes`, `order` (`inbox`, `todo`, `working`: task ids in the person's order), `filters` (the
 stored filter row where views start, above), `subtasks` (where the Subtasks choice starts), `stall` (stalling settings, above)
 and `dueSoon` (due-date reminder settings, above). IDs

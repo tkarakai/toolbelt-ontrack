@@ -3,7 +3,7 @@
 import { HUES, isLocalDate, isRecurrence, leastUsedHue, occurrences, type Hue, type Recurrence } from "@toolbelt/sdk";
 import { defaultFilters, normalizeFilters, type FilterSetting } from "./display";
 
-export const SCHEMA = 14;
+export const SCHEMA = 15;
 
 export type LabelType = "string" | "bool";
 
@@ -303,6 +303,11 @@ export type Task = {
 	/** It's an occurrence of a repeating series (`Data.series`). */
 	series?: Occurrence;
 	sessions: Session[];
+	/**
+	 * What it's about: subjects of the `subjects` service (World's people and things), each by its
+	 * provider's plugin id, the provider's id for it and its name when last seen. Absent when none.
+	 */
+	about?: About[];
 	/** Progress notes, in the order they were written (shown newest first). */
 	updates: Update[];
 };
@@ -607,6 +612,35 @@ function rememberValues(data: Data, labels: Task["labels"], random?: () => numbe
 }
 
 // ── tasks ───────────────────────────────────────────────────────────────
+
+/** A subject a task is about: `provider` is the plugin that provides `subjects` (World), `id` its id there. */
+export type About = { provider: string; id: string; name: string };
+/** The most subjects one task is about. */
+export const MAX_ABOUT = 50;
+/** The key a subject goes by in OnTrack's fields: its provider and its id there. */
+export const aboutKey = (a: Pick<About, "provider" | "id">) => `${a.provider}:${a.id}`;
+
+const validAbout = (a: unknown): a is About => {
+	const x = a as About;
+	return !!x && typeof x.provider === "string" && /^[a-z0-9.-]{1,64}$/.test(x.provider) && typeof x.id === "string" && x.id.length > 0 && x.id.length <= 64 && typeof x.name === "string";
+};
+
+/**
+ * Sets what a task is about (each subject once, at most `MAX_ABOUT`), or nothing. A name is
+ * trimmed and kept as the provider last gave it, so the task still reads when the provider isn't there.
+ */
+export function setAbout(data: Data, id: number, about: About[], now: number): Task {
+	const task = findTask(data, id);
+	if (!about.every(validAbout)) fail("That isn't something a task can be about.");
+	const seen = new Set<string>();
+	const next = about.filter((a) => !seen.has(aboutKey(a)) && seen.add(aboutKey(a))).map((a) => ({ provider: a.provider, id: a.id, name: a.name.replace(/\s+/g, " ").trim().slice(0, 200) || `#${a.id}` }));
+	if (next.length > MAX_ABOUT) fail(`A task can be about at most ${MAX_ABOUT} people and things.`);
+	const same = JSON.stringify(next) === JSON.stringify(task.about ?? []);
+	if (next.length) task.about = next;
+	else delete task.about;
+	if (!same) task.updated = now;
+	return task;
+}
 
 export type TaskInput = { name: string; due: string; desc: string; labels: Record<string, string | boolean> };
 
@@ -1365,6 +1399,12 @@ export function parseData(value: unknown): Data {
 	d.stall = repairStall(d.stall);
 	d.dueSoon = repairDueSoon(d.dueSoon);
 	for (const t of d.tasks) {
+		// What it's about: repaired, not refused (a damaged entry goes).
+		if (t.about !== undefined) {
+			const kept = Array.isArray(t.about) ? t.about.filter(validAbout).slice(0, MAX_ABOUT) : [];
+			if (kept.length) t.about = kept;
+			else delete t.about;
+		}
 		if (t.warnBefore !== undefined && !minutesOk(t.warnBefore, 60, MAX_STALL_MINUTES)) delete t.warnBefore;
 		if (t.dueSince !== undefined && typeof t.dueSince !== "number") delete t.dueSince;
 	}
@@ -1632,5 +1672,15 @@ export function upgrade12to13(old: any): Omit<Data, "schema"> & { schema: 13 } {
  */
 export function upgrade13to14(old: any): Data {
 	if (!old || old.schema !== 13) fail("Expected schema 13 data.");
+	return { ...old, schema: 14 as const } as unknown as Data;
+}
+
+/**
+ * Schema 14 → 15: a task can say what it's about (`about`, subjects of the `subjects` service).
+ * Nothing stored changes: older OnTrack would drop what tasks are about, so the schema says which
+ * can keep it.
+ */
+export function upgrade14to15(old: any): Data {
+	if (!old || old.schema !== 14) fail("Expected schema 14 data.");
 	return { ...old, schema: SCHEMA };
 }

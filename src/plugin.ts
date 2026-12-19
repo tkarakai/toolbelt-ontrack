@@ -8,8 +8,9 @@
 // it changed, row by row (records.ts), and the person can revert workflow moves, schedules, label
 // edits and field changes later (`onRevert`). Find by meaning (meaning.ts) keeps the Retrieval
 // service's index in step after every save and adds what a search means to the Tasks screen.
-import { HUES, InvalidInput as Refusal, PERSON, type Context, type EventInfo, type Hue, type PluginDefinition, type TagValue, type View as SdkView } from "@toolbelt/sdk";
-import { bind, targetOf, ui } from "./declared";
+import { HUES, InvalidInput as Refusal, PERSON, ServiceCallError, type Context, type EventInfo, type Hue, type PluginDefinition, type TagValue, type View as SdkView } from "@toolbelt/sdk";
+import { bind, bindSubjects, targetOf, ui } from "./declared";
+import { aboutAnswer, canUse, createParams, subjects, SUBJECTS, TASKS } from "./subjects";
 import * as display from "./display";
 import * as life from "./lifecycle";
 import { meaning, SERVICE } from "./meaning";
@@ -52,6 +53,8 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 	let context: Context | undefined;
 	/** Find by meaning: the Retrieval service's index of the tasks, and what searches mean. */
 	const index = meaning({ data: () => data, syncAfterMs: meaningAfterMs, unansweredMs: meaningRetryMs, invalidate: () => context?.invalidate("screen:tasks") });
+	/** What tasks can be about: the `subjects` provider's catalog (World's people and things). */
+	const about = subjects({ now, invalidate: () => context?.invalidate("screen:tasks") });
 	/** Every change is saved at once; the index follows it a moment later. */
 	const save = (d: Data) => {
 		store(d);
@@ -350,6 +353,7 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 		if (field === "repeatLead") return life.setTaskRepeat(data, task.id, { lead: Number(value) }, t), true;
 		if (field === "repeatSubtasks") return life.setTaskRepeat(data, task.id, { subtasks: value as "copy" | "none" | "open" }, t), true;
 		if (field === "warnBefore") return model.setWarnBefore(data, task.id, value === null || value === undefined ? null : Number(value), t), true;
+		if (field === "about") return model.setAbout(data, task.id, about.resolve(data, aboutKeys(value)), t), true;
 		const input = { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } };
 		if (field === "related") return addRelations(task, Array.isArray(value) ? (value as TagValue[]) : [], c, before);
 if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? value : []);
@@ -544,6 +548,11 @@ else if (p.field === "related") {
 						const parents = related.filter((v) => v.key === "parent");
 						if (parents.length > 1) throw new InvalidInput(`A task has one parent: Related names ${parents.length} (${parents.map((v) => v.value).join(", ")}). Give Parent one task.`);
 						dialog.start = { ...(dialog.start ?? newTaskStart()), related };
+					}
+					else if (p.field === "about") {
+						const keys = aboutKeys(value);
+						about.resolve(data, keys);
+						dialog.start = { ...(dialog.start ?? newTaskStart()), about: keys };
 					}
 					else if (dialog.repeat && p.field === "repeat") dialog.repeat = draftWithRepeat(dialog.repeat, value);
 					else if (dialog.repeat && p.field === "repeatFrom") dialog.repeat = { ...dialog.repeat, from: value === "settled" ? "settled" : "schedule" };
@@ -857,7 +866,9 @@ else if (p.field === "related") {
 						const start = dialog.start ?? newTaskStart();
 						const related = start.related.map((r) => ({ type: r.key.replace(/^~/, ""), inverse: r.key.startsWith("~"), to: relatedId(r.value) }));
 						if (related.some((r) => r.to === undefined || !data.tasks.some((x) => x.id === r.to))) throw new InvalidInput("A related task no longer exists.");
+						const subjectsOf = start.about?.length ? about.resolve(data, start.about) : [];
 						const task = model.addTask(data, dialog.draft, t);
+						if (subjectsOf.length) model.setAbout(data, task.id, subjectsOf, t);
 						for (const r of related) model.relate(data, task.id, r.type, r.to!, r.inverse, t);
 						if (dialog.repeat?.from === "immediate") life.setTaskRepeat(data, task.id, { from: "immediate", subtasks: dialog.repeat.subtasks }, t);
 						else if (dialog.repeat?.rule) life.setTaskRepeat(data, task.id, { ...dialog.repeat, lead: task.due ? dialog.repeat.lead : 0 }, t);
@@ -935,6 +946,55 @@ else if (p.field === "related") {
 		return false;
 	}
 
+
+	/** A tags field's keys. */
+	const aboutKeys = (value: unknown) => (Array.isArray(value) ? (value as TagValue[]).filter((v) => typeof v?.key === "string").map((v) => v.key) : []);
+
+	/**
+	 * `tasks.create`: a task in To do about the caller's subjects, named as the subjects catalog
+	 * names them (asked again for one it doesn't hold yet). Saved before it answers.
+	 */
+	async function createTask(params: unknown, caller: string, c: Context) {
+		loadOnce();
+		const p = createParams(params);
+		if (p.subjects.some((id) => about.nameOf(caller, id) === undefined) && about.provider()?.id === caller) await about.refresh(c);
+		const before = structuredClone(data);
+		try {
+			const t = now();
+			const task = model.addTask(data, { name: p.title, due: p.due, desc: p.notes, labels: {} }, t);
+			if (p.subjects.length) model.setAbout(data, task.id, p.subjects.map((id) => ({ provider: caller, id, name: about.nameOf(caller, id) ?? `#${id}` })), t);
+			life.transition(data, task.id, "todo", {}, t);
+			// A change from elsewhere withdraws the standing Undo, which would discard it.
+			undo = undefined;
+			save(data);
+			badge(c);
+			schedule();
+			c.invalidate("screen:tasks");
+			return { id: String(task.id), number: task.id };
+		} catch (e) {
+			data = before;
+			if (e instanceof InvalidInput) throw new Refusal(e.message);
+			throw e;
+		}
+	}
+
+	/** Record what happened: asks the subjects provider to add a happening, today, about the task's subjects there. */
+	async function recordHappening(payload: Record<string, unknown> | undefined, c: Context) {
+		const task = data.tasks.find((x) => x.id === rowTask(payload as never));
+		const provider = about.provider();
+		if (!task) throw new Refusal("That task no longer exists.");
+		if (!provider || !canUse(c, SUBJECTS)) throw new Refusal("World can't be reached: allow OnTrack to use it in Settings → Plugins → Services.");
+		const ids = (task.about ?? []).filter((a) => a.provider === provider.id).map((a) => a.id);
+		if (!ids.length) throw new Refusal(`It isn't about anything in ${provider.name}.`);
+		try {
+			await c.services.call(SUBJECTS, "recordHappening", { title: task.name, subjects: ids, notes: `From OnTrack #${task.id}.` });
+		} catch (e) {
+			if (!(e instanceof ServiceCallError)) throw e;
+			throw new Refusal(e.code === "invalid" ? e.message : `${provider.name} didn't record it (${e.code}).`);
+		}
+		c.toast(`Recorded in ${provider.name}: ${task.name}`, "success");
+	}
+
 	return {
 		views: () => {
 			const declaration = display.viewDeclaration(loadOnce());
@@ -948,6 +1008,7 @@ else if (p.field === "related") {
 			loadOnce();
 			// The vocabularies (labels, relation types) are read from this plugin's data.
 			bind(() => data);
+			bindSubjects(() => about.entries(data), () => !!context && canUse(context, SUBJECTS) && !!about.provider());
 			// Catch up on start dates and due dates that passed while closed (saved on the next change).
 			life.tick(data, now());
 			badge(c);
@@ -956,6 +1017,22 @@ else if (p.field === "related") {
 		},
 		onServiceState(service, status, c) {
 			if (service === SERVICE) index.onState(c, status);
+			if (service === SUBJECTS) about.onState(c);
+		},
+		// World doesn't say when its people and things change: coming into view asks again.
+		onInView(inView, c) {
+			if (inView?.plugin === "ontrack") void about.refresh(c);
+		},
+		// World (or another plugin) lists the tasks about its subjects and makes one (subjects.ts).
+		services: {
+			[TASKS]: {
+				methods: {
+					about: (params, { caller }) => aboutAnswer(loadOnce(), caller.plugin, params),
+					create: (params, { caller }, c) => createTask(params, caller.plugin, c),
+				},
+				// What tasks are about is the person's: it stays, by the names it holds.
+				forget: () => {},
+			},
 		},
 		// Every change is written before its event returns, so there is never pending work.
 		prepare: () => ({ ready: true }),
@@ -968,6 +1045,7 @@ else if (p.field === "related") {
 			// The drawer shows the task's history where ToolBelt offers the history element.
 			// The search finds by meaning too, where the person allows it (meaning.ts).
 			"screen:tasks": (c, v) => {
+				about.touch(c);
 				const draw = (view: SdkView, late = false) => tasksScreen(data, { ...screenView(view), history: c.capabilities.has("ui.history"), createRelated: c.capabilities.has("ui.tag-create"), meaning: index.lookup(view.search, late), meaningSearch: index.offered() }, now());
 				if (v.instance === PERSON || !index.pending(v.search)) return draw(v);
 				// An agent's read waits briefly for its search's meaning, then draws the instance's latest view
@@ -1034,6 +1112,8 @@ else if (p.field === "related") {
 			latestView.delete(instance);
 		},
 		onEvent(surface, name, payload, c, ev) {
+			// Nothing of OnTrack's changes: it asks World to record what happened.
+			if (name === "record-happening") return recordHappening(payload, c);
 			// Work on a copy so a rejected change leaves the data exactly as it was.
 			const before = structuredClone(data);
 			const offered = undo;
