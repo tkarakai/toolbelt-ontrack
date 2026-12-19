@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as life from "../src/lifecycle";
 import * as m from "../src/model";
-import { labelDraft, labelInput } from "../src/ui";
+import { labelDraft, labelInput, subtasksDialog } from "../src/ui";
 
 // Tue Dec 1 2026, noon.
 const NOW = new Date(2026, 11, 1, 12, 0).getTime();
@@ -34,6 +34,9 @@ describe("which new tasks a label copies into", () => {
 		const parent = m.addTask(d, { name: "Offsite", due: "", desc: "", labels: { 3: "High", [completion]: "Half", [size]: "L" } }, NOW);
 		const [venue] = m.addSubtasks(d, parent.id, [{ name: "Venue", depth: 0 }], NOW);
 		expect(venue!.labels).toEqual({ 3: "High" });
+		// The dialog for a pasted list names the labels it leaves off.
+		const text = JSON.stringify(subtasksDialog(d, { kind: "subtasks", id: parent.id, lines: [{ name: "Venue", depth: 0 }], out: [] } as never, NOW));
+		expect(text).toContain("Each starts in the Inbox with #1's labels, except Completion and Size.");
 	});
 
 	test("a series' next occurrence and its subtasks' copies keep the labels that copy into a series", () => {

@@ -2011,7 +2011,8 @@ function subtaskLabels(data: Data, parent: Task): string {
 	const copied = Object.keys(copiedLabels(data, parent.labels, "subtasks")).length;
 	if (!copied) return "";
 	const left = data.labels.filter((l) => parent.labels[l.id] !== undefined && !copiesInto(l, "subtasks")).map((l) => l.name);
-	return ` with #${parent.id}'s labels${left.length ? `, except ${left.join(", ")}` : ""}`;
+	const names = left.length > 1 ? `${left.slice(0, -1).join(", ")} and ${left.at(-1)}` : left[0];
+	return ` with #${parent.id}'s labels${names ? `, except ${names}` : ""}`;
 }
 
 export function subtasksDialog(data: Data, dialog: SubtasksDialog, now: number): DialogNode {

@@ -307,6 +307,8 @@ test("the label editor's copy switches: the preview says what stops copying, and
 	const p = await preview("save-label", { dialog: "label" }, "screen:labels", SETTINGS_AGENT);
 	expect(p.text).toBe("Saves the label **Priority**:\n\n- No longer copies into new subtasks");
 	expect(p.marks).toEqual([{ kind: "change", form: "label-copy", field: "copySubtasks", from: "On", to: "Off" }]);
+	// One summary row for both switches, short enough not to be cut.
+	expect(p.summary!.changes).toEqual([{ field: "Copies to", kind: "set", from: "Subtasks and series", to: "Series" }]);
 	await agent("save-label", { dialog: "label" }, "screen:labels", SETTINGS_AGENT);
 	expect(saved.at(-1)!.labels.find((l) => l.id === 3)!.noCopy).toEqual(["subtasks"]);
 });
