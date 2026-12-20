@@ -148,7 +148,10 @@ window's words) and which tasks lose a label value, and **View details**
 highlights the task's Workflow field as it will read. An agent moves tasks with their actions
 (Start, Accept, Schedule…, Watch…, Settle, Reopen…), not the drawer's Workflow field, which stays yours.
 An agent's dialogs are its own, so your open drafts stay yours, and a task an agent opens stays
-unread for you. Its changes offer you Undo like your own. An agent sees a task's relations and its
+unread for you. Its changes offer you Undo like your own. The updates it writes and the work it
+starts carry its name (`Claude Code`): the drawer shows who wrote each update and splits time
+worked between you and each agent, and a popover line's latest update starts with the agent's
+name. An agent sees a task's relations and its
 updates as lists: it adds to them, and removes a relation or edits or deletes an update by naming
 that one in your words ("remove the relation to the donation list"). Asked for something that is
 so already, it is told nothing changed rather than that it was done.
@@ -223,7 +226,9 @@ The details drawer edits the selected task in place; there's no dialog to open. 
   workflow state (Schedule asks until when), a due date, or add, change and remove label pills.
 - **Repeats**, after Due, with **Next one**, **Appears** and **Subtasks** once it repeats, and a **Series**
   section further down: see [Repeating tasks](#repeating-tasks).
-- A quiet line when it's archived or has time worked.
+- A quiet line when it's archived or has time worked. Time an agent worked says so: `2h 30m worked
+  by Claude Code in 3 sessions`, or, shared, `3h 10m worked in 4 sessions: you 40m, Claude Code
+  2h 30m`.
 - Then the sections. Stalled, the relation sections and Updates start open; Series and History
   start closed. Each opens and closes from its title (ToolBelt remembers how you left it, per
   task) and sums itself up on the right of its title, so a closed one still tells you how things
@@ -241,7 +246,8 @@ The details drawer edits the selected task in place; there's no dialog to open. 
     **Needed for**, then your own relation types. See [Relation sections](#relation-sections).
   - **Updates**, with how many there are and when the latest was written. The update box stays
     under its title even while it's closed: ↵ on a task in the list lands there (or ⇧U). Write,
-    press ⌘↵, and the box is ready for the next one. Open, it lists every update, newest first:
+    press ⌘↵, and the box is ready for the next one. Open, it lists every update, newest first,
+    each saying who wrote it (You, or the agent by name):
     Tab into them, move with ↑/↓, press E (or ↵, or double-click) to edit an update's text in
     place, or ⌫ to delete it. Change times… adjusts when it was added or last updated.
   - **History**, with when the task was last updated: every change to it, newest first, ending
@@ -577,8 +583,9 @@ history and child tasks for concrete steps; both work as usual on a watched task
 
 ### Updates
 
-Updates record progress on a task: each has the time it was added, the time it was last updated
-and a Markdown text. Add them in the details drawer (above). Without the
+Updates record progress on a task: each has the time it was added, the time it was last updated,
+a Markdown text and who wrote it: you or an agent, by its name (updates written before OnTrack
+kept track don't say). Add them in the details drawer (above). Without the
 drawer, **Add update** opens the task's updates in a dialog: write in the editor at the top and
 press ⌘↵ to add it; the list below shows every update, newest first, where E edits an update
 (its text, when it was added and when it was last updated) and ⌫ deletes it. Last updated moves

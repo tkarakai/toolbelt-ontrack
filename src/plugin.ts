@@ -32,6 +32,10 @@ export const UNDO_MS = 8_000;
 export const READ_AFTER_MS = 1_600;
 /** A dialog's main button: Save, and the label editor's two (the one that asks first is an action of its own). */
 const SAVES = ["save", "save-label", "save-label-losing"];
+
+/** Who sent an event: the person (`ME`), or an agent by its client name. */
+const actor = (ev: EventInfo) => (ev.origin === "agent" ? ev.agent?.trim() || "An agent" : model.ME);
+
 /** The longest wait between checks, so a sleeping Mac catches up soon after waking. */
 const TICK_MS = 60_000;
 /**
@@ -1154,12 +1158,15 @@ else if (p.field === "related") {
 				const timed = life.tick(data, now());
 				// What this event changes is recorded against the data after the clock's catch-up.
 				const base = timed ? structuredClone(data) : before;
+				const at = now();
 				let changed = onEvent(surface, name, payload, c, before, ev);
 				// A stalled task touched by this change (its next step written, or edited) is back to work.
 				for (const id of life.resumeTouched(data, now())) {
 					c.toast(`#${id} is back in Working on`, "success");
 					changed = true;
 				}
+				// What it wrote and the work it started are signed by whoever sent it.
+				if (changed) model.sign(data, base, actor(ev), at);
 				// A repeating task whose next date came (settled, counting from settling): that occurrence, now, so it's recorded.
 				if (life.extendSeries(data, now()).length) changed = true;
 				// Occurrences the clock or this change made: said in a toast, with a way there.

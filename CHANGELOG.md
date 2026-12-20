@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Updates and time worked say who did them.** Each update in the drawer says who wrote it, you or an agent by its name, and time worked is split between you and each agent (`3h 10m worked in 4 sessions: you 40m, Claude Code 2h 30m`). A popover line's latest update starts with the agent's name. Updates written before this version don't say who wrote them. Data schema 16.
 - **About is now World connection**, and it reaches World's arrangements and happenings too: pick the type first (a person or thing, an arrangement, a happening), then which one, as with labels, with each one's icon and kind, and several of each. A task made from World's arrangement or happening is connected to it. **Record what happened** records to the people and things and arrangements a task is connected to. Arrangements and happenings need World 0.2 or newer; with World 0.1, World connection offers people and things, as before.
 
 ## 0.43.0 — 2026-12-19
