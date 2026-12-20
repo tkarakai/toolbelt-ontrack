@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.45.0 — 2026-12-20
 - **Changes show up at once between OnTrack and World.** A task you make, rename, move, settle, delete or connect differently shows up in World right away, and a person, thing, arrangement or happening added or changed in World can be picked in World connection right away, without coming back to OnTrack first. Needs ToolBelt 0.47 or newer (and, for World's changes, a World that says when they happen); otherwise both catch up as before.
 - `tasks` API 1.2.0: OnTrack tells consumers which tasks changed (capability `services.changes`, SDK 0.35.0).
 
