@@ -221,8 +221,8 @@ const leads = (): VocabularyEntry[] => leadChoices(source(), leadLabel).map((l) 
  * page's catalogs and a task's values (subjects.ts), and whether its provider can be used now.
  * plugin.ts binds them when it starts.
  */
-export type SubjectBinding = { entries: () => VocabularyEntry[]; keys: () => TagKey[]; catalogs: () => Record<string, TagCatalog>; tags: (about: About[]) => TagValue[]; on: () => boolean };
-let subjectBinding: SubjectBinding = { entries: () => [], keys: () => [], catalogs: () => ({}), tags: () => [], on: () => false };
+export type SubjectBinding = { entries: () => VocabularyEntry[]; keys: () => TagKey[]; catalogs: () => Record<string, TagCatalog>; tags: (about: About[]) => TagValue[]; on: () => boolean; opens: () => boolean };
+let subjectBinding: SubjectBinding = { entries: () => [], keys: () => [], catalogs: () => ({}), tags: () => [], on: () => false, opens: () => false };
 export const bindSubjects = (binding: SubjectBinding) => void (subjectBinding = binding);
 const subjectEntries = () => subjectBinding.entries();
 const subjectsOn = () => subjectBinding.on();
@@ -232,6 +232,8 @@ export const subjectKeys = () => subjectBinding.keys();
 export const subjectCatalogs = () => subjectBinding.catalogs();
 /** What a task is about, as World connection's values. */
 export const subjectTags = (about: About[] | undefined) => (about?.length ? subjectBinding.tags(about) : []);
+/** Whether World connection's values open in World (`ui.tag-open`, `navigate.plugins`, a provider that says where it shows them). */
+export const subjectsOpen = () => subjectBinding.opens();
 /** Whether a task's World connection shows: subjects can be chosen, or it's about some already. */
 export const showsAbout = (task?: Pick<Task, "about">) => subjectsOn() || !!task?.about?.length;
 /** Whether New task's World connection shows. */
@@ -440,6 +442,8 @@ export const ui = declarePlugin({
 		"series-all": { ...view(), agent: false, label: "Show all {count}", on: DETAILS, when: { seriesCut: true }, icon: "chevrons-up-down" },
 		"series-fewer": { ...view(), agent: false, label: "Show fewer", on: DETAILS, when: { seriesWhole: true }, icon: "chevrons-down-up" },
 		"go-to-task": view("Selects task `id` in the list (a toast's Show)."),
+		// A World connection value opens where its provider shows it (World's screen, selected there).
+		"open-connection": { ...view(), agent: false },
 		// ── dialogs and toasts ──
 		save: revertible(previewed("The dialog's main button: saves it.")),
 		"delete-task": { effect: "destructive", preview: true, describe: "The Delete dialog's button: deletes the task, and with subtasks delete, every task under it." },

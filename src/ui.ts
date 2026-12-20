@@ -4,7 +4,7 @@ import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Li
 import { appearsAt, deleteNeeds, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, goesBack, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeBy, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import type { Meaning } from "./meaning";
-import { choosesSubjects, labelFilterOptions, leadChoices, leadsReadAs, recordable, REPEAT_AT_ONCE, REPEAT_CHOICES, showsAbout, subjectCatalogs, subjectKeys, subjectTags, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
+import { choosesSubjects, subjectsOpen, labelFilterOptions, leadChoices, leadsReadAs, recordable, REPEAT_AT_ONCE, REPEAT_CHOICES, showsAbout, subjectCatalogs, subjectKeys, subjectTags, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
 import { BUILT_IN_RELATIONS, ME, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
 
@@ -1498,7 +1498,7 @@ export function taskPane(data: Data, task: Task, now: number, facts: Facts = fac
 				...repeat.fields,
 				labels: { keys: tagKeys(data) },
 				// First its type, then which: several of each, drawn as World draws them.
-				...(showsAbout(task) && { about: { keys: subjectKeys() } }),
+				...(showsAbout(task) && { about: { keys: subjectKeys(), ...(subjectsOpen() && { open: ui.action("open-connection") }) } }),
 			},
 		}),
 		...(task.watch && task.state !== "settled" ? [{ type: "text" as const, text: watchFacts(task, now), tone: "muted" as const }] : []),

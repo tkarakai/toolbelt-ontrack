@@ -77,7 +77,8 @@ keeps room for a real agent later.
   `Working since today, 10:20 AM`, `Stalled since Mon, Dec 7, 9:00 AM`, `Settled Nov 30, 4:00 PM`.
 - Search matches names, descriptions, updates and label values.
 - The **details drawer** is where you edit a task: see [Editing in the drawer](#editing-in-the-drawer).
-- **Settings** (⌘S) defines labels (with color swatches) and relation types, each table with its
+- **Settings** (in ToolBelt's Settings → Plugin settings → OnTrack, or the cog in OnTrack's header;
+  a tab before ToolBelt 0.46) defines labels (with color swatches) and relation types, each table with its
   own New button above it, how tasks stall (see [Stalling](#stalling)) and how due dates remind
   you (see [Due-date reminders](#due-date-reminders)).
 - ToolBelt's menu bar popover lists the tasks that need a look, as **lines** among your other
@@ -178,9 +179,11 @@ and things and arrangements. World, allowed to use OnTrack's tasks, lists the op
 person or thing, an arrangement or a happening in its drawer and can make one here, in To do. Allow
 each in Settings → Plugins, under Services (ToolBelt 0.41.0 or newer). Something added in World can
 be picked once you come back to OnTrack. Without World, a task still shows what it was connected to,
-by the names it had. With World 0.1, World connection offers people and things only.
+by the names it had. With World 0.1, World connection offers people and things only. With
+ToolBelt 0.46 and a World that says where it shows them, clicking a value opens it in World,
+selected there; Back (⌘[) returns to the task.
 
-For plugin authors: OnTrack provides `tasks` (API 1.0.0) and uses `subjects` (API 1.0). The methods,
+For plugin authors: OnTrack provides `tasks` (API 1.1.0) and uses `subjects` (API 1.0). The methods,
 their limits and answers are in [docs/architecture.md](docs/architecture.md#what-tasks-are-about).
 
 ### Subtasks
@@ -390,7 +393,7 @@ repeating task copy it from the one before.
 For a date without a time the window counts whole days from the start of that day: 3 days before
 Dec 10 is Dec 7 at midnight, when its row first says `In 3 days`.
 
-**Settings** (⌘S) has a Due dates section after Stalling, each change saved at once:
+OnTrack's **Settings** has a Due dates section after Stalling, each change saved at once:
 
 - **Remind me before due dates**: on by default.
 - **Start warning**: at least this long before it's due, 3 days by default, 1 hour to 30 days. Tasks
@@ -535,7 +538,7 @@ it's been untouched, since when it's stalled, how many times and the next remind
 
 A task remembers how many times it stalled, so the ones you keep avoiding show.
 
-**Settings** (⌘S) has a Stalling section, each change saved at once. Lengths of time are edited
+OnTrack's **Settings** has a Stalling section, each change saved at once. Lengths of time are edited
 as days, hours and minutes: ↑/↓ step the part you're on, digits type it, and the menu at the end
 offers quick picks.
 

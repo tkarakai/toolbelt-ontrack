@@ -233,13 +233,36 @@ test("World's refusal to record shows as the event's error", async () => {
 
 // ── tasks, as World calls it ──
 
+test("a World connection value opens in World, on the screen World says shows it (subjects 1.2)", async () => {
+	const WORLD_1_2 = { ...WORLD, version: "0.2.0", api: "1.2.0" };
+	const shown = TYPED.map((s) => ({ ...s, screen: s.type === "thing" ? "things" : s.type === "arrangement" ? "arrangements" : "happenings" }));
+	const d = fixture();
+	setAbout(d, 1, [{ provider: "world", id: "20", name: "Car insurance", type: "arrangement" }], START);
+	await start(d, { subjects: world([], shown, WORLD_1_2) }, [...CAPS, "ui.tag-open", "navigate.plugins"]);
+	expect(field(1, "about").open).toMatchObject({ id: "open-connection" });
+	const opened = await event("open-connection", { form: "task", field: "about", key: "arrangement", value: "Car insurance", rowId: "1" });
+	expect(opened.error).toBeUndefined();
+	expect(opened.navigations).toEqual([{ screen: "arrangements", select: "20", plugin: "world" }]);
+	// A value World doesn't hold any more has nowhere to open.
+	expect((await event("open-connection", { form: "task", field: "about", key: "thing", value: "Pepper", rowId: "1" })).error).toContain("World can't show that");
+});
+
+test("World connection values aren't links without navigate.plugins, or from a World that doesn't say where it shows them", async () => {
+	const shown = TYPED.map((s) => ({ ...s, screen: "things" }));
+	await start(fixture(), { subjects: world([], shown, WORLD_1_1) }, [...CAPS, "ui.tag-open"]);
+	expect(field(1, "about").open).toBeUndefined();
+	host!.close();
+	await start(fixture(), { subjects: world([], TYPED, WORLD_1_1) }, [...CAPS, "ui.tag-open", "navigate.plugins"]);
+	expect(field(1, "about").open).toBeUndefined();
+});
+
 test("tasks.about answers the open tasks about the caller's subjects", async () => {
 	const d = fixture();
 	setAbout(d, 1, [{ provider: "world", id: "8", name: "Blue hatchback" }], START);
 	setAbout(d, 2, [{ provider: "other", id: "8", name: "Someone else's" }], START);
 	await start(d);
 	const answer = (await host!.call("tasks", "about", { open: true }, { caller: { plugin: "world", name: "World" } })) as any;
-	expect(answer).toEqual({ ok: true, data: { tasks: [{ id: "1", number: 1, title: "Renew the car insurance", state: "inbox", stateLabel: "Inbox", done: false, due: "2027-02-15", subjects: ["8"] }] } });
+	expect(answer).toEqual({ ok: true, data: { tasks: [{ id: "1", number: 1, title: "Renew the car insurance", state: "inbox", stateLabel: "Inbox", done: false, due: "2027-02-15", subjects: ["8"], screen: "tasks" }] } });
 	expect(((await host!.call("tasks", "about", { subjects: ["5"] }, { caller: { plugin: "world" } })) as any).data.tasks).toEqual([]);
 	expect(await host!.call("tasks", "about", { subjects: "8" }, { caller: { plugin: "world" } })).toMatchObject({ ok: false, error: { code: "invalid" } });
 	expect(await host!.forget("tasks", { plugin: "world" })).toEqual({ ok: true });
