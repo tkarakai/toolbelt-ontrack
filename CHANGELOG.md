@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **World connection opens World.** Click a person, thing, arrangement or happening in a task's World connection and World shows it, selected; Back (⌘[) returns to the task. Needs ToolBelt 0.46 and a World that supports it.
+- **OnTrack's Settings live in ToolBelt's Settings.** With ToolBelt 0.46, labels, relation types, stalling and due-date reminders are under Settings → Plugin settings → OnTrack, also reached by the cog in OnTrack's header. Older ToolBelts keep them as a tab (without its ⌘S shortcut).
+- `tasks` API 1.1.0: each task says the OnTrack screen that shows it (`screen`), so World can open it there.
 - **Updates and time worked say who did them.** Each update in the drawer says who wrote it, you or an agent by its name, and time worked is split between you and each agent (`3h 10m worked in 4 sessions: you 40m, Claude Code 2h 30m`). A popover line's latest update starts with the agent's name. Updates written before this version don't say who wrote them. Data schema 16.
 - **About is now World connection**, and it reaches World's arrangements and happenings too: pick the type first (a person or thing, an arrangement, a happening), then which one, as with labels, with each one's icon and kind, and several of each. A task made from World's arrangement or happening is connected to it. **Record what happened** records to the people and things and arrangements a task is connected to. Arrangements and happenings need World 0.2 or newer; with World 0.1, World connection offers people and things, as before.
 

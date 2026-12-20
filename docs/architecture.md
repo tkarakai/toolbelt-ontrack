@@ -184,19 +184,26 @@ provider leave tasks as they were.
   type? }]` (`setAbout`, at most `MAX_ABOUT` 50, without duplicates, removed when empty), so it
   still reads by name and type without World. `type` needs no schema change: older OnTrack keeps the
   rest, and an entry without it is a person or thing.
+- **Opening a value in World.** A `subjects` 1.2 provider says the screen that shows each subject
+  (`screen`, kept when it's an id-like word). With `ui.tag-open` and `navigate.plugins`, and a
+  catalog where some subject has a screen (`opens`), the drawer's World connection field has `open`
+  (`open-connection`, view, not for agents): clicking a value finds its subject (`place`: the
+  provider, its id there, its screen) and calls `ctx.navigate(screen, { plugin: provider, select:
+  id })`; the window's Back returns. A value the catalog doesn't hold, or without a screen, is
+  refused with words; otherwise values aren't links.
 - **Record what happened** (`record-happening`, external, on rows with fact `recordable`: about
   some of the catalog provider's people and things or arrangements while the service can be used)
   calls the provider's `recordHappening` with the task's name, those subjects (not the happenings it
   is about, `recordsAbout`) and the notes `From OnTrack #12.`, and toasts `Recorded in World: …`.
   The provider's refusal (`invalid`) shows as the event's error.
-- **`tasks` 1.0.0** is what OnTrack provides (`services.provides`) so World can list the tasks about
+- **`tasks` 1.1.0** is what OnTrack provides (`services.provides`) so World can list the tasks about
   its subjects and make one. A caller sees only what tasks say about its own subjects
   (`caller.plugin` is the `provider` of `about`); its ids are strings of at most 64 characters, at
   most 50 a call.
 
 | Method | Params | Answer |
 | --- | --- | --- |
-| `about` | `{ subjects?, open? }`: the caller's subject ids (all of them when left out); `open` (default true) leaves settled and archived tasks out | `{ tasks: [{ id, number, title, state, stateLabel, done, due, subjects }] }`, by due date (none last) then number, at most 1000; `state` is a workflow state or `archived`, `due` `""` for none, `subjects` the caller's ids |
+| `about` | `{ subjects?, open? }`: the caller's subject ids (all of them when left out); `open` (default true) leaves settled and archived tasks out | `{ tasks: [{ id, number, title, state, stateLabel, done, due, subjects, screen }] }`, by due date (none last) then number, at most 1000; `state` is a workflow state or `archived`, `due` `""` for none, `subjects` the caller's ids; `screen` (1.1) is `tasks`, OnTrack's screen where `id` selects the task (`ctx.navigate(screen, { plugin: "ontrack", select: id })`) |
 | `create` | `{ title, subjects?, due?, notes? }`: `title` at most 1000 characters, `due` `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, `notes` the description (at most 100,000 characters) | `{ id, number }` of the new task, in To do |
 
   `create` names each subject and keeps its type as the caller's catalog does, asking the caller's

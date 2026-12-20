@@ -82,7 +82,9 @@
       "ui.section-focus",
       "ui.row-swipe",
       "services",
-      "in-view"
+      "in-view",
+      "ui.tag-open",
+      "navigate.plugins"
     ]
   },
   "services": {
@@ -101,7 +103,7 @@
     "provides": [
       {
         "id": "tasks",
-        "api": "1.0.0",
+        "api": "1.1.0",
         "title": "Tasks",
         "description": "Your tasks about something another plugin keeps (your car in World): lists the open ones and makes new ones, about what that plugin names."
       }
@@ -119,13 +121,14 @@
       "title": "Tasks",
       "icon": "list-checks",
       "default": true,
-      "shortcut": "t"
+      "shortcut": "t",
+      "role": "content"
     },
     {
       "id": "labels",
       "title": "Settings",
       "icon": "settings",
-      "shortcut": "s"
+      "role": "settings"
     }
   ],
   "assets": {

@@ -784,6 +784,13 @@ else if (p.field === "related") {
 				olderShown.set(instance, (olderShown.get(instance) ?? 0) + SETTLED_SHOWN);
 				return false;
 			// A toast's Show: the occurrence it announced.
+			case "open-connection": {
+				// A World connection value: shown where its provider shows it, selected there.
+				const place = about.place(data, { key: String(p?.key ?? ""), value: String(p?.value ?? "") });
+				if (!place) throw new InvalidInput("World can't show that from here: update World, or find it there.");
+				if (!c.navigate(place.screen, { plugin: place.provider, select: place.id })) throw new InvalidInput("This ToolBelt can't open World from here: update ToolBelt.");
+				return false;
+			}
 			case "go-to-task": {
 				const task = model.findTask(data, Number(p?.id));
 				if (!c.navigate("tasks", { select: String(task.id) })) throw new InvalidInput(`Find #${task.id} in the list.`);
@@ -1039,6 +1046,7 @@ else if (p.field === "related") {
 				catalogs: () => about.catalogs(data),
 				tags: (list) => about.tags(data, list),
 				on: () => !!context && canUse(context, SUBJECTS) && !!about.provider(),
+				opens: () => !!context && context.capabilities.has("ui.tag-open") && context.capabilities.has("navigate.plugins") && canUse(context, SUBJECTS) && about.opens(),
 			});
 			// Catch up on start dates and due dates that passed while closed (saved on the next change).
 			life.tick(data, now());

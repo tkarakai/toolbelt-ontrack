@@ -18,8 +18,9 @@ export const CATALOG_FRESH_MS = 30_000;
  * A subject as `subjects.list` answers it (what OnTrack reads of it). `type` and `typeLabel` come
  * from a provider of `subjects` 1.1 (World's people and things, arrangements and happenings); a 1.0
  * provider's subjects are all people and things. `icon` is a Lucide icon name, when it gives one.
+ * `screen` (1.2) is the provider's screen that shows it, where `id` selects it.
  */
-export type Subject = { id: string; name: string; label: string; kindLabel?: string; type?: string; typeLabel?: string; icon?: string; archived?: boolean; date?: string };
+export type Subject = { id: string; name: string; label: string; kindLabel?: string; type?: string; typeLabel?: string; icon?: string; archived?: boolean; date?: string; screen?: string };
 type Catalog = { provider: string; name: string; subjects: Subject[]; at: number };
 
 /** The types of subject `subjects` 1.1 names, in the order World connection offers them, with their names and icons. */
@@ -168,6 +169,17 @@ export function subjects(options: { now: () => number; invalidate: () => void })
 				throw new InvalidInput(type ? `${type.label} has no "${t.value ?? ""}" to choose.` : `Choose ${entries.map((e) => e.label.toLowerCase()).join(" or ") || "something World holds"}.`);
 			});
 		},
+		/** Whether some subject says the screen that shows it (`subjects` 1.2): World connection's values can open there. */
+		opens: () => !!catalog?.subjects.some((s) => s.screen),
+		/**
+		 * Where a World connection value is shown: its provider, its id there and the provider's
+		 * screen for it; undefined when the catalog doesn't hold it or it names no screen.
+		 */
+		place(data: Data, tag: TagValue): { provider: string; id: string; screen: string } | undefined {
+			const a = index(data).byTag.get(tagId(tag.key, tag.value ?? ""));
+			const screen = a && catalog?.provider === a.provider ? catalog.subjects.find((s) => s.id === a.id)?.screen : undefined;
+			return a && screen ? { provider: a.provider, id: a.id, screen } : undefined;
+		},
 		/** A subject from the catalog, for a provider's id; undefined when it doesn't hold it. */
 		subject(provider: string, id: string): Subject | undefined {
 			return catalog?.provider === provider ? catalog.subjects.find((s) => s.id === id) : undefined;
@@ -185,13 +197,16 @@ const isSubject = (s: unknown): s is Subject => {
 	if (x.icon !== undefined && !(typeof x.icon === "string" && /^[a-z0-9-]{1,64}$/.test(x.icon))) delete x.icon;
 	if (x.kindLabel !== undefined && typeof x.kindLabel !== "string") delete x.kindLabel;
 	if (x.date !== undefined && typeof x.date !== "string") delete x.date;
+	if (x.screen !== undefined && !(typeof x.screen === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(x.screen))) delete x.screen;
 	return true;
 };
 
 // ── tasks, as OnTrack provides it ───────────────────────────────────────
 
-/** A task as `tasks.about` answers it. */
-export type TaskAnswer = { id: string; number: number; title: string; state: string; stateLabel: string; done: boolean; due: string; subjects: string[] };
+/** OnTrack's screen that shows a task, where its `id` selects it (`tasks` 1.1). */
+export const TASKS_SCREEN = "tasks";
+/** A task as `tasks.about` answers it; `screen` since 1.1. */
+export type TaskAnswer = { id: string; number: number; title: string; state: string; stateLabel: string; done: boolean; due: string; subjects: string[]; screen: string };
 
 /** The params of `tasks.create`, checked. */
 export type CreateParams = { title: string; subjects: string[]; due: string; notes: string };
@@ -216,7 +231,7 @@ export function aboutAnswer(data: Data, caller: string, params: unknown): { task
 		.filter((t) => mine(t).length && (!open || (!t.archived && t.state !== "settled")))
 		.sort((a, b) => (a.due ?? "~").localeCompare(b.due ?? "~") || a.id - b.id)
 		.slice(0, 1000)
-		.map((t) => ({ id: String(t.id), number: t.id, title: t.name, state: t.archived ? "archived" : t.state, stateLabel: t.archived ? STATUS_LABELS.archived : STATUS_LABELS[t.state], done: t.state === "settled", due: t.due ?? "", subjects: (t.about ?? []).filter((a) => a.provider === caller).map((a) => a.id) }));
+		.map((t) => ({ id: String(t.id), number: t.id, title: t.name, state: t.archived ? "archived" : t.state, stateLabel: t.archived ? STATUS_LABELS.archived : STATUS_LABELS[t.state], done: t.state === "settled", due: t.due ?? "", subjects: (t.about ?? []).filter((a) => a.provider === caller).map((a) => a.id), screen: TASKS_SCREEN }));
 	return { tasks };
 }
 
