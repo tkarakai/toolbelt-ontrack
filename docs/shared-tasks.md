@@ -108,7 +108,7 @@ The model enforces these, so the skill no longer has to:
 - Agents still leave the Inbox alone, apart from filing new tasks into it, and still don't touch
   the drawer's Workflow field.
 
-## Migration (schema 15 → 16)
+## Migration (schema 16 → 17)
 
 1. Find the lookup label named `Assignee` (any case). If there isn't one, nothing else happens.
 2. For each task with an Assignee value, set `doer` to that value and take the value off the task.
@@ -133,7 +133,7 @@ CHANGELOG says so, and points to the Doer filter.
 
 ## Order of work
 
-1. **Attribution:** `Update.by`, real `Session.by`, the drawer's author chips and time split.
+1. **Attribution** (schema 16): `Update.by`, real `Session.by`, the drawer's author chips and time split.
 2. **Doer and Delegated:** the field, the migration, Hand to…, Release, the Delegated
    sub-section, idle in place of stalling, the popover, and the skill and README rewrite. These ship
    together, because the skill must change in the same release as the migration.
