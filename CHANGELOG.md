@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.44.0 — 2026-12-20
 - **World connection opens World.** Click a person, thing, arrangement or happening in a task's World connection and World shows it, selected; Back (⌘[) returns to the task. Needs ToolBelt 0.46 and a World that supports it.
 - **OnTrack's Settings live in ToolBelt's Settings.** With ToolBelt 0.46, labels, relation types, stalling and due-date reminders are under Settings → Plugin settings → OnTrack, also reached by the cog in OnTrack's header. Older ToolBelts keep them as a tab (without its ⌘S shortcut).
 - `tasks` API 1.1.0: each task says the OnTrack screen that shows it (`screen`), so World can open it there.
