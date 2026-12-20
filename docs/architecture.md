@@ -157,25 +157,38 @@ It's created in `ontrack()` with the data and an `invalidate` for the Tasks scre
 
 ### What tasks are about
 
-`src/subjects.ts` connects OnTrack with World, the person's people, things and places, through two
-services, both optional (capability `services`): older hosts and a missing provider leave tasks as
-they were.
+`src/subjects.ts` connects OnTrack with World, the person's people and things, arrangements and
+happenings, through two services, both optional (capability `services`): older hosts and a missing
+provider leave tasks as they were.
 
-- **About** uses `subjects` (API 1.0, `services.uses`). `subjects()` keeps the provider's catalog,
-  asked with `list` (`limit` 500, `CATALOG_LIMIT`) when ToolBelt says the service is `available`
-  (`onServiceState`), when OnTrack comes into view (`onInView`, capability `in-view`), and when a
-  render finds it older than `CATALOG_FRESH_MS` (30 s, `touch`); a changed catalog draws the screen
-  again. The `subjects` vocabulary (`entries`) is the catalog's subjects, keyed `provider:id`
-  (`aboutKey`), then the subjects tasks are about that it doesn't hold (another provider's, or gone),
-  by the names they hold, labeled "(not in World)" when the provider is the catalog's. The task and
-  task-draft forms' `about` tags field shows while the service can be used or the task is about
-  something (fact `subjects`). Saving it (`resolve`) refuses keys that are in neither. A task stores
-  `about: [{ provider, id, name }]` (`setAbout`, at most `MAX_ABOUT` 50, without duplicates, removed
-  when empty), so it still reads by name without World.
+- **World connection** (the `about` field) uses `subjects` (API 1.0, `services.uses`). `subjects()`
+  keeps the provider's catalog, asked with `list` (`limit` 500, `CATALOG_LIMIT`) when ToolBelt says
+  the service is `available` (`onServiceState`), when OnTrack comes into view (`onInView`,
+  capability `in-view`), and when a render finds it older than `CATALOG_FRESH_MS` (30 s, `touch`);
+  a changed catalog draws the screen again. A provider whose `api` is 1.1 or newer (`answersTypes`)
+  is asked with `types: ["thing", "arrangement", "happening"]` and answers each subject's `type` and
+  `typeLabel` (and World an `icon`, a Lucide name); a 1.0 provider's subjects are all people and
+  things (`DEFAULT_TYPE` `thing`). A subject's malformed optional fields are left out of it.
+- The `subjects` vocabulary (`entries`) has a key per type, in `SUBJECT_TYPES` order (Person or
+  thing, Arrangement, Happening; another type a provider names follows, by its `typeLabel`), its
+  values the subjects' labels: the catalog's, then those tasks are about that it doesn't hold
+  (another provider's, or gone) by the names they hold, labeled "(not in World)" when the provider
+  is the catalog's; a label taken in its type gets `(provider id)`. The field's keys (`keys`) take
+  several values each (`multiple`) and name the page's catalog of their type (`subjects-thing`,
+  `catalogs`), whose rows show the subject's icon (the type's when it gives none), its kind and
+  Archived, Ended, its date or *Not in World*. So the picker asks the type first, then which, as
+  Labels and Related do. The task and task-draft forms' `about` tags field shows while the service
+  can be used or the task is about something (fact `subjects`); its values are `{ key: type, value:
+  label }` (`tags`). Saving it (`resolve`) refuses a value in neither, naming the type ("Arrangement
+  has no "X" to choose.") or the types to choose. A task stores `about: [{ provider, id, name,
+  type? }]` (`setAbout`, at most `MAX_ABOUT` 50, without duplicates, removed when empty), so it
+  still reads by name and type without World. `type` needs no schema change: older OnTrack keeps the
+  rest, and an entry without it is a person or thing.
 - **Record what happened** (`record-happening`, external, on rows with fact `recordable`: about
-  some of the catalog provider's subjects while the service can be used) calls the provider's
-  `recordHappening` with the task's name, those subjects and the notes `From OnTrack #12.`, and
-  toasts `Recorded in World: …`. The provider's refusal (`invalid`) shows as the event's error.
+  some of the catalog provider's people and things or arrangements while the service can be used)
+  calls the provider's `recordHappening` with the task's name, those subjects (not the happenings it
+  is about, `recordsAbout`) and the notes `From OnTrack #12.`, and toasts `Recorded in World: …`.
+  The provider's refusal (`invalid`) shows as the event's error.
 - **`tasks` 1.0.0** is what OnTrack provides (`services.provides`) so World can list the tasks about
   its subjects and make one. A caller sees only what tasks say about its own subjects
   (`caller.plugin` is the `provider` of `about`); its ids are strings of at most 64 characters, at
@@ -186,9 +199,10 @@ they were.
 | `about` | `{ subjects?, open? }`: the caller's subject ids (all of them when left out); `open` (default true) leaves settled and archived tasks out | `{ tasks: [{ id, number, title, state, stateLabel, done, due, subjects }] }`, by due date (none last) then number, at most 1000; `state` is a workflow state or `archived`, `due` `""` for none, `subjects` the caller's ids |
 | `create` | `{ title, subjects?, due?, notes? }`: `title` at most 1000 characters, `due` `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, `notes` the description (at most 100,000 characters) | `{ id, number }` of the new task, in To do |
 
-  `create` names each subject as the caller's catalog does, asking it again first for an id it
-  doesn't hold yet (`#id` if it still doesn't), withdraws the standing Undo, saves, and draws the
-  screen. Bad params answer `invalid` with a message the person can read; `forget` keeps
+  `create` names each subject and keeps its type as the caller's catalog does, asking the caller's
+  `subjects.get` (`{ ids }`) for ids the catalog doesn't hold (a happening past the catalog's
+  limit, one just made; `#id` and no type if it doesn't answer), withdraws the standing Undo, saves,
+  and draws the screen. Bad params answer `invalid` with a message the person can read; `forget` keeps
   everything, as what tasks are about is the person's.
 
 ### Subtasks
@@ -921,7 +935,7 @@ is written whole by write-then-rename, so every snapshot keeps all of it. It kee
 | `src/declared.ts` | Everything the screens offer, declared once (`declarePlugin`): each action with its label, place, the facts of the rows that offer it and how its button is drawn; dialogs, forms and fields; filters; the vocabularies (labels, relation types). ToolBelt's map for agents is computed from it and `src/ui.ts` draws from it. |
 | `src/plugin.ts` | SDK lifecycle, declarations, event dispatch and results, previews, each instance's dialog, Undo and the wake timer; saves after each change. |
 | `src/meaning.ts` | Find by meaning: keeps the Retrieval service's index in step with the tasks and answers what a search means. |
-| `src/subjects.ts` | What tasks are about: World's catalog for About, Record what happened, and the `tasks` service OnTrack provides. |
+| `src/subjects.ts` | What tasks are about: World's catalog for World connection, Record what happened, and the `tasks` service OnTrack provides. |
 | `src/preview.ts` | Approval previews: what an agent's event would do, computed on copies of the data. Pure. |
 | `src/records.ts` | Per-record history: the records a change makes (`changes`) and putting one back (`revertChange`). Pure. |
 | `src/index.ts` | Production entry: binds the plugin to `dataDir()`. |

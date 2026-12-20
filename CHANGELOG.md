@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **About is now World connection**, and it reaches World's arrangements and happenings too: pick the type first (a person or thing, an arrangement, a happening), then which one, as with labels, with each one's icon and kind, and several of each. A task made from World's arrangement or happening is connected to it. **Record what happened** records to the people and things and arrangements a task is connected to. Arrangements and happenings need World 0.2 or newer; with World 0.1, World connection offers people and things, as before.
 
 ## 0.43.0 — 2026-12-19
 - **What tasks are about**: with the World plugin installed and allowed (Settings → Plugins, under Services), a task's **About** picks the people, things and places it's about from World, in the drawer and in New task, and **Record what happened** adds it to World's Happenings. World can list the open tasks about a person or thing and make one in OnTrack, in To do: OnTrack provides the `tasks` service (API 1.0.0) for it. Without World, a task still shows what it was about, by name. Needs ToolBelt 0.41.0 or newer.
