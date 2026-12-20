@@ -945,12 +945,13 @@ is written whole by write-then-rename, so every snapshot keeps all of it. It kee
 
 ## Data
 
-Schema 15 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `nextSeriesId`, `tasks`, `series` (repeating tasks, above), `labels`,
+Schema 16 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `nextSeriesId`, `tasks`, `series` (repeating tasks, above), `labels`,
 `relationTypes`, `order` (`inbox`, `todo`, `working`: task ids in the person's order), `filters` (the
 stored filter row where views start, above), `subtasks` (where the Subtasks choice starts), `stall` (stalling settings, above)
 and `dueSoon` (due-date reminder settings, above). IDs
-are never reused. A task's `updates` are `{id, added, updated, text}` (epoch ms, Markdown) in
-the order written; they are shown newest first by `added`. Adding, editing or deleting one
+are never reused. A task's `updates` are `{id, added, updated, text, by?}` (epoch ms, Markdown;
+`by` is who wrote it: `ME` (`"me"`) or an agent's client name, absent on updates from before
+schema 16 and on those OnTrack writes itself, such as a check-in's note) in the order written; they are shown newest first by `added`. Adding, editing or deleting one
 changes the task's `updated`.
 A task's `labels` maps label id to its value (`true` for yes/no labels). A text label's `values`
 are `{text, color}`: the one list of its values, and every value a task carries is in it. With
@@ -983,8 +984,16 @@ reading, `transition` and archiving clear it),
 `touched`, `stalledAt` and `remindedAt` (while stalled), `stalls` (how many times it stalled,
 kept), `dueAnnounced` (the due value already
 announced, so it's announced once), `dueRemindedAt` (the last reminder that it's near), `repeat`
-(see [Repeating tasks](#repeating-tasks)) and `sessions` (`{start, end?, by}`; `by` is `"me"` today and
-leaves room for an agent). A task's section is its `state` (`sectionOf`); there is
+(see [Repeating tasks](#repeating-tasks)) and `sessions` (`{start, end?, by}`; `by` is `ME` or the
+agent that started the work).
+**Who made it:** after an event's handler runs (and `resumeTouched`), `model.sign` gives `by` to
+the updates it added (ids from the earlier `nextUpdateId` on) and the work sessions it started
+(new since then, started at or after the event's time): `ME` for the person, else the event's
+`agent` (`EventInfo`, its client name). Nothing in the model takes the actor, so every path that
+writes an update or starts work is signed the same way, and Undo bringing a task back keeps who
+made its updates and sessions. Timers sign nothing. The drawer's timeline sends `author` (You or
+the agent's name), the facts line splits time worked by `timeBy`, and a line's latest update
+starts with an agent's name. A task's section is its `state` (`sectionOf`); there is
 no pinning (a yes/no label does that job). Scheduling, watching and stalling keep a task's
 Inbox, To do or Working on position; stalling ends the work session, and archiving a task in
 Working on or Stalled puts it in To do.
@@ -1040,7 +1049,10 @@ set by hand stay) and schema 12 (`upgrade12to13`: the `parent` type, still named
 reads Child of / Parent of called Parent / Children; renamed by hand it keeps its names, an inverse
 still named Child being called Children; it takes one Parent, every other type stays unlimited)
 and schema 13 (`upgrade13to14`: only the number; schema 14 lets a series repeat as soon as it's
-settled, which older versions couldn't read). `parseData` refuses damaged series.
+settled, which older versions couldn't read) and schema 14 (`upgrade14to15`: only the number;
+older versions would drop what tasks are about) and schema 15 (`upgrade15to16`: only the number;
+older versions would drop who wrote an update; earlier updates say nobody and earlier sessions
+stay `me`). `parseData` refuses damaged series and drops an update's `by` that isn't a name.
 
 ## Tests
 

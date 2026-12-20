@@ -321,12 +321,16 @@ test("schema 1 data gets a lifecycle; Status Done becomes settled", () => {
 	expect(fourteen).toEqual({ ...thirteen, schema: 14 } as any);
 	const fifteen = m.upgrade14to15(fourteen);
 	expect(fifteen).toEqual({ ...thirteen, schema: 15 } as any);
-	expect(m.parseData(JSON.parse(JSON.stringify(fifteen)))).toEqual(JSON.parse(JSON.stringify(fifteen)));
+	// Nothing stored changes for who wrote an update: earlier ones say nobody.
+	const sixteen = m.upgrade15to16(fifteen);
+	expect(sixteen).toEqual({ ...thirteen, schema: 16 } as any);
+	expect(m.parseData(JSON.parse(JSON.stringify(sixteen)))).toEqual(JSON.parse(JSON.stringify(sixteen)));
 	expect(() => m.upgrade12to13(thirteen)).toThrow(m.InvalidInput);
 	expect(() => m.upgrade13to14(fourteen)).toThrow(m.InvalidInput);
 	expect(() => m.upgrade14to15(fifteen)).toThrow(m.InvalidInput);
+	expect(() => m.upgrade15to16(sixteen)).toThrow(m.InvalidInput);
 	// A damaged series fails loudly.
-	const badSeries = JSON.parse(JSON.stringify(fifteen));
+	const badSeries = JSON.parse(JSON.stringify(sixteen));
 	badSeries.series = [{ id: 1, rule: { freq: "weekly", interval: 0 }, from: "schedule", due: false, lead: 0, anchor: "2026-12-01", last: 1 }];
 	badSeries.nextSeriesId = 2;
 	badSeries.tasks[0].series = { id: 1, n: 1, date: "2026-12-01" };
@@ -549,5 +553,38 @@ describe("subtasks from a list", () => {
 		expect(m.keptLines(lines, new Set([1])).map((l) => [l.name, l.depth])).toEqual([["A", 0], ["C", 1], ["D", 1], ["E", 0]]);
 		expect(m.keptLines(lines, new Set([0])).map((l) => [l.name, l.depth])).toEqual([["B", 0], ["C", 1], ["D", 0], ["E", 0]]);
 		expect(m.keptLines(lines, new Set([0, 1, 2, 3, 4]))).toEqual([]);
+	});
+});
+
+describe("who made it", () => {
+	test("a change's new updates and work sessions are signed; what Undo brings back keeps its maker", () => {
+		const d = m.seed();
+		const kept = task(d, "Kept");
+		const back = task(d, "Brought back");
+		for (const t of [kept, back]) {
+			t.sessions.push({ start: NOW, end: NOW + 60_000, by: m.ME });
+			m.addUpdate(d, t.id, "Mine", NOW).by = m.ME;
+		}
+		// Before Codex's change, "Brought back" was deleted; the change brings it back (Undo) and works on "Kept".
+		const before = structuredClone(d);
+		before.tasks = before.tasks.filter((t) => t.id !== back.id);
+		const later = NOW + 3_600_000;
+		m.addUpdate(d, kept.id, "Theirs", later);
+		kept.sessions.push({ start: later, by: m.ME });
+		m.sign(d, before, "Codex", later);
+		expect(kept.updates.map((u) => [u.text, u.by])).toEqual([["Mine", m.ME], ["Theirs", "Codex"]]);
+		expect(kept.sessions.map((s) => s.by)).toEqual([m.ME, "Codex"]);
+		expect(back.updates.map((u) => u.by)).toEqual([m.ME]);
+		expect(back.sessions.map((s) => s.by)).toEqual([m.ME]);
+	});
+
+	test("a damaged author is dropped on load, not refused", () => {
+		const d = m.seed();
+		const t = task(d, "Notes");
+		m.addUpdate(d, t.id, "Fine", NOW).by = "Claude Code";
+		m.addUpdate(d, t.id, "Blank", NOW).by = " ";
+		Object.assign(m.addUpdate(d, t.id, "Odd", NOW), { by: 7 });
+		const loaded = m.parseData(JSON.parse(JSON.stringify(d)));
+		expect(loaded.tasks[0]!.updates.map((u) => [u.text, u.by])).toEqual([["Fine", "Claude Code"], ["Blank", undefined], ["Odd", undefined]]);
 	});
 });

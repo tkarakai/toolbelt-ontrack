@@ -3,7 +3,7 @@
 import { HUES, isLocalDate, isRecurrence, leastUsedHue, occurrences, type Hue, type Recurrence } from "@toolbelt/sdk";
 import { defaultFilters, normalizeFilters, type FilterSetting } from "./display";
 
-export const SCHEMA = 15;
+export const SCHEMA = 16;
 
 export type LabelType = "string" | "bool";
 
@@ -231,14 +231,19 @@ export type Series = {
  */
 export type Occurrence = { id: number; n: number; date: string };
 
-/** A stretch of work on a task, by whoever worked on it ("me" now; an agent later). */
+/** Who made something: the person (`ME`) or an agent, by its client name (`Claude Code`). */
+export const ME = "me";
+
+/** A stretch of work on a task, by whoever worked on it: the person (`ME`) or an agent's name. */
 export type Session = { start: number; end?: number; by: string };
 
 /**
  * A progress note on a task: what happened, in Markdown. `added` and `updated` are epoch ms;
- * both can be corrected by hand, and `updated` moves on by itself when the text changes.
+ * both can be corrected by hand, and `updated` moves on by itself when the text changes. `by` is
+ * who wrote it (`ME` or an agent's name); notes from before schema 16, and those OnTrack writes
+ * itself, have none.
  */
-export type Update = { id: number; added: number; updated: number; text: string };
+export type Update = { id: number; added: number; updated: number; text: string; by?: string };
 
 export type Task = {
 	id: number;
@@ -875,6 +880,20 @@ export function deleteUpdate(data: Data, taskId: number, id: number, now: number
 	task.updated = now;
 }
 
+/**
+ * Signs what one change made: the updates added since `before` and the work sessions started
+ * since `since` get `by`. A task or update brought back by Undo keeps who made it.
+ */
+export function sign(data: Data, before: Data, by: string, since: number) {
+	const had = new Map(before.tasks.map((t) => [t.id, t.sessions.length]));
+	for (const t of data.tasks) {
+		for (const u of t.updates) if (u.id >= before.nextUpdateId) u.by = by;
+		t.sessions.forEach((s, i) => {
+			if (i >= (had.get(t.id) ?? 0) && s.start >= since) s.by = by;
+		});
+	}
+}
+
 /** Newest first: by when they were added, then by when they were written. */
 export const updatesOf = (task: Task) => [...task.updates].sort((a, b) => b.added - a.added || b.id - a.id);
 
@@ -1412,6 +1431,8 @@ export function parseData(value: unknown): Data {
 		}
 		if (t.warnBefore !== undefined && !minutesOk(t.warnBefore, 60, MAX_STALL_MINUTES)) delete t.warnBefore;
 		if (t.dueSince !== undefined && typeof t.dueSince !== "number") delete t.dueSince;
+		// Who wrote an update: repaired, not refused (a damaged one says nobody).
+		for (const u of t.updates) if (u.by !== undefined && !(typeof u.by === "string" && u.by.trim())) delete u.by;
 	}
 	// Built-in relation types deleted before they were locked come back, under their own names.
 	for (const t of BUILT_IN_RELATIONS) if (!d.relationTypes.some((x) => x.id === t.id)) d.relationTypes.push(builtInType(t.id));
@@ -1687,5 +1708,15 @@ export function upgrade13to14(old: any): Data {
  */
 export function upgrade14to15(old: any): Data {
 	if (!old || old.schema !== 14) fail("Expected schema 14 data.");
+	return { ...old, schema: 15 as const } as unknown as Data;
+}
+
+/**
+ * Schema 15 → 16: updates say who wrote them (`by`), and work sessions name who worked them.
+ * Nothing stored changes: older OnTrack would drop who wrote an update, so the schema says which
+ * can keep it. Earlier updates say nobody, and earlier sessions stay the person's.
+ */
+export function upgrade15to16(old: any): Data {
+	if (!old || old.schema !== 15) fail("Expected schema 15 data.");
 	return { ...old, schema: SCHEMA };
 }

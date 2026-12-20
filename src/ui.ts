@@ -1,12 +1,12 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
 import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Facts, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
-import { appearsAt, deleteNeeds, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, goesBack, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
+import { appearsAt, deleteNeeds, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, goesBack, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeBy, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import type { Meaning } from "./meaning";
 import { choosesSubjects, labelFilterOptions, leadChoices, leadsReadAs, recordable, REPEAT_AT_ONCE, REPEAT_CHOICES, showsAbout, subjectCatalogs, subjectKeys, subjectTags, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
-import { BUILT_IN_RELATIONS, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
+import { BUILT_IN_RELATIONS, ME, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
 
 export type Dialog =
 	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; repeat?: RepeatDraft; error?: string }
@@ -1388,15 +1388,30 @@ function dialogDue(data: Data, id: number | undefined, due: string): boolean {
 	return s ? s.due : !!due;
 }
 
-/** One quiet line of facts under the properties, when there are any: archived, time spent. */
+/**
+ * One quiet line of facts under the properties, when there are any: archived, time spent. Time
+ * an agent worked says so: `2h 30m worked by Claude Code in 3 sessions`, or, shared,
+ * `3h 10m worked in 4 sessions: you 40m, Claude Code 2h 30m`.
+ */
 function factsLine(task: Task, now: number) {
 	const worked = timeSpent(task, now);
-	return (
-		[task.archived ? "Archived" : undefined, worked ? `${spent(worked)} worked in ${task.sessions.length} session${task.sessions.length === 1 ? "" : "s"}` : undefined]
-			.filter(Boolean)
-			.join(" · ") || undefined
-	);
+	const sessions = `${task.sessions.length} session${task.sessions.length === 1 ? "" : "s"}`;
+	const by = [...timeBy(task, now)];
+	const time = !worked
+		? undefined
+		: by.length > 1
+			? `${spent(worked)} worked in ${sessions}: ${by.map(([who, ms]) => `${who === ME ? "you" : who} ${spent(ms)}`).join(", ")}`
+			: by[0]![0] === ME
+				? `${spent(worked)} worked in ${sessions}`
+				: `${spent(worked)} worked by ${by[0]![0]} in ${sessions}`;
+	return [task.archived ? "Archived" : undefined, time].filter(Boolean).join(" · ") || undefined;
 }
+
+/** Who made something, as the drawer names them: You, or an agent by its name. */
+const whoName = (by: string) => (by === ME ? "You" : by);
+
+/** An update as a timeline entry, with who wrote it when that's known. */
+const updateEntry = (u: Update) => ({ id: String(u.id), at: u.added, edited: u.updated, text: u.text, ...(u.by && { author: whoName(u.by) }) });
 
 /** The drawer's Add relationship form: only the Related field's button, above the relation sections. */
 export const RELATED_FORM = "task-related";
@@ -1431,7 +1446,7 @@ function updatesCard(task: Task): Node {
 				type: "timeline",
 				id: "updates",
 				of: "updates",
-				entries: updates.map((u) => ({ id: String(u.id), at: u.added, edited: u.updated, text: u.text })),
+				entries: updates.map(updateEntry),
 				edit: ui.action("edit-update-text"),
 				actions: [{ id: "edit-update", label: "Change times…", icon: "clock" }, ui.action("delete-update")],
 				empty: { title: "No updates yet", description: "Press ↵ on a task to write one.", icon: "history" },
@@ -2377,7 +2392,7 @@ function updatesDialog(data: Data, dialog: Extract<Dialog, { kind: "updates" }>)
 			{
 				type: "timeline",
 				id: "updates",
-				entries: list.map((u) => ({ id: String(u.id), at: u.added, edited: u.updated, text: u.text })),
+				entries: list.map(updateEntry),
 				actions: [
 					{ id: "edit-update", label: "Edit", icon: "pencil", key: "e" },
 					{ id: "delete-update", label: "Delete", icon: "trash-2", tone: "destructive", confirm: "Delete this update?" },
@@ -2391,10 +2406,11 @@ function updatesDialog(data: Data, dialog: Extract<Dialog, { kind: "updates" }>)
 
 // ── lines ───────────────────────────────────────────────────────────────
 
-/** The update's first line, for a line's facts. */
+/** The latest update's first line, for a line's facts, after the agent's name when an agent wrote it. */
 const latestUpdate = (t: Task) => {
 	const u = updatesOf(t)[0];
-	return u ? snippet(u.text) : undefined;
+	const text = u && snippet(u.text);
+	return text && u.by && u.by !== ME ? `${u.by}: ${text}` : text;
 };
 
 /** "Due yesterday", "Due today · 5:00 PM", "Due Fri, Nov 20": a due date as a line's reason. */

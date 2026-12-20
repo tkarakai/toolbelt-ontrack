@@ -7,9 +7,8 @@
 // mark tasks unread, and only a hidden task moves when time comes, to its home: To do once you
 // accepted it, else the Inbox. Time stalls a task left untouched; nothing settles a task but you.
 import { describeRecurrence, isRecurrence, type Recurrence } from "@toolbelt/sdk";
-import { addTask, addUpdate, CADENCE_UNITS, copiedLabels, MAX_STALL_MINUTES, deleteTask as dropTask, descendantsOf, dueAt, findTask, InvalidInput, parentOf, repeatingIn, ruleDateAfter, shiftDate, type Cadence, type Data, type Order, type Series, type StallSettings, type Task, type TaskState, type Watch } from "./model";
+import { ME, addTask, addUpdate, CADENCE_UNITS, copiedLabels, MAX_STALL_MINUTES, deleteTask as dropTask, descendantsOf, dueAt, findTask, InvalidInput, parentOf, repeatingIn, ruleDateAfter, shiftDate, type Cadence, type Data, type Order, type Series, type StallSettings, type Task, type TaskState, type Watch } from "./model";
 
-export const ME = "me";
 
 export type SectionId = "inbox" | "todo" | "working" | "snoozed" | "watching" | "stalled" | "settled";
 
@@ -75,6 +74,13 @@ function endSession(task: Task, now: number) {
 
 /** Total time worked on a task, including a session still running. */
 export const timeSpent = (task: Task, now: number) => task.sessions.reduce((sum, s) => sum + Math.max(0, (s.end ?? now) - s.start), 0);
+
+/** Time worked on a task by who worked it (`ME` or an agent's name), in the order they first did. */
+export function timeBy(task: Task, now: number): Map<string, number> {
+	const by = new Map<string, number>();
+	for (const s of task.sessions) by.set(s.by, (by.get(s.by) ?? 0) + Math.max(0, (s.end ?? now) - s.start));
+	return by;
+}
 
 /** When the current work session started, while the task is being worked on. */
 export const workingSince = (task: Task) => (task.state === "working" ? task.sessions.at(-1)?.start : undefined);
@@ -151,7 +157,7 @@ export type TransitionOptions = {
 	before?: number | null;
 	/** Watching → To do because a check-in came due: keep the watch, so W is that check-in. */
 	keepWatch?: boolean;
-	/** Into Working on: who works on it ("me" today; room for an agent). */
+	/** Into Working on: who works on it (`ME`, the default, or an agent's name). */
 	by?: string;
 };
 

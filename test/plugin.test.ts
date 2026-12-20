@@ -1011,6 +1011,28 @@ test("the drawer edits a task in place: name, status, due, labels, description, 
 	expect(tree("screen:tasks").dialog.id).toBe("updates");
 });
 
+test("updates and work sessions say who made them: you, or the agent by its name", async () => {
+	const { saved, event } = await start(fixture());
+	// Claude Code works on #2 for half an hour and writes an update; you stop it there (Done for now).
+	await send("screen:tasks", "work", { rowId: "2" }, "agent:a");
+	clock += 30 * 60_000;
+	await send("screen:tasks", "add-update", { rowId: "2", text: "Drafted the reply" }, "agent:a");
+	await event("done", { rowId: "2" });
+	// Back in To do, unread: its line's latest update says who wrote it.
+	expect(line("2")!.detail!.facts).toContainEqual({ label: "Latest update", value: "Claude Code: Drafted the reply" });
+	expect(paneNode("2", "updates").children[0].entries.map((e: any) => [e.text, e.author])).toEqual([["Drafted the reply", "Claude Code"]]);
+	expect(rows().find((r) => r.id === "2").pane.find((n: any) => n.tone === "muted").text).toContain("30m worked by Claude Code in 1 session");
+	// You take it from there.
+	await event("work", { rowId: "2" });
+	clock += 10 * 60_000;
+	await event("add-update", { rowId: "2", composer: "update", text: "Sent it" });
+	const task = saved.at(-1)!.tasks.find((t) => t.id === 2)!;
+	expect(task.updates.map((u) => [u.text, u.by])).toEqual([["Drafted the reply", "Claude Code"], ["Sent it", "me"]]);
+	expect(task.sessions.map((s) => s.by)).toEqual(["Claude Code", "me"]);
+	expect(paneNode("2", "updates").children[0].entries.map((e: any) => [e.text, e.author])).toEqual([["Sent it", "You"], ["Drafted the reply", "Claude Code"]]);
+	expect(rows().find((r) => r.id === "2").pane.find((n: any) => n.tone === "muted").text).toContain("40m worked in 2 sessions: Claude Code 30m, you 10m");
+});
+
 test("Z asks how long; asked from the popover's lines, the dialog opens on the Tasks screen, on the task", async () => {
 	const { event, saved } = await start(fixture());
 	const asked = await event("snooze", { rowId: "1" }, "lines");
