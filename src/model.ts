@@ -304,8 +304,10 @@ export type Task = {
 	series?: Occurrence;
 	sessions: Session[];
 	/**
-	 * What it's about: subjects of the `subjects` service (World's people and things), each by its
-	 * provider's plugin id, the provider's id for it and its name when last seen. Absent when none.
+	 * What it's about (World connection): subjects of the `subjects` service (World's people and
+	 * things, arrangements and happenings), each by its provider's plugin id, the provider's id for
+	 * it, its type there and its name when last seen. Absent when none. `type` is optional (no
+	 * schema change): older OnTrack keeps the rest, and a subject of no type reads as a person or thing.
 	 */
 	about?: About[];
 	/** Progress notes, in the order they were written (shown newest first). */
@@ -613,8 +615,11 @@ function rememberValues(data: Data, labels: Task["labels"], random?: () => numbe
 
 // ── tasks ───────────────────────────────────────────────────────────────
 
-/** A subject a task is about: `provider` is the plugin that provides `subjects` (World), `id` its id there. */
-export type About = { provider: string; id: string; name: string };
+/**
+ * A subject a task is about: `provider` is the plugin that provides `subjects` (World), `id` its id
+ * there, `type` its type there when the provider names one (thing, arrangement, happening).
+ */
+export type About = { provider: string; id: string; name: string; type?: string };
 /** The most subjects one task is about. */
 export const MAX_ABOUT = 50;
 /** The key a subject goes by in OnTrack's fields: its provider and its id there. */
@@ -622,7 +627,7 @@ export const aboutKey = (a: Pick<About, "provider" | "id">) => `${a.provider}:${
 
 const validAbout = (a: unknown): a is About => {
 	const x = a as About;
-	return !!x && typeof x.provider === "string" && /^[a-z0-9.-]{1,64}$/.test(x.provider) && typeof x.id === "string" && x.id.length > 0 && x.id.length <= 64 && typeof x.name === "string";
+	return !!x && typeof x.provider === "string" && /^[a-z0-9.-]{1,64}$/.test(x.provider) && typeof x.id === "string" && x.id.length > 0 && x.id.length <= 64 && typeof x.name === "string" && (x.type === undefined || (typeof x.type === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(x.type)));
 };
 
 /**
@@ -633,8 +638,8 @@ export function setAbout(data: Data, id: number, about: About[], now: number): T
 	const task = findTask(data, id);
 	if (!about.every(validAbout)) fail("That isn't something a task can be about.");
 	const seen = new Set<string>();
-	const next = about.filter((a) => !seen.has(aboutKey(a)) && seen.add(aboutKey(a))).map((a) => ({ provider: a.provider, id: a.id, name: a.name.replace(/\s+/g, " ").trim().slice(0, 200) || `#${a.id}` }));
-	if (next.length > MAX_ABOUT) fail(`A task can be about at most ${MAX_ABOUT} people and things.`);
+	const next = about.filter((a) => !seen.has(aboutKey(a)) && seen.add(aboutKey(a))).map((a) => ({ provider: a.provider, id: a.id, name: a.name.replace(/\s+/g, " ").trim().slice(0, 200) || `#${a.id}`, ...(a.type && { type: a.type }) }));
+	if (next.length > MAX_ABOUT) fail(`A task can be connected to at most ${MAX_ABOUT} things in World.`);
 	const same = JSON.stringify(next) === JSON.stringify(task.about ?? []);
 	if (next.length) task.about = next;
 	else delete task.about;

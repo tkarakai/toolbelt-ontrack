@@ -1,9 +1,9 @@
 // What tasks are about: OnTrack uses the `subjects` service (World provides it: the person's
-// people, things and places) for a task's About field, and provides `tasks` so World can list the
-// tasks about its subjects and make one. Both are optional (capability `services`): without a
-// provider, About still shows what tasks were about, by the names last seen. The contracts are in
-// docs/architecture.md, "What tasks are about".
-import { InvalidInput as Refusal, ServiceCallError, type Context, type VocabularyEntry } from "@toolbelt/sdk";
+// people and things, arrangements and happenings) for a task's World connection field, and
+// provides `tasks` so World can list the tasks about its subjects and make one. Both are optional
+// (capability `services`): without a provider, World connection still shows what tasks were
+// about, by the names last seen. The contracts are in docs/architecture.md, "What tasks are about".
+import { InvalidInput as Refusal, ServiceCallError, type Context, type TagCatalog, type TagKey, type TagValue, type TagValueDetail, type VocabularyEntry } from "@toolbelt/sdk";
 import { STATUS_LABELS } from "./display";
 import { aboutKey, InvalidInput, type About, type Data, type Task } from "./model";
 
@@ -14,9 +14,36 @@ export const CATALOG_LIMIT = 500;
 /** How long the catalog is fresh: a render after it asks again (and draws again if it changed). */
 export const CATALOG_FRESH_MS = 30_000;
 
-/** A subject as `subjects.list` answers it (what OnTrack reads of it). */
-export type Subject = { id: string; name: string; label: string; kindLabel?: string };
+/**
+ * A subject as `subjects.list` answers it (what OnTrack reads of it). `type` and `typeLabel` come
+ * from a provider of `subjects` 1.1 (World's people and things, arrangements and happenings); a 1.0
+ * provider's subjects are all people and things. `icon` is a Lucide icon name, when it gives one.
+ */
+export type Subject = { id: string; name: string; label: string; kindLabel?: string; type?: string; typeLabel?: string; icon?: string; archived?: boolean; date?: string };
 type Catalog = { provider: string; name: string; subjects: Subject[]; at: number };
+
+/** The types of subject `subjects` 1.1 names, in the order World connection offers them, with their names and icons. */
+export const SUBJECT_TYPES: Record<string, { label: string; icon: string }> = {
+	thing: { label: "Person or thing", icon: "box" },
+	arrangement: { label: "Arrangement", icon: "handshake" },
+	happening: { label: "Happening", icon: "history" },
+};
+/** What a subject of no known type is: a person or thing, as `subjects` 1.0 has only those. */
+export const DEFAULT_TYPE = "thing";
+/** The prefix of the page's catalogs of subjects, one per type (`ui.rich-tag-picker`): `subjects-thing`. */
+export const SUBJECT_CATALOG = "subjects-";
+
+/** Whether a provider's `subjects` API (its version, "1.1.0") answers types. */
+export const answersTypes = (api: string) => {
+	const [major, minor] = api.split(".").map(Number);
+	return major! > 1 || (major === 1 && (minor ?? 0) >= 1);
+};
+const typeOf = (x: { type?: string }) => x.type ?? DEFAULT_TYPE;
+const typeLabel = (type: string, given?: string) => SUBJECT_TYPES[type]?.label ?? given ?? type;
+
+/** What World connection offers: its keys (types) with their values (labels), and what each value names. */
+type Index = { entries: VocabularyEntry[]; byTag: Map<string, About>; tagOf: Map<string, TagValue>; details: Map<string, Record<string, TagValueDetail>> };
+const tagId = (type: string, label: string) => `${type}\u0000${label.toLowerCase()}`;
 
 /** Whether the `subjects` service can be used now. */
 export const canUse = (c: Context, service: string) => c.capabilities.has("services") && c.services.state(service).state === "available";
@@ -33,13 +60,14 @@ export function subjects(options: { now: () => number; invalidate: () => void })
 		const state = c.services.state(SUBJECTS);
 		if (state.state !== "available") return;
 		try {
-			const r = await c.services.call<{ subjects?: unknown }>(SUBJECTS, "list", { limit: CATALOG_LIMIT });
+			const types = answersTypes(state.provider.api) ? { types: Object.keys(SUBJECT_TYPES) } : {};
+			const r = await c.services.call<{ subjects?: unknown }>(SUBJECTS, "list", { limit: CATALOG_LIMIT, ...types });
 			const list = Array.isArray(r?.subjects) ? r.subjects.filter(isSubject).slice(0, CATALOG_LIMIT) : [];
 			const before = catalog && JSON.stringify([catalog.provider, catalog.subjects]);
 			catalog = { provider: state.provider.id, name: state.provider.name, subjects: list, at: options.now() };
 			if (before !== JSON.stringify([catalog.provider, catalog.subjects])) options.invalidate();
 		} catch (e) {
-			// Kept as it was: a task's About still reads by the names it holds.
+			// Kept as it was: a task's World connection still reads by the names it holds.
 			if (!(e instanceof ServiceCallError)) console.error(`ontrack: listing subjects failed: ${String((e as Error)?.message ?? e)}`);
 		}
 	}
@@ -48,6 +76,52 @@ export function subjects(options: { now: () => number; invalidate: () => void })
 	function refresh(c: Context): Promise<void> {
 		asking ??= ask(c).finally(() => (asking = undefined));
 		return asking;
+	}
+
+	/**
+	 * World connection's choices, by type: the catalog's subjects, then those tasks are about that
+	 * it doesn't hold (another provider's, or gone), by the names they hold, at most `CATALOG_LIMIT`.
+	 * A label is unique in its type, so a choice names one subject.
+	 */
+	function index(data: Data): Index {
+		const byType = new Map<string, { label: string; values: string[]; details: Record<string, TagValueDetail> }>();
+		const byTag = new Map<string, About>();
+		const tagOf = new Map<string, TagValue>();
+		let count = 0;
+		const add = (type: string, given: string | undefined, label: string, a: About, detail: TagValueDetail) => {
+			if (count >= CATALOG_LIMIT || tagOf.has(aboutKey(a))) return;
+			const entry = byType.get(type) ?? { label: typeLabel(type, given), values: [], details: {} };
+			byType.set(type, entry);
+			let value = label;
+			if (byTag.has(tagId(type, value))) value = `${label} (${a.provider} ${a.id})`;
+			if (byTag.has(tagId(type, value))) return;
+			entry.values.push(value);
+			entry.details[value] = { title: value, ...detail };
+			byTag.set(tagId(type, value), a);
+			tagOf.set(aboutKey(a), { key: type, value });
+			count++;
+		};
+		for (const s of catalog?.subjects ?? []) {
+			const type = typeOf(s);
+			const meta = s.archived ? (type === "arrangement" ? "Ended" : "Archived") : s.date;
+			add(type, s.typeLabel, s.label, { provider: catalog!.provider, id: s.id, name: s.name, ...(s.type && { type: s.type }) }, { icon: s.icon ?? SUBJECT_TYPES[type]?.icon ?? "circle", ...(s.kindLabel && { sub: s.kindLabel }), ...(meta && { meta }) });
+		}
+		for (const t of data.tasks)
+			for (const a of t.about ?? []) {
+				// A name the catalog already uses says whose it was, so a choice names one subject.
+				const gone = catalog?.provider === a.provider ? ` (not in ${catalog.name})` : "";
+				const type = typeOf(a);
+				add(type, undefined, `${a.name}${gone}`, a, { icon: SUBJECT_TYPES[type]?.icon ?? "circle", ...(gone && { meta: `Not in ${catalog!.name}`, metaTone: "warning" as const }) });
+			}
+		// Known types first, in their order; then any other a provider names.
+		const order = Object.keys(SUBJECT_TYPES);
+		const types = [...byType.keys()].sort((x, y) => (order.indexOf(x) + 1 || order.length + 1) - (order.indexOf(y) + 1 || order.length + 1));
+		return {
+			entries: types.map((type) => ({ id: type, label: byType.get(type)!.label, values: byType.get(type)!.values })),
+			byTag,
+			tagOf,
+			details: new Map(types.map((type) => [type, byType.get(type)!.details])),
+		};
 	}
 
 	return {
@@ -66,44 +140,37 @@ export function subjects(options: { now: () => number; invalidate: () => void })
 		},
 		/** The provider's plugin id and name while there is a catalog. */
 		provider: () => catalog && { id: catalog.provider, name: catalog.name },
-		/**
-		 * The `subjects` vocabulary: the catalog's subjects, then those tasks are about that it
-		 * doesn't hold (another provider's, or gone), by the names they hold, at most `CATALOG_LIMIT`.
-		 */
-		entries(data: Data): VocabularyEntry[] {
-			const out = new Map<string, VocabularyEntry>();
-			for (const s of catalog?.subjects ?? []) out.set(aboutKey({ provider: catalog!.provider, id: s.id }), { id: aboutKey({ provider: catalog!.provider, id: s.id }), label: s.label, flag: true });
-			const taken = new Set([...out.values()].map((e) => e.label.toLowerCase()));
-			for (const t of data.tasks)
-				for (const a of t.about ?? []) {
-					const key = aboutKey(a);
-					if (out.has(key)) continue;
-					// A name the catalog already uses says whose it was, so a choice names one subject.
-					const gone = catalog?.provider === a.provider ? ` (not in ${catalog.name})` : "";
-					let label = `${a.name}${gone}`;
-					if (taken.has(label.toLowerCase())) label = `${a.name} (${a.provider} ${a.id})`;
-					taken.add(label.toLowerCase());
-					out.set(key, { id: key, label, flag: true });
-				}
-			return [...out.values()].slice(0, CATALOG_LIMIT);
+		/** The `subjects` vocabulary: a key per type of subject, its values the subjects' labels. */
+		entries: (data: Data): VocabularyEntry[] => index(data).entries,
+		/** World connection's keys as a field draws them: several of each type, each type's rich catalog. */
+		keys(data: Data): TagKey[] {
+			return index(data).entries.map((e) => ({ key: e.id, label: e.label, values: (e.values ?? []) as string[], multiple: true, catalog: `${SUBJECT_CATALOG}${e.id}` }));
+		},
+		/** The page's catalogs of subjects, one per type: icon, kind and whether it's archived or ended. */
+		catalogs(data: Data): Record<string, TagCatalog> {
+			return Object.fromEntries([...index(data).details].map(([type, details]) => [`${SUBJECT_CATALOG}${type}`, { details }]));
+		},
+		/** A task's World connection as a field's values: each subject by its type and label. */
+		tags(data: Data, about: About[]): TagValue[] {
+			const { tagOf } = index(data);
+			return about.flatMap((a) => tagOf.get(aboutKey(a)) ?? []);
 		},
 		/**
-		 * What an About field's keys name: the catalog's subjects by their names, or what a task is
-		 * about already. A key neither knows is refused.
+		 * What a World connection field's values name: the catalog's subjects by their types and
+		 * labels, or what a task is about already. A value neither knows is refused.
 		 */
-		resolve(data: Data, keys: string[]): About[] {
-			return keys.map((key) => {
-				if (catalog && key.startsWith(`${catalog.provider}:`)) {
-					const s = catalog.subjects.find((x) => aboutKey({ provider: catalog!.provider, id: x.id }) === key);
-					if (s) return { provider: catalog.provider, id: s.id, name: s.name };
-				}
-				for (const t of data.tasks) for (const a of t.about ?? []) if (aboutKey(a) === key) return a;
-				throw new InvalidInput("That isn't one of the people and things tasks can be about.");
+		resolve(data: Data, tags: TagValue[]): About[] {
+			const { byTag, entries } = index(data);
+			return tags.map((t) => {
+				const a = byTag.get(tagId(t.key, t.value ?? ""));
+				if (a) return a;
+				const type = entries.find((e) => e.id === t.key);
+				throw new InvalidInput(type ? `${type.label} has no "${t.value ?? ""}" to choose.` : `Choose ${entries.map((e) => e.label.toLowerCase()).join(" or ") || "something World holds"}.`);
 			});
 		},
-		/** A subject's name from the catalog, for a provider's id; undefined when it doesn't hold it. */
-		nameOf(provider: string, id: string) {
-			return catalog?.provider === provider ? catalog.subjects.find((s) => s.id === id)?.name : undefined;
+		/** A subject from the catalog, for a provider's id; undefined when it doesn't hold it. */
+		subject(provider: string, id: string): Subject | undefined {
+			return catalog?.provider === provider ? catalog.subjects.find((s) => s.id === id) : undefined;
 		},
 	};
 }
@@ -111,7 +178,14 @@ export type Subjects = ReturnType<typeof subjects>;
 
 const isSubject = (s: unknown): s is Subject => {
 	const x = s as Subject;
-	return !!x && typeof x.id === "string" && typeof x.name === "string" && typeof x.label === "string";
+	if (!x || typeof x.id !== "string" || typeof x.name !== "string" || typeof x.label !== "string") return false;
+	// What isn't as the contract says is left out of the subject, not the subject out of the catalog.
+	if (x.type !== undefined && !(typeof x.type === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(x.type))) delete x.type;
+	if (x.typeLabel !== undefined && typeof x.typeLabel !== "string") delete x.typeLabel;
+	if (x.icon !== undefined && !(typeof x.icon === "string" && /^[a-z0-9-]{1,64}$/.test(x.icon))) delete x.icon;
+	if (x.kindLabel !== undefined && typeof x.kindLabel !== "string") delete x.kindLabel;
+	if (x.date !== undefined && typeof x.date !== "string") delete x.date;
+	return true;
 };
 
 // ── tasks, as OnTrack provides it ───────────────────────────────────────

@@ -9,8 +9,8 @@
 // edits and field changes later (`onRevert`). Find by meaning (meaning.ts) keeps the Retrieval
 // service's index in step after every save and adds what a search means to the Tasks screen.
 import { HUES, InvalidInput as Refusal, PERSON, ServiceCallError, type Context, type EventInfo, type Hue, type PluginDefinition, type TagValue, type View as SdkView } from "@toolbelt/sdk";
-import { bind, bindSubjects, targetOf, ui } from "./declared";
-import { aboutAnswer, canUse, createParams, subjects, SUBJECTS, TASKS } from "./subjects";
+import { bind, bindSubjects, recordsAbout, targetOf, ui } from "./declared";
+import { aboutAnswer, canUse, createParams, subjects, SUBJECTS, TASKS, type Subject } from "./subjects";
 import * as display from "./display";
 import * as life from "./lifecycle";
 import { meaning, SERVICE } from "./meaning";
@@ -353,7 +353,7 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 		if (field === "repeatLead") return life.setTaskRepeat(data, task.id, { lead: Number(value) }, t), true;
 		if (field === "repeatSubtasks") return life.setTaskRepeat(data, task.id, { subtasks: value as "copy" | "none" | "open" }, t), true;
 		if (field === "warnBefore") return model.setWarnBefore(data, task.id, value === null || value === undefined ? null : Number(value), t), true;
-		if (field === "about") return model.setAbout(data, task.id, about.resolve(data, aboutKeys(value)), t), true;
+		if (field === "about") return model.setAbout(data, task.id, about.resolve(data, tagValues(value)), t), true;
 		const input = { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } };
 		if (field === "related") return addRelations(task, Array.isArray(value) ? (value as TagValue[]) : [], c, before);
 if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? value : []);
@@ -550,9 +550,9 @@ else if (p.field === "related") {
 						dialog.start = { ...(dialog.start ?? newTaskStart()), related };
 					}
 					else if (p.field === "about") {
-						const keys = aboutKeys(value);
-						about.resolve(data, keys);
-						dialog.start = { ...(dialog.start ?? newTaskStart()), about: keys };
+						const tags = tagValues(value);
+						about.resolve(data, tags);
+						dialog.start = { ...(dialog.start ?? newTaskStart()), about: tags };
 					}
 					else if (dialog.repeat && p.field === "repeat") dialog.repeat = draftWithRepeat(dialog.repeat, value);
 					else if (dialog.repeat && p.field === "repeatFrom") dialog.repeat = { ...dialog.repeat, from: value === "settled" ? "settled" : "schedule" };
@@ -947,22 +947,43 @@ else if (p.field === "related") {
 	}
 
 
-	/** A tags field's keys. */
-	const aboutKeys = (value: unknown) => (Array.isArray(value) ? (value as TagValue[]).filter((v) => typeof v?.key === "string").map((v) => v.key) : []);
+	/** A tags field's values. */
+	const tagValues = (value: unknown): TagValue[] => (Array.isArray(value) ? (value as TagValue[]).filter((v) => typeof v?.key === "string" && (v.value === undefined || typeof v.value === "string")).map((v) => ({ key: v.key, ...(v.value !== undefined && { value: v.value }) })) : []);
+
+	/**
+	 * What the caller's subjects are, for `tasks.create`: as the subjects catalog holds them, else
+	 * as the caller's `subjects.get` answers (a happening the catalog didn't take, one just made).
+	 */
+	async function namedSubjects(caller: string, ids: string[], c: Context): Promise<model.About[]> {
+		const known = new Map(ids.flatMap((id) => (about.subject(caller, id) ? [[id, about.subject(caller, id)!] as const] : [])));
+		const missing = ids.filter((id) => !known.has(id));
+		if (missing.length && about.provider()?.id === caller && canUse(c, SUBJECTS))
+			try {
+				const r = await c.services.call<{ subjects?: unknown }>(SUBJECTS, "get", { ids: missing });
+				for (const s of Array.isArray(r?.subjects) ? (r.subjects as Subject[]) : []) if (typeof s?.id === "string" && typeof s.name === "string" && missing.includes(s.id)) known.set(s.id, s);
+			} catch (e) {
+				if (!(e instanceof ServiceCallError)) throw e;
+			}
+		return ids.map((id) => {
+			const s = known.get(id);
+			const type = typeof s?.type === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(s.type) ? s.type : undefined;
+			return { provider: caller, id, name: s?.name ?? `#${id}`, ...(type && { type }) };
+		});
+	}
 
 	/**
 	 * `tasks.create`: a task in To do about the caller's subjects, named as the subjects catalog
-	 * names them (asked again for one it doesn't hold yet). Saved before it answers.
+	 * names them (or the caller's `subjects.get`, for one it doesn't hold). Saved before it answers.
 	 */
 	async function createTask(params: unknown, caller: string, c: Context) {
 		loadOnce();
 		const p = createParams(params);
-		if (p.subjects.some((id) => about.nameOf(caller, id) === undefined) && about.provider()?.id === caller) await about.refresh(c);
+		const subjectsOf = await namedSubjects(caller, p.subjects, c);
 		const before = structuredClone(data);
 		try {
 			const t = now();
 			const task = model.addTask(data, { name: p.title, due: p.due, desc: p.notes, labels: {} }, t);
-			if (p.subjects.length) model.setAbout(data, task.id, p.subjects.map((id) => ({ provider: caller, id, name: about.nameOf(caller, id) ?? `#${id}` })), t);
+			if (subjectsOf.length) model.setAbout(data, task.id, subjectsOf, t);
 			life.transition(data, task.id, "todo", {}, t);
 			// A change from elsewhere withdraws the standing Undo, which would discard it.
 			undo = undefined;
@@ -984,7 +1005,7 @@ else if (p.field === "related") {
 		const provider = about.provider();
 		if (!task) throw new Refusal("That task no longer exists.");
 		if (!provider || !canUse(c, SUBJECTS)) throw new Refusal("World can't be reached: allow OnTrack to use it in Settings → Plugins → Services.");
-		const ids = (task.about ?? []).filter((a) => a.provider === provider.id).map((a) => a.id);
+		const ids = (task.about ?? []).filter((a) => a.provider === provider.id && recordsAbout(a)).map((a) => a.id);
 		if (!ids.length) throw new Refusal(`It isn't about anything in ${provider.name}.`);
 		try {
 			await c.services.call(SUBJECTS, "recordHappening", { title: task.name, subjects: ids, notes: `From OnTrack #${task.id}.` });
@@ -1008,7 +1029,13 @@ else if (p.field === "related") {
 			loadOnce();
 			// The vocabularies (labels, relation types) are read from this plugin's data.
 			bind(() => data);
-			bindSubjects(() => about.entries(data), () => !!context && canUse(context, SUBJECTS) && !!about.provider());
+			bindSubjects({
+				entries: () => about.entries(data),
+				keys: () => about.keys(data),
+				catalogs: () => about.catalogs(data),
+				tags: (list) => about.tags(data, list),
+				on: () => !!context && canUse(context, SUBJECTS) && !!about.provider(),
+			});
 			// Catch up on start dates and due dates that passed while closed (saved on the next change).
 			life.tick(data, now());
 			badge(c);
