@@ -2,7 +2,9 @@
 // people and things, arrangements and happenings) for a task's World connection field, and
 // provides `tasks` so World can list the tasks about its subjects and make one. Both are optional
 // (capability `services`): without a provider, World connection still shows what tasks were
-// about, by the names last seen. The contracts are in docs/architecture.md, "What tasks are about".
+// about, by the names last seen. With `services.changes`, each side says when its data changed:
+// OnTrack which tasks (`taskChanges`), World its subjects (`changed`). The contracts are in
+// docs/architecture.md, "What tasks are about".
 import { InvalidInput as Refusal, ServiceCallError, type Context, type TagCatalog, type TagKey, type TagValue, type TagValueDetail, type VocabularyEntry } from "@toolbelt/sdk";
 import { STATUS_LABELS } from "./display";
 import { aboutKey, InvalidInput, type About, type Data, type Task } from "./model";
@@ -80,6 +82,16 @@ export function subjects(options: { now: () => number; invalidate: () => void })
 	}
 
 	/**
+	 * The provider said its subjects changed (`services.changes`): ask for the whole catalog again,
+	 * after any ask already under way, which may have been answered before the change.
+	 */
+	async function changed(c: Context): Promise<void> {
+		if (!canUse(c, SUBJECTS)) return;
+		await asking;
+		return refresh(c);
+	}
+
+	/**
 	 * World connection's choices, by type: the catalog's subjects, then those tasks are about that
 	 * it doesn't hold (another provider's, or gone), by the names they hold, at most `CATALOG_LIMIT`.
 	 * A label is unique in its type, so a choice names one subject.
@@ -127,6 +139,7 @@ export function subjects(options: { now: () => number; invalidate: () => void })
 
 	return {
 		refresh,
+		changed,
 		/** ToolBelt said the service's state changed: ask again, or forget the catalog. */
 		onState(c: Context) {
 			if (canUse(c, SUBJECTS)) void refresh(c);
@@ -203,6 +216,8 @@ const isSubject = (s: unknown): s is Subject => {
 
 // ── tasks, as OnTrack provides it ───────────────────────────────────────
 
+/** The version of `tasks` OnTrack provides (toolbelt.json's `services.provides`). */
+export const TASKS_API = "1.2.0";
 /** OnTrack's screen that shows a task, where its `id` selects it (`tasks` 1.1). */
 export const TASKS_SCREEN = "tasks";
 /** A task as `tasks.about` answers it; `screen` since 1.1. */
@@ -231,8 +246,51 @@ export function aboutAnswer(data: Data, caller: string, params: unknown): { task
 		.filter((t) => mine(t).length && (!open || (!t.archived && t.state !== "settled")))
 		.sort((a, b) => (a.due ?? "~").localeCompare(b.due ?? "~") || a.id - b.id)
 		.slice(0, 1000)
-		.map((t) => ({ id: String(t.id), number: t.id, title: t.name, state: t.archived ? "archived" : t.state, stateLabel: t.archived ? STATUS_LABELS.archived : STATUS_LABELS[t.state], done: t.state === "settled", due: t.due ?? "", subjects: (t.about ?? []).filter((a) => a.provider === caller).map((a) => a.id), screen: TASKS_SCREEN }));
+		.map((t) => answerOf(t, (t.about ?? []).filter((a) => a.provider === caller).map((a) => a.id)));
 	return { tasks };
+}
+
+/** A task as `tasks.about` answers it, about these of the caller's subjects. */
+const answerOf = (t: Task, subjects: string[]): TaskAnswer => ({ id: String(t.id), number: t.id, title: t.name, state: t.archived ? "archived" : t.state, stateLabel: t.archived ? STATUS_LABELS.archived : STATUS_LABELS[t.state], done: t.state === "settled", due: t.due ?? "", subjects, screen: TASKS_SCREEN });
+
+/** The most ids one change signal carries (`LIMITS.serviceChangeIds`); past it, "anything may have changed". */
+export const CHANGE_IDS = 100;
+
+/**
+ * What `tasks.about` can answer of each task, whoever asks: its answer with every provider's
+ * subjects. A task about nothing is never answered, so it isn't here.
+ */
+function answers(data: Data): Map<string, string> {
+	const all = new Map<string, string>();
+	for (const t of data.tasks) if (t.about?.length) all.set(String(t.id), JSON.stringify(answerOf(t, t.about.map((a) => `${a.provider}\u0000${a.id}`))));
+	return all;
+}
+
+/**
+ * Tells the consumers of `tasks` which tasks changed (`services.changes`). After every save it
+ * compares what `tasks.about` can answer with what it could before: a task connected to something
+ * that was made, renamed, moved, given another due date, settled, archived, deleted or connected
+ * differently is reported by its id (as `tasks.about` answers it), more than `CHANGE_IDS` at once
+ * as "anything may have changed". A change no answer shows (labels, descriptions, read, a task
+ * about nothing) sends nothing. Sent at once, so a save made answering a call is that caller's own
+ * (`yours`). Without the capability `notify` sends nothing, and consumers ask as before.
+ */
+export function taskChanges() {
+	let last = new Map<string, string>();
+	return {
+		/** What tasks answer as loaded: the next save is compared with it. */
+		loaded(data: Data) {
+			last = answers(data);
+		},
+		/** The data was saved: say which tasks' answers changed, if any. */
+		saved(data: Data, c: Context | undefined) {
+			const next = answers(data);
+			const ids = [...new Set([...last.keys(), ...next.keys()])].filter((id) => last.get(id) !== next.get(id));
+			last = next;
+			if (!ids.length || !c?.capabilities.has("services.changes")) return;
+			c.services.notify(TASKS, ids.length <= CHANGE_IDS ? { ids } : {});
+		},
+	};
 }
 
 /** `tasks.create`'s params, checked as untrusted input. */
