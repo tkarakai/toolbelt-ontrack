@@ -10,7 +10,7 @@
 // service's index in step after every save and adds what a search means to the Tasks screen.
 import { HUES, InvalidInput as Refusal, PERSON, ServiceCallError, type Context, type EventInfo, type Hue, type PluginDefinition, type TagValue, type View as SdkView } from "@toolbelt/sdk";
 import { bind, bindSubjects, recordsAbout, targetOf, ui } from "./declared";
-import { aboutAnswer, canUse, createParams, subjects, SUBJECTS, TASKS, type Subject } from "./subjects";
+import { aboutAnswer, canUse, createParams, subjects, SUBJECTS, taskChanges, TASKS, type Subject } from "./subjects";
 import * as display from "./display";
 import * as life from "./lifecycle";
 import { meaning, SERVICE } from "./meaning";
@@ -59,10 +59,13 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 	const index = meaning({ data: () => data, syncAfterMs: meaningAfterMs, unansweredMs: meaningRetryMs, invalidate: () => context?.invalidate("screen:tasks") });
 	/** What tasks can be about: the `subjects` provider's catalog (World's people and things). */
 	const about = subjects({ now, invalidate: () => context?.invalidate("screen:tasks") });
-	/** Every change is saved at once; the index follows it a moment later. */
+	/** Tells World (or another consumer of `tasks`) which of its tasks a save changed. */
+	const changes = taskChanges();
+	/** Every change is saved at once; the index follows it a moment later, and consumers of `tasks` hear of it at once. */
 	const save = (d: Data) => {
 		store(d);
 		index.changed();
+		changes.saved(d, context);
 	};
 	/** Per agent instance: the view its latest render was asked for (a render waiting for meaning draws that). */
 	const latestView = new Map<string, SdkView>();
@@ -76,6 +79,7 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 			data = load();
 			// The view declarations come from the stored row, which follows the labels.
 			data.filters = display.normalizeFilters(data);
+			changes.loaded(data);
 			loaded = true;
 		}
 		return data;
@@ -1058,7 +1062,13 @@ else if (p.field === "related") {
 			if (service === SERVICE) index.onState(c, status);
 			if (service === SUBJECTS) about.onState(c);
 		},
-		// World doesn't say when its people and things change: coming into view asks again.
+		// World says when its people and things change (`services.changes`, subjects 1.3): the
+		// catalog is asked for again, even after OnTrack's own Record what happened, whose new
+		// happening it doesn't hold yet. Coming into view asks again too, for hosts and Worlds that
+		// don't say.
+		onServiceChange(service, _change, c) {
+			if (service === SUBJECTS) return about.changed(c);
+		},
 		onInView(inView, c) {
 			if (inView?.plugin === "ontrack") void about.refresh(c);
 		},

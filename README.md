@@ -178,13 +178,20 @@ hatchback). **Record what happened** then adds it to World's Happenings, today, 
 and things and arrangements. World, allowed to use OnTrack's tasks, lists the open tasks about a
 person or thing, an arrangement or a happening in its drawer and can make one here, in To do. Allow
 each in Settings → Plugins, under Services (ToolBelt 0.41.0 or newer). Something added in World can
-be picked once you come back to OnTrack. Without World, a task still shows what it was connected to,
+be picked at once with ToolBelt 0.47 and a World that says when its subjects change, and otherwise
+once you come back to OnTrack. With ToolBelt 0.47, World also hears at once when a task about its
+people and things changes here. Without World, a task still shows what it was connected to,
 by the names it had. With World 0.1, World connection offers people and things only. With
 ToolBelt 0.46 and a World that says where it shows them, clicking a value opens it in World,
 selected there; Back (⌘[) returns to the task.
 
-For plugin authors: OnTrack provides `tasks` (API 1.1.0) and uses `subjects` (API 1.0). The methods,
+For plugin authors: OnTrack provides `tasks` (API 1.2.0) and uses `subjects` (API 1.0). The methods,
 their limits and answers are in [docs/architecture.md](docs/architecture.md#what-tasks-are-about).
+With `services.changes` (ToolBelt 0.47.0), `tasks` 1.2.0 signals changes: after each save, the ids
+(as `about` answers them) of the tasks connected to something whose answer changed (made, renamed,
+moved, settled, archived, due date, connection, deleted), or no ids when more than 100 changed at
+once. Changes no answer shows, such as labels or descriptions, send nothing. OnTrack asks for
+World's catalog again when World signals that its subjects changed (`subjects` 1.3).
 
 ### Subtasks
 

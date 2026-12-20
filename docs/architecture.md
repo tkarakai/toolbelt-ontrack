@@ -69,10 +69,10 @@ built only for the rows asked for), `ui.section-more` (Older's button) and `ui.c
 (the Related keys take the task catalog's values); see [Long lists](#long-lists). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before), and `ui.row-swipe` reveals a row's workflow moves under a sideways swipe on touch screens (ToolBelt 0.41.0 or newer; older hosts ignore `swipe`, below). The package is portable JavaScript, uses SDK 0.32.0 (plugin
+[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before), and `ui.row-swipe` reveals a row's workflow moves under a sideways swipe on touch screens (ToolBelt 0.41.0 or newer; older hosts ignore `swipe`, below). The package is portable JavaScript, uses SDK 0.35.0 (plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
 the `recurrence` field, its rule helpers and `choices`, `ui.cell-suffix`, card `segments`, list `railDot`,
-tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values, declared mode, lists on a row, `unchanged` results, required select fields, approval choices, row `swipe`, composer `lines`) and needs ToolBelt 0.41.0 or newer (`requires.host`; the release tooling probes
+tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values, declared mode, lists on a row, `unchanged` results, required select fields, approval choices, row `swipe`, composer `lines`, service change signals) and needs ToolBelt 0.41.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Long lists
@@ -163,9 +163,10 @@ provider leave tasks as they were.
 
 - **World connection** (the `about` field) uses `subjects` (API 1.0, `services.uses`). `subjects()`
   keeps the provider's catalog, asked with `list` (`limit` 500, `CATALOG_LIMIT`) when ToolBelt says
-  the service is `available` (`onServiceState`), when OnTrack comes into view (`onInView`,
-  capability `in-view`), and when a render finds it older than `CATALOG_FRESH_MS` (30 s, `touch`);
-  a changed catalog draws the screen again. A provider whose `api` is 1.1 or newer (`answersTypes`)
+  the service is `available` (`onServiceState`), when the provider says its subjects changed
+  (`onServiceChange`, below), when OnTrack comes into view (`onInView`, capability `in-view`), and
+  when a render finds it older than `CATALOG_FRESH_MS` (30 s, `touch`); a changed catalog draws the
+  screen again. A provider whose `api` is 1.1 or newer (`answersTypes`)
   is asked with `types: ["thing", "arrangement", "happening"]` and answers each subject's `type` and
   `typeLabel` (and World an `icon`, a Lucide name); a 1.0 provider's subjects are all people and
   things (`DEFAULT_TYPE` `thing`). A subject's malformed optional fields are left out of it.
@@ -196,7 +197,14 @@ provider leave tasks as they were.
   calls the provider's `recordHappening` with the task's name, those subjects (not the happenings it
   is about, `recordsAbout`) and the notes `From OnTrack #12.`, and toasts `Recorded in World: …`.
   The provider's refusal (`invalid`) shows as the event's error.
-- **`tasks` 1.1.0** is what OnTrack provides (`services.provides`) so World can list the tasks about
+- **Change signals** (capability `services.changes`, optional, ToolBelt 0.47.0): World signals
+  subject changes from `subjects` 1.3, and OnTrack asks for the whole catalog again (`changed`),
+  after any ask already under way, since that answer may predate the change. A catalog holds at
+  most 500 subjects and `get` can't say what dropped out of it, so ids aren't used. Changes marked
+  `yours` (OnTrack's own Record what happened) ask too: the new happening isn't in the catalog yet.
+  `onServiceChange` doesn't toast; the catalog's own `invalidate` draws the screen when something
+  changed. Older hosts and Worlds never signal: coming into view and the 30 s staleness still ask.
+- **`tasks` 1.2.0** is what OnTrack provides (`services.provides`) so World can list the tasks about
   its subjects and make one. A caller sees only what tasks say about its own subjects
   (`caller.plugin` is the `provider` of `about`); its ids are strings of at most 64 characters, at
   most 50 a call.
@@ -211,6 +219,18 @@ provider leave tasks as they were.
   limit, one just made; `#id` and no type if it doesn't answer), withdraws the standing Undo, saves,
   and draws the screen. Bad params answer `invalid` with a message the person can read; `forget` keeps
   everything, as what tasks are about is the person's.
+
+  **Changes** (1.2.0, capability `services.changes`): after every save, `taskChanges()` compares
+  what `about` can answer of each task connected to something (its answer with every provider's
+  subjects) with what it could answer before, and `ctx.services.notify("tasks", { ids })` reports
+  the tasks that differ, by the `id` `about` answers: made, renamed, moved in the workflow (settled,
+  archived, reopened, undone), given another due date, connected differently, disconnected or
+  deleted, whoever or whatever (the clock, Undo, a revert) changed them. Changes no answer shows
+  (labels, descriptions, updates, read, a task connected to nothing) send nothing. More than 100
+  changed tasks at once (`CHANGE_IDS`, `LIMITS.serviceChangeIds`) send no ids: anything may have
+  changed. `stateLabel` comes from fixed names, so no setting changes every answer. The signal goes
+  right after the save is written, in the method's async context when `create` saves, so the SDK
+  marks it `yours` for the caller. Consumers that don't hear changes ask as before.
 
 ### Subtasks
 
@@ -1075,6 +1095,8 @@ tasks become lines, how they read and what each button does through the fake hos
 (lazy drawers, the catalog, Older and `LISTED_MAX`), `test/meaning.test.ts` Find by meaning
 against a fake Retrieval provider (the fake host's `services`: what the index gets and when,
 reconciling, batches, By meaning and its 20 rows, the hints, the lines saying why for providers
-that fail, stop or match only words and their clearing, and agents' reads waiting for meaning), and `test/store.test.ts` covers
+that fail, stop or match only words and their clearing, and agents' reads waiting for meaning), `test/service-changes.test.ts`
+the `tasks` change signals (which changes report which ids, the 100-id limit, `create`'s `answering`,
+nothing without the capability) and asking World again when it signals, and `test/store.test.ts` covers
 persistence and the migration process.
 `scripts/verify-package.ts` runs the built archive from an empty temporary folder.

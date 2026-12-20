@@ -84,7 +84,8 @@
       "services",
       "in-view",
       "ui.tag-open",
-      "navigate.plugins"
+      "navigate.plugins",
+      "services.changes"
     ]
   },
   "services": {
@@ -103,7 +104,7 @@
     "provides": [
       {
         "id": "tasks",
-        "api": "1.1.0",
+        "api": "1.2.0",
         "title": "Tasks",
         "description": "Your tasks about something another plugin keeps (your car in World): lists the open ones and makes new ones, about what that plugin names."
       }
