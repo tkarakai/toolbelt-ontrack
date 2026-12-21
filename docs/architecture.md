@@ -69,7 +69,7 @@ built only for the rows asked for), `ui.section-more` (Older's button) and `ui.c
 (the Related keys take the task catalog's values); see [Long lists](#long-lists). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before), and `ui.row-swipe` reveals a row's workflow moves under a sideways swipe on touch screens (ToolBelt 0.41.0 or newer; older hosts ignore `swipe`, below). `preferences` and `ui.typed-values` (optional) carry language and region ([Language and region](#language-and-region)). The package is portable JavaScript, uses SDK 0.38.0 (preferences, typed values and their format functions; record facets, `reconcile`; plugin
+[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before), and `ui.row-swipe` reveals a row's workflow moves under a sideways swipe on touch screens (ToolBelt 0.41.0 or newer; older hosts ignore `swipe`, below). `preferences` and `ui.typed-values` (optional) carry language and region ([Language and region](#language-and-region)). The package is portable JavaScript, uses SDK 0.39.0 (preferences, typed values and their format functions, date styles, folding columns, segmented fields, `ctx.today()`; record facets, `reconcile`; plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
 the `recurrence` field, its rule helpers and `choices`, `ui.cell-suffix`, card `segments`, list `railDot`,
 tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values, declared mode, lists on a row, `unchanged` results, required select fields, approval choices, row `swipe`, composer `lines`, service change signals) and needs ToolBelt 0.41.0 or newer (`requires.host`; the release tooling probes
@@ -78,26 +78,47 @@ packages as the pinned SDK's `HOST_VERSION`).
 ### Language and region
 
 `src/formats.ts` writes every date and time OnTrack spells out itself: row lines (`Back …`,
-`Settled …`), the drawer, toasts, approval previews, records, reason lines, popover lines, check-in
-and Schedule presets. It keeps the current `Preferences` (module state, like the clock): the
-host's `ctx.preferences` when it offers `preferences` (`usePreferencesOf` at start, then
-`onPreferences`, which sets them and sends the lines and badge again; screens re-render on the
-host's own), otherwise `systemPreferences()`: the Mac's region, clock and zone with weeks from
-Monday, as OnTrack behaved before (the SDK's `DEFAULT_PREFERENCES` would start weeks on Sunday).
-The helpers build on the SDK's `formatDate`/`formatDateTime`/`formatTime` and `regionOf(...).order`
-(`monthDay` is `Dec 20` or `20 Dec`, `timeOfDay` `9:00 AM` or `09:00`); epoch times are read in
-the process's own zone, as everywhere else in OnTrack.
+`Settled …`), the drawer, toasts, approval previews, records, popover lines, check-in and Schedule
+presets. It keeps the current `Preferences` (module state, like the clock): the host's
+`ctx.preferences` when it offers `preferences` (`usePreferencesOf` at start and in
+`onPreferences`, which then sends the lines and badge again; screens re-render on the host's own),
+otherwise `systemPreferences()`: the Mac's region, clock and zone with weeks from Monday, as
+OnTrack behaved before (the SDK's `DEFAULT_PREFERENCES` would start weeks on Sunday). Its helpers
+only bind these preferences to the SDK's formatters (`formatMonthDay`, `formatWeekdayDate`,
+`formatDate` with the `month` style, `formatDateTime`, `formatTimeOfDay`, `formatTime`,
+`localToday`); OnTrack has no date formatting of its own.
 
-- **Typed values.** The Due cell's date line is `typed.date` (long, or medium when timed) and the
-  Follows World line's dates are typed (`facetsText`), so a host with `ui.typed-values` writes them
-  in its own formats; the SDK writes them out as text for an older one. Everything else is text
-  OnTrack formats.
+- **Time zone.** OnTrack's days and times (today, overdue, due soon, snoozes, check-ins, periods,
+  occurrence dates) are worked out with `Date`'s local fields, in some 26 places. Rather than pass
+  a zone through each, `usePreferencesOf` points the process's zone at the person's
+  (`useTimeZone`: `process.env.TZ`, which Bun applies at once; back to the process's own without
+  preferences or with a zone that isn't one). That is process-wide state, and acceptable because
+  ToolBelt runs each plugin in its own Bun process: nothing else shares the zone. It follows
+  preference changes: `onPreferences` calls `usePreferencesOf` again (the SDK has already updated
+  `ctx.preferences`), then re-sends the lines and badge, and screens re-render on the host's own
+  signal, so a new zone moves "today" at once. Those local fields, `dayOf(now)` (the SDK's
+  `localToday`; the day `ctx.today()` gives, but on OnTrack's injectable clock, which tests set)
+  and the SDK's formatters therefore agree. Due dates stay zone-less wall-clock strings: a zone
+  change moves "today", not them.
+- **Typed values.** Screens carry dates as `typed.date` where a date stands alone: the Due cell
+  (`day`, or `medium` in another year; `weekday` under Today and Tomorrow), a related task's or an
+  occurrence's meta in lists (`weekday`/`long`, `day`, `medium`), and the Follows World line
+  (`facetsText`). A host with `ui.typed-values` writes them in its own formats, the SDK writes them
+  as text for an older one, and for a host without `ui.date-styles` (ToolBelt before 0.50) it
+  writes the `day`, `weekday` and `month` styles as text. Pills, picker lines and popover lines
+  are text OnTrack formats.
 - **Week start.** `firstDayOfWeek()` sets where a weekly repeat's period starts (`periodAfter`) and
   the Schedule menu's next-week preset: its id stays `monday` (`snooze:<id>` with `monday`) while
   its label is `Next {weekday} {time}`, filled per row (`ui.action(id, values)`; the declared
   labels `SNOOZE_LABELS` are templates). `Tomorrow {time}` likewise.
-- **Reason lines.** `reconcile` writes ISO dates; `humanDates` rewrites them as `formatDate` does
-  before they're stored, so updates read *Due date moved: Jan 5, 2027*.
+- **Reason lines.** `reconcile` gets `prefs` (`ctx.preferences` when the host sends them, else
+  OnTrack's own copy, the Mac's formats, on hosts before ToolBelt 0.49) and `today`, and
+  writes its lines' dates by the person's region: *Due Jan 5, 2027: “Due” of Rent, Jan 2027
+  (World)*, *Settled: Rent, Jan 2027 is done (World)*. Tests compare OnTrack's stored notes, so
+  they pin the SDK's wording; code compares outcomes, never reason text.
+- **Tests.** Every test file runs in one process, so `test/setup.ts` (preloaded by `bunfig.toml`)
+  pins the zone to UTC, the fake host's, and after each test puts back the Mac's preferences and
+  the process's zone.
 
 ### Long lists
 
@@ -824,8 +845,15 @@ start of the day without a time, then rounded to whole days), at least `dueSoon.
 from Scheduled, or an occurrence being made, says how soon it's due in its reason, so it sets
 `dueRemindedAt` and the next reminder waits its turn. `dueTone` is the one color a row's title
 and Due cell share: muted when archived, `danger` overdue, `warning` for `dueWarning`. The Due cell
-reads `dueDistance` ("In 3 days", "2 days overdue", "3 weeks ago") over `absoluteDue` (the date and
-time). `nextWake` includes reminder times and window starts; the plugin redraws when `warnsSince`
+reads the day first (`Today`/`Tomorrow`/`Yesterday` with the time, else a typed `day` date, or
+`medium` in another year) over `dueDistance` ("In 3 days", "1 day overdue", "3 weeks ago"; under
+Today or Tomorrow the date when the distance says nothing more). An open task whose date passed
+before yesterday reads "Dec 26 · overdue" over "2 days ago" (`daysSpan`), its time left out. The
+column is 200 px, room for "Dec 26, 2025 · overdue", and has `fold: true`: when ToolBelt 0.50 hides
+it for width it writes the title and the first line on the name's second line ("Due Dec 28",
+"Due Dec 26 · overdue"), which is why the day, not the distance, comes first, and why "overdue"
+is in that line: ToolBelt writes a folded value without the cell's tone. Yesterday and Today keep
+their names, which read as late beside the row's red dot and title. `nextWake` includes reminder times and window starts; the plugin redraws when `warnsSince`
 finds a window opened since it last looked.
 
 The drawer's stall section (`stallCard`) is a `collapsible` `card` titled *Stalled* or *Stalls
@@ -886,7 +914,9 @@ and `src/ui.ts` draws from it (`ui.rowActions`, `ui.row`, `ui.form`, `ui.dialog`
   Updates dialog, `write-update`, `resume` and `edit-update` are.
 - **Dialogs agents fill**: New task (`task`), Schedule (`snooze`), Watch (`watch`) and the relation
   type editor (`relationType`), each with its form and `save` as its submit, and the label editor
-  (`label`: forms `label`, `label-values`, `label-color`, `label-copy`). The label editor's Save asks only when
+  (`label`: forms `label`, `label-values`, `label-color`, `label-copy`). The label's Type and the
+  relation type's two To how many selects are `appearance: "segmented"` (`ui.segmented-field`,
+  optional; the SDK sends a dropdown to hosts without it). The label editor's Save asks only when
   tasks would lose a value, and one action id asks always or never, so it has two: `save-label`
   and `save-label-losing` (with the confirmation), both the dialog's `submit`, chosen by its fact
   `loses` (`labelFacts`). The plugin runs each only in its own case, so the plain one can't save

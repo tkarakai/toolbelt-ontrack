@@ -18,13 +18,14 @@ import {
 	type ItemOutcome,
 	type LinkedItem,
 	type LinkPolicy,
+	type Preferences,
 	type RecordDate,
 	type RecordFacets,
 	type TextValue,
 	type TypedValue,
 	typed,
 } from "@toolbelt/sdk";
-import { fullDate, humanDates, monthDay } from "./formats";
+import { fullDate, monthDay, preferences } from "./formats";
 import * as life from "./lifecycle";
 import { aboutKey, addNote, setDueFromLink, type About, type Data, type Task } from "./model";
 
@@ -241,7 +242,12 @@ export function presetChoices(facets: RecordFacets | undefined, type: string | u
 // ── applying ────────────────────────────────────────────────────────────
 
 /** What reconciling needs to know beyond the data: the provider's name, today (`YYYY-MM-DD`) and now. */
-export type LinkContext = { source: string; today: string; now: number };
+/**
+ * What a pass of reconcile works with: the provider's name, today and now on OnTrack's clock, and
+ * the preferences its reason lines' dates are written by (`ctx.preferences` from a host that sends
+ * them; OnTrack's own copy, the Mac's formats, before ToolBelt 0.49).
+ */
+export type LinkContext = { source: string; today: string; now: number; prefs?: Preferences };
 
 /**
  * Moves a task to the outcome a policy asked for: Settled (done, failed or canceled, `outcome`
@@ -278,15 +284,15 @@ export function reconcileLink(data: Data, task: Task, link: About, seen: Seen, c
 	if (!item) return undefined;
 	let r: ReturnType<typeof reconcile>;
 	try {
-		r = reconcile(seen.facets, link.policy, link.memory ?? {}, item, { title: seen.title.replace(/\s+/g, " ").trim().slice(0, 200) || undefined, source: ctx.source.slice(0, 200) || undefined, today: ctx.today });
+		r = reconcile(seen.facets, link.policy, link.memory ?? {}, item, { title: seen.title.replace(/\s+/g, " ").trim().slice(0, 200) || undefined, source: ctx.source.slice(0, 200) || undefined, today: ctx.today, prefs: ctx.prefs ?? preferences() });
 	} catch (e) {
 		console.error(`ontrack: #${task.id}'s link to ${link.name} can't be followed: ${String((e as Error)?.message ?? e)}`);
 		return undefined;
 	}
-	// The SDK's lines name dates as YYYY-MM-DD: written down as the person reads them.
+	// The SDK writes the lines' dates by the person's region ("Due Jan 5, 2027: …").
 	const lines: string[] = [];
 	if (r.outcome) {
-		const reason = humanDates(r.outcome.reason);
+		const reason = r.outcome.reason;
 		try {
 			applyOutcome(data, task, r.outcome.to, reason, ctx.source, ctx.now);
 		} catch {
@@ -298,10 +304,10 @@ export function reconcileLink(data: Data, task: Task, link: About, seen: Seen, c
 		setDueFromLink(data, task.id, r.due.to, ctx.now);
 		// A series of one starts where its task's due date is.
 		life.followDue(data, task.id, ctx.now);
-		lines.push(humanDates(r.due.reason));
+		lines.push(r.due.reason);
 	}
 	if (r.notes.length) {
-		const notes = r.notes.map(humanDates);
+		const notes = r.notes;
 		lines.push(...notes);
 		life.markUnread(task, notes.at(-1)!);
 	}
@@ -394,12 +400,6 @@ export function editPolicy(draft: LinkPolicy, field: string, value: unknown, fac
 export const GET_BATCH = 50;
 /** The most linked subjects one pass reads: those with a policy first, then those open tasks show. */
 export const LINKED_MAX = 1000;
-
-/** Local `YYYY-MM-DD` of a moment. */
-export function localDay(ms: number): string {
-	const d = new Date(ms);
-	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 
 /**
  * A subject as `get` answered it, as reconcile reads it: its facets (none before `subjects` 1.7,

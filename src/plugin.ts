@@ -10,11 +10,11 @@
 // service's index in step after every save and adds what a search means to the Tasks screen.
 import { HUES, InvalidInput as Refusal, PERSON, ServiceCallError, type Context, type EventInfo, type Hue, type PluginDefinition, type TagValue, type View as SdkView } from "@toolbelt/sdk";
 import { bind, bindLinks, bindSubjects, recordsAbout, targetOf, ui } from "./declared";
-import { changedLinks, defaultPolicy, editPolicy, linkWatcher, localDay, normalPolicy, presetOf, presetPolicy, reconcileAll, shortDate, type Seen } from "./links";
+import { changedLinks, defaultPolicy, editPolicy, linkWatcher, normalPolicy, presetOf, presetPolicy, reconcileAll, shortDate, type Seen } from "./links";
 import { recordDateOn } from "@toolbelt/sdk";
 import { aboutAnswer, canUse, createParams, recordMethod, subjects, SUBJECTS, taskChanges, TASKS, type Subject } from "./subjects";
 import * as display from "./display";
-import { momentText, setPreferences, usePreferencesOf, weekdayAt } from "./formats";
+import { dayOf, momentText, preferences, usePreferencesOf, weekdayAt } from "./formats";
 import * as life from "./lifecycle";
 import { meaning, SERVICE } from "./meaning";
 import * as model from "./model";
@@ -67,7 +67,7 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 	/** The state of the World subjects tasks are connected to, which links with a policy follow (links.ts). */
 	const follow = linkWatcher({ data: () => data, service: SUBJECTS, invalidate: () => context?.invalidate("screen:tasks"), apply: applyLinks });
 	/** The local day the links last followed: a new day moves dates and yearly rollovers on. */
-	let followedDay = localDay(now());
+	let followedDay = dayOf(now());
 	/** Every change is saved at once; the index follows it a moment later, and consumers of `tasks` hear of it at once. */
 	const save = (d: Data) => {
 		store(d);
@@ -187,7 +187,10 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 	 */
 	function applyLinks(provider: { id: string; name: string }, seen: Map<string, Seen>) {
 		const t = now();
-		const r = reconcileAll(data, provider.id, seen, { source: provider.name, today: localDay(t), now: t });
+		// `dayOf(t)`, not `ctx.today()`: the same day (the SDK's `localToday` with the person's zone),
+		// but on OnTrack's injectable clock, which tests set.
+		const prefs = context?.capabilities.has("preferences") ? context.preferences : preferences();
+		const r = reconcileAll(data, provider.id, seen, { source: provider.name, today: dayOf(t), now: t, prefs });
 		if (!r.tasks.length && !r.memory) return;
 		if (r.tasks.length) {
 			// A repeating task settled this way may make its next occurrence.
@@ -227,8 +230,8 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 
 	/** A new day, seen by the clock or the next event: dates that repeat roll over, and days before a date count again. */
 	function newDay(c: Context) {
-		if (localDay(now()) === followedDay) return;
-		followedDay = localDay(now());
+		if (dayOf(now()) === followedDay) return;
+		followedDay = dayOf(now());
 		followLinks(c);
 	}
 
@@ -370,8 +373,7 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 			if (id === display.STATUS || value === display.valueOf(data, id, task, t)) continue;
 			if (id === display.DUE) {
 				if (value === "today") {
-					const d = new Date(t);
-					const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+					const day = dayOf(t);
 					due = due.includes("T") ? `${day}${due.slice(10)}` : day;
 				} else if (value === "none") due = "";
 				else throw new InvalidInput("Set its due date in the details to move it there.");
@@ -1174,7 +1176,7 @@ else if (p.field === "related") {
 				seen: seenFor,
 				source: () => about.provider()?.name ?? "World",
 				dates: () => {
-					const today = localDay(now());
+					const today = dayOf(now());
 					const out = new Map<string, string>();
 					for (const { dialog, seen } of openLinks()) {
 						for (const d of seen?.facets.dates ?? []) if (!out.has(d.id)) out.set(d.id, `${d.label} · ${shortDate(recordDateOn(d, today), today)}`);
@@ -1201,8 +1203,9 @@ else if (p.field === "related") {
 		},
 		// The person changed their language or region: the SDK draws the screens again; the
 		// popover's lines and the badge are OnTrack's own, so they go again in the new formats.
-		onPreferences(p, c) {
-			setPreferences(p);
+		onPreferences(_p, c) {
+			// Formats, the week's first day and the time zone "today" counts in.
+			usePreferencesOf(c);
 			badge(c);
 		},
 		onServiceState(service, status, c) {

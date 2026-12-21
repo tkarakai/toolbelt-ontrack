@@ -1,14 +1,14 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
-import { asset, describeRecurrence, lazyPane, typed, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Facts, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle, type LinkPolicy } from "@toolbelt/sdk";
+import { asset, describeRecurrence, lazyPane, typed, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Facts, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle, type TextValue, type LinkPolicy } from "@toolbelt/sdk";
 import { appearsAt, deleteNeeds, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, goesBack, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeBy, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, labelFilterId, stateOf, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
-import { fullDate, monthDay, monthYear, stampText, timeOf, timeOfDay, weekdayDate, weekdayDateNear } from "./formats";
+import { dayOf, yearOf, fullDate, monthDay, monthYear, stampText, timeOf, timeOfDay, weekdayDate, weekdayDateNear } from "./formats";
 import type { Meaning } from "./meaning";
 import { facetsLine, facetsText, hasStatus, normalPolicy, OUTCOME_LABELS, policyWords, PRESET_CHOICES, presetChoices, presetOf, STATUS_WORDS } from "./links";
 import { linkSource, NO_CHOICE, seenOf, choosesSubjects, NEW_STATES, subjectsOpen, labelFilterOptions, leadChoices, leadsReadAs, recordable, REPEAT_AT_ONCE, REPEAT_CHOICES, showsAbout, subjectCatalogs, subjectKeys, subjectTags, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
-import { aboutKey, BUILT_IN_RELATIONS, ME, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
+import { aboutKey, BUILT_IN_RELATIONS, shiftDate, ME, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
 
 export type Dialog =
 	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; repeat?: RepeatDraft; error?: string }
@@ -167,6 +167,10 @@ function sharedNote(data: Data, task: Task): string | undefined {
 
 /** A local date as a month and day: "Dec 18" ("18 Dec"). */
 const shortDay = monthDay;
+/** A local date (its time left out) as a typed value ToolBelt writes: "Dec 18" ("18 Dec"). */
+const dayValue = (date: string) => typed.date(date.slice(0, 10), "day");
+/** A local date (its time left out) with its year, as a typed value: "Dec 18, 2026" ("18 Dec 2026"). */
+const dateValue = (date: string) => typed.date(date.slice(0, 10));
 
 /** A local date (maybe with a time) as a day, for series lines: "Mon, Dec 15, 2026" (`short`: "Dec 15, 2026"), in the region's order. */
 export function occurrenceDate(date: string, short = false): string {
@@ -194,7 +198,7 @@ export function occurrencePeriod(data: Data, task: Task, now: number): string | 
 	// No schedule, so no period: its number, which never changes (you may shop twice a day).
 	if (!s.rule) return `No. ${task.series.n}`;
 	const rule = s.rule;
-	const year = new Date(now).getFullYear();
+	const year = yearOf(now);
 	const level = rule.freq === "yearly" ? 0 : rule.freq === "monthly" ? 1 : 2;
 	const fine = Math.min(2, level + (severalPerPeriod(rule) ? 1 : 0));
 	const label = (date: string) => {
@@ -686,6 +690,18 @@ export function friendlyDue(due: string, now: number): string {
 	return dueDate(due, now, days === 0 ? "Today" : days === 1 ? "Tomorrow" : days === -1 ? "Yesterday" : undefined);
 }
 
+/**
+ * A due date as a list item's meta, the way `friendlyDue` words it ("Today", "Fri, Nov 20 · 5:00 PM")
+ * with the date a typed value ToolBelt writes by the person's preferences.
+ */
+export function dueValue(due: string, now: number): TextValue {
+	const days = calendarDays(due, now);
+	const near = days === 0 ? "Today" : days === 1 ? "Tomorrow" : days === -1 ? "Yesterday" : undefined;
+	const day = near ?? typed.date(due.slice(0, 10), Number(due.slice(0, 4)) === yearOf(now) ? "weekday" : "long");
+	const time = timeOf(due);
+	return time ? typed.text([day, ` · ${time}`]) : day;
+}
+
 /** A due date as a date, never Today or Tomorrow: "Thu, Dec 10", "Fri, Nov 20, 2027 · 5:00 PM". */
 export const absoluteDue = (due: string, now: number) => dueDate(due, now);
 
@@ -888,14 +904,32 @@ const HOME_ORDER: SectionId[] = ["inbox", "todo", "working", "snoozed", "watchin
 export const tableOrder = (data: Data) => [...HOME_ORDER.flatMap((id) => inSection(data, id)), ...data.tasks.filter((t) => t.archived).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0) || b.id - a.id)];
 
 /**
- * The due date: how far off it is ("In 3 days"), the date and time under it, in the title's color
- * (`dueTone`): red once overdue, amber while it nears, until the task is settled.
+ * The due date: the day ("Dec 28", "Today, 5:00 PM", the year when it isn't this one's), how far
+ * off it is under it ("In 3 days", "1 day overdue"), in the title's color (`dueTone`): red once
+ * overdue, amber while it nears, until the task is settled. The day comes first because it is
+ * what a phone keeps when the column folds into the row's second line ("Due Dec 28"), and a date
+ * gone by while the task is open says so there too ("Due Dec 26 · overdue", "2 days ago" under
+ * it): ToolBelt writes a folded value without the cell's color. Yesterday and Today keep their
+ * names, which read as late enough beside the row's red dot and title.
  */
 function dueCell(data: Data, task: Task, now: number): Cell {
 	if (!task.due) return null;
+	const due = task.due;
 	const tone = dueTone(data, task, now);
-	// The date itself is a typed value: ToolBelt writes it by the person's preferences, and agents read it unmistakably.
-	return { text: dueDistance(task, now), sub: typed.date(task.due, task.due.includes("T") ? "medium" : "long"), tone, icon: tone === "danger" ? "alarm-clock" : tone === "warning" ? "calendar-clock" : undefined };
+	const days = calendarDays(due, now);
+	const near = days === 0 ? "Today" : days === 1 ? "Tomorrow" : days === -1 ? "Yesterday" : undefined;
+	const time = timeOf(due);
+	const style = Number(due.slice(0, 4)) === yearOf(now) ? "day" : "medium";
+	const icon = tone === "danger" ? "alarm-clock" : tone === "warning" ? "calendar-clock" : undefined;
+	// Overdue for days: the date alone (its time no longer matters) and how long ago.
+	if (!near && isOverdue(task, now)) return { text: typed.text([typed.date(due.slice(0, 10), style), " · overdue"]), sub: `${daysSpan(due, now)} ago`, tone, icon };
+	// A date is a typed value: ToolBelt writes it by the person's preferences, and agents read it unmistakably.
+	const day = typed.date(due, style);
+	const distance = dueDistance(task, now);
+	const text = near ? (time ? `${near}, ${time}` : near) : day;
+	// Under Today or Tomorrow, the distance when it says more ("In 5 hours"), else the date with its weekday.
+	const sub = !near ? distance : distance !== near ? distance : typed.date(due.slice(0, 10), "weekday");
+	return { text, sub, tone, icon };
 }
 
 /** "Waiting on Cobra team · 3 weeks · next check Thu, Dec 10, 9:00 AM · every week · checked 2×": a watched task's second line. */
@@ -1318,7 +1352,7 @@ function relatedItem(data: Data, t: Task, now: number) {
 		dot: overdueDot(t, now),
 		unread: t.unread || undefined,
 		...(dueTone(data, t, now) ? { titleStyle: { color: dueTone(data, t, now)! } } : done ? { titleStyle: { color: "muted" as const } } : {}),
-		...(t.due ? { meta: friendlyDue(t.due, now) } : {}),
+		...(t.due ? { meta: dueValue(t.due, now) } : {}),
 	};
 }
 
@@ -1347,19 +1381,19 @@ const MAKE_NEXT: Action = ui.action("series-make-next");
  * The date an occurrence was made for, with its due date when that moved apart, and when a
  * scheduled one comes back: "Dec 15, 2026 · due Dec 17, 2026", "Dec 20, 2028 · back Dec 20, 2027".
  */
-function occurrenceMeta(data: Data, s: Series, t: Task): string {
+function occurrenceMeta(data: Data, s: Series, t: Task): TextValue {
 	const { date } = t.series!;
 	if (s.from === "immediate") {
 		// A list's trip: when it started, when it was settled and how much of it was.
 		const kids = data.tasks.filter((k) => !k.archived && parentOf(data, k.id) === t.id);
 		const done = kids.filter((k) => k.state === "settled").length;
 		const settled = t.state === "settled" && t.settledAt !== undefined ? localStamp(t.settledAt, false) : undefined;
-		const span = settled ? `${shortDay(date)} – ${shortDay(settled)}` : `started ${shortDay(date)}${t.state === "settled" ? "" : " · open"}`;
-		return kids.length && settled ? `${span} · ${done} settled` : span;
+		const span = settled ? typed.text([dayValue(date), " – ", dayValue(settled)]) : typed.text(["started ", dayValue(date), t.state === "settled" ? "" : " · open"]);
+		return kids.length && settled ? typed.text([span, ` · ${done} settled`]) : span;
 	}
-	const moved = s.due && t.due !== date ? (t.due ? ` · due ${occurrenceDate(t.due, true)}` : " · no due date") : "";
-	const back = t.state === "snoozed" && t.snoozedUntil !== undefined && !t.archived ? ` · back ${occurrenceDate(localStamp(t.snoozedUntil, false), true)}` : "";
-	return `${occurrenceDate(date, true)}${moved}${back}`;
+	const moved = s.due && t.due !== date ? (t.due ? [" · due ", dateValue(t.due)] : [" · no due date"]) : [];
+	const back = t.state === "snoozed" && t.snoozedUntil !== undefined && !t.archived ? [" · back ", dateValue(localStamp(t.snoozedUntil, false))] : [];
+	return typed.text([dateValue(date), ...moved, ...back]);
 }
 
 /**
@@ -1377,8 +1411,8 @@ function nextItem(data: Data, s: Series, task: Task, now: number) {
 	if ("waiting" in u) return { ...base, meta: s.from === "immediate" ? `made as soon as you settle ${which}` : `dated when you settle ${which}` };
 	// When it appears, without the year when that's the due date's.
 	const shows = localStamp(appearsAt(s, u.next), false);
-	const appears = s.due && s.lead ? ` · appears ${shows.slice(0, 4) === u.next.slice(0, 4) ? shortDay(shows) : occurrenceDate(shows, true)}` : "";
-	return { ...base, meta: `${s.due ? "due " : "on "}${occurrenceDate(u.next, true)}${appears}`, actions: [MAKE_NEXT] };
+	const appears = s.due && s.lead ? [" · appears ", shows.slice(0, 4) === u.next.slice(0, 4) ? dayValue(shows) : dateValue(shows)] : [];
+	return { ...base, meta: typed.text([s.due ? "due " : "on ", dateValue(u.next), ...appears]), actions: [MAKE_NEXT] };
 }
 
 /**
@@ -1574,7 +1608,7 @@ const STATUS_TONES = { open: "default", succeeded: "success", failed: "danger", 
  * status and what its link does as pills. Its How it follows… button (E) opens its link policy.
  */
 export function linksCard(task: Task, now: number): Node[] {
-	const today = localDay(now);
+	const today = dayOf(now);
 	const links = listedLinks(task).map((a) => {
 		const seen = seenOf(a);
 		const facets = seen?.facets;
@@ -1645,7 +1679,7 @@ function linkDialog(data: Data, dialog: LinkDialog, now: number): DialogNode {
 	};
 	const has = (o: string) => !!p.outcomes?.includes(o as never);
 	const cancels = (c: string) => !!p.cancelWhen?.includes(c as never);
-	const today = localDay(now);
+	const today = dayOf(now);
 	const line = facetsLine(facets, today);
 	// Plain choices first; the details only under Custom.
 	const preset = dialog.custom ? "custom" : presetOf(p, facets, a?.type);
@@ -1875,7 +1909,8 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 				columns: [
 					// The first column titles the details drawer, so it's the name.
 					{ key: "name", title: "Task", grow: true },
-					{ key: "due", title: "Due", width: 176, priority: 2 },
+					// Wide enough for "Dec 26, 2025 · overdue"; on a phone it folds into the row's second line ("Due Dec 28") rather than going.
+					{ key: "due", title: "Due", width: 200, priority: 2, fold: true },
 					{ key: "idle", title: "Idle for", width: 120, priority: 3 },
 				],
 				appearance: "document",
@@ -2363,9 +2398,7 @@ function beforeDue(due: string | undefined, now: number) {
 
 /** The default custom snooze: tomorrow at 9:00, local time. */
 export function defaultSnooze(now: number) {
-	const d = new Date(now);
-	const t = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
-	return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}T09:00`;
+	return `${shiftDate(dayOf(now), 1)}T09:00`;
 }
 
 function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
@@ -2586,12 +2619,6 @@ const latestUpdate = (t: Task) => {
 /** "Due yesterday", "Due today · 5:00 PM", "Due Fri, Nov 20": a due date as a line's reason. */
 const dueLine = (due: string, now: number) => `Due ${friendlyDue(due, now).replace(/^(Today|Tomorrow|Yesterday)/, (w) => w.toLowerCase())}`;
 
-/** `now`'s local day, as due dates write it (`YYYY-MM-DD`). */
-const localDay = (now: number) => {
-	const d = new Date(now);
-	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-
 /**
  * A line's buttons, by the task's state: its main move first, then Settle and Until tomorrow.
  * Each is a move that happens in place and offers Undo, but the two that ask something first
@@ -2618,7 +2645,7 @@ function lineActions(t: Task): LineAction[] {
  * line's Until tomorrow asks for. A line's id is its task's row id on the Tasks screen.
  */
 export function taskLines(data: Data, now: number): Line[] {
-	const today = localDay(now);
+	const today = dayOf(now);
 	const open = (["inbox", "todo", "working", "stalled"] as const).flatMap((s) => inSection(data, s));
 	const ranks = { waiting: 0, late: 0, soon: 1, later: 2 } as const;
 	return open
@@ -2683,7 +2710,8 @@ function labelDialog(data: Data, dialog: Extract<Dialog, { kind: "label" }>): Di
 		submit: { label: "Save", ...(lost.tasks && { confirm: question }) },
 		children: [
 			...error(dialog.error),
-			ui.form("label", { values: { name: d.name, type: d.type }, fields: { name: { placeholder: "Priority" } } }),
+			// Text or Yes/no: two short, exclusive choices, side by side (a dropdown on older hosts).
+			ui.form("label", { values: { name: d.name, type: d.type }, fields: { name: { placeholder: "Priority" }, type: { appearance: "segmented" } } }),
 			...(d.type === "string"
 				? [
 						ui.form("label-values", {
@@ -2757,7 +2785,8 @@ function relationTypeDialog(data: Data, dialog: Extract<Dialog, { kind: "relatio
 				values: { name: d.name, one: COUNT(d.one), called: d.called, use: d.use, both: d.both },
 				fields: {
 					name: { placeholder: "Child of", description: "How this task relates to the other one, read from this task." },
-					one: { ...(d.both && { description: "One: tasks pair up, each related this way to one other at most." }) },
+					// Many or One, side by side.
+					one: { appearance: "segmented", ...(d.both && { description: "One: tasks pair up, each related this way to one other at most." }) },
 					called: { placeholder: d.one ? "Parent" : "Parents", description: `Optional. What this task calls the other ${d.one ? "one" : "ones"}. Empty: the name.` },
 					use: { placeholder: "Use when this task is one step of a bigger task.", description: "Optional. Shown when choosing a relation, and read by agents." },
 					both: { description: "Like Related to: one name, the same from either task." },
@@ -2773,6 +2802,7 @@ function relationTypeDialog(data: Data, dialog: Extract<Dialog, { kind: "relatio
 							values: { inverse: d.inverse, inverseOne: COUNT(d.inverseOne), inverseCalled: d.inverseCalled },
 							fields: {
 								inverse: { placeholder: "Parent of", description: "How the other task relates back to this one." },
+								inverseOne: { appearance: "segmented" },
 								inverseCalled: { placeholder: d.inverseOne ? "Child" : "Children", description: `Optional. What the other task calls ${d.inverseOne ? "this one" : "these"}. Empty: the name.` },
 							},
 						}),

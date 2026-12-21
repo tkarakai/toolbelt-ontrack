@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- **Due dates fit on a phone.** The Due column now shows the day first (*Dec 28*, *Today, 5:00 PM*) with how far off it is under it (*In 3 days*, *1 day overdue*); a date that has passed says so (*Dec 26 · overdue*, *2 days ago* under it). Where the column doesn't fit, as on a phone, the day moves to the task's second line (*Due Dec 28*, *Due Dec 26 · overdue*), so task names keep their room. Needs ToolBelt 0.50 or newer; older ToolBelts drop the column on narrow screens, as before.
+- **"Today" follows your time zone.** Today, overdue, due soon, Schedule's times, check-ins and repeating periods count in the time zone set in ToolBelt's Language & Region, not the Mac's.
+- **Updates from World read more naturally**, with dates in your format: *Settled: Rent, Jan 2027 is done (World)*, *Due Jan 5, 2027: “Due” of Rent, Jan 2027 (World)*.
+- Series and related-task lists, and World events in World connection, write their dates in your format (*Sep 15, 2026* instead of *2026-09-15*).
+- A label's Type (Text, Yes/no) and a relation type's To how many (Many, One) are side-by-side choices you can move through with the arrow keys. Needs ToolBelt 0.50 or newer; older ToolBelts show a dropdown.
+- Built with ToolBelt SDK 0.39.0 (was 0.38.0).
 
 ## 0.47.0 — 2026-12-21
 - **Dates and times follow ToolBelt's Language & Region.** Due dates, check-ins, Schedule's times, row lines, the drawer, updates and popover lines use your date order and 12- or 24-hour clock, and weeks start where you say: Z's menu offers *Next Monday 9:00 AM* or *Next Sunday 9:00 AM*, and weekly repeats count from that day. A change there shows at once. Needs ToolBelt 0.49 or newer; older ToolBelts follow the Mac's formats, with weeks from Monday, as before. Updates from World write dates as you read them (*Due date moved: Jan 5, 2027*).

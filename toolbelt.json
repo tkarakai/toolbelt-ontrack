@@ -88,7 +88,9 @@
       "services.changes",
       "ui.group-add",
       "preferences",
-      "ui.typed-values"
+      "ui.typed-values",
+      "ui.date-styles",
+      "ui.segmented-field"
     ]
   },
   "services": {

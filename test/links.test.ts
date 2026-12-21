@@ -2,12 +2,13 @@
 // policy against record facets, and the wiring on the SDK's fake host: on load, on World's change
 // signals, when the service comes back, when the day changes, and `tasks.create` with a policy.
 import { afterEach, expect, test } from "bun:test";
-import { PERSON, type LinkPolicy, type PluginMessage, type RecordFacets } from "@toolbelt/sdk";
+import { DEFAULT_PREFERENCES, PERSON, type LinkPolicy, type PluginMessage, type RecordFacets } from "@toolbelt/sdk";
 import { fakeHost, type FakeService } from "@toolbelt/sdk/testing";
 import * as life from "../src/lifecycle";
 import { defaultPolicy, editPolicy, facetsLine, itemOf, policyWords, presetOf, presetPolicy, reconcileLink, type LinkContext } from "../src/links";
 import { addTask, parseData, seed, setAbout, setLinkPolicy, updateTask, type Data, type Task } from "../src/model";
 import { ontrack } from "../src/plugin";
+import { setPreferences } from "../src/formats";
 
 const START = new Date(2026, 11, 19, 12, 0).getTime();
 const DAY = 86_400_000;
@@ -33,8 +34,8 @@ const follow = (data: Data, task: Task, facets: RecordFacets, now = START) => re
 
 test("a record that succeeded settles the task, one that failed or was canceled settles it so, each with its reason line", () => {
 	for (const [state, outcome, line] of [
-		["succeeded", undefined, "Settled: Rent, Jan 2027 succeeded (World)"],
-		["failed", "failed", "Failed: Rent, Jan 2027 failed (World: written off)"],
+		["succeeded", undefined, "Settled: Rent, Jan 2027 is done (World)"],
+		["failed", "failed", "Failed: Rent, Jan 2027 didn't happen (World: written off)"],
 		["canceled", "canceled", "Canceled: Rent, Jan 2027 was canceled (World)"],
 	] as const) {
 		const { data, task } = linked();
@@ -79,7 +80,7 @@ test("a correction moves what the policy set: a late payment turns failed into d
 	follow(data, task, rent("succeeded"));
 	expect(task.state).toBe("settled");
 	expect(task.outcome).toBeUndefined();
-	expect(notes(task).at(-1)).toBe("Settled: Rent, Jan 2027 succeeded (World)");
+	expect(notes(task).at(-1)).toBe("Settled: Rent, Jan 2027 is done (World)");
 });
 
 test("what the person changed by hand stands, with a note", () => {
@@ -96,25 +97,34 @@ test("what the person changed by hand stands, with a note", () => {
 	life.transition(other.data, other.task.id, "settled", {}, START);
 	expect(follow(other.data, other.task, rent("failed"))).toBe("task");
 	expect(other.task.outcome).toBeUndefined();
-	expect(notes(other.task).at(-1)).toBe("Not changed: Rent, Jan 2027 failed (World: written off); it was set to succeeded by hand");
+	expect(notes(other.task).at(-1)).toBe("Not changed: Rent, Jan 2027 didn't happen (World: written off); it was marked done by hand");
+});
+
+test("reason lines write their dates by the person's region: Germany puts the day first", () => {
+	setPreferences({ ...DEFAULT_PREFERENCES, region: "DE", hourCycle: "h23", firstDayOfWeek: 1 });
+	const { data, task } = linked();
+	follow(data, task, rent("open", "2027-01-05"));
+	expect(notes(task)).toEqual(["Due 5 Jan 2027: “Due” of Rent, Jan 2027 (World)"]);
+	follow(data, task, rent("succeeded", "2027-01-05"));
+	expect(notes(task).at(-1)).toBe("Settled: Rent, Jan 2027 is done (World)");
 });
 
 test("the due date follows the record's deadline until the person sets the task's own; then a note says the deadline moved", () => {
 	const { data, task } = linked();
 	expect(follow(data, task, rent("open", "2027-01-01"))).toBe("task");
 	expect(task.due).toBe("2027-01-01");
-	// The SDK's ISO dates are written as the person reads them.
-	expect(notes(task)).toEqual(["Due date: Jan 1, 2027, “Due” of Rent, Jan 2027 (World)"]);
+	// The SDK writes the dates as the person reads them (US here).
+	expect(notes(task)).toEqual(["Due Jan 1, 2027: “Due” of Rent, Jan 2027 (World)"]);
 	// A time of day the person gave stays when the date moves.
 	updateTask(data, task.id, { name: task.name, due: "2027-01-01T09:00", desc: "", labels: {} }, START);
 	follow(data, task, rent("open", "2027-01-05"));
 	expect(task.due).toBe("2027-01-05T09:00");
-	expect(notes(task).at(-1)).toBe("Due date moved: Jan 5, 2027, “Due” of Rent, Jan 2027 (World)");
+	expect(notes(task).at(-1)).toBe("Due date moved to Jan 5, 2027: “Due” of Rent, Jan 2027 (World)");
 	// The person's own date wins.
 	updateTask(data, task.id, { name: task.name, due: "2027-01-03", desc: "", labels: {} }, START);
 	follow(data, task, rent("open", "2027-01-10"));
 	expect(task.due).toBe("2027-01-03");
-	expect(notes(task).at(-1)).toBe("Deadline moved: Jan 10, 2027, “Due” of Rent, Jan 2027 (World); kept the date set by hand, Jan 3, 2027");
+	expect(notes(task).at(-1)).toBe("Deadline moved to Jan 10, 2027: “Due” of Rent, Jan 2027 (World); kept Jan 3, 2027, set by hand");
 	expect(task.unread).toBe(true);
 	// Days before the date.
 	const early = linked({ due: { date: "due", daysBefore: 7 } });
@@ -254,13 +264,13 @@ test("on load a link with a policy reads its subject with get and reconciles: Wo
 	await start(linked().data, w);
 	expect(w.gets).toEqual([["o5"]]);
 	expect(last().tasks[0]!.state).toBe("settled");
-	expect(last().tasks[0]!.updates.map((u) => u.text)).toEqual(["Settled: Rent, Jan 2027 succeeded (World)"]);
+	expect(last().tasks[0]!.updates.map((u) => u.text)).toEqual(["Settled: Rent, Jan 2027 is done (World)"]);
 	// Written by World, as the timeline names it; the task keeps why it settled, and who settled it.
 	expect(last().tasks[0]!.updates[0]!.by).toBe("World");
-	expect(last().tasks[0]!.cameBack).toEqual({ reason: "Settled: Rent, Jan 2027 succeeded (World)", at: START, by: "World" });
+	expect(last().tasks[0]!.cameBack).toEqual({ reason: "Settled: Rent, Jan 2027 is done (World)", at: START, by: "World" });
 	// Its row says so at a glance: why in its second line, a link mark with the reason.
-	expect(row(1).cells.name.sub).toBe("Settled today, 12:00 PM · Rent, Jan 2027 succeeded (World)");
-	expect(row(1).cells.name.marks).toContainEqual({ icon: "link-2", tooltip: "Settled: Rent, Jan 2027 succeeded (World)" });
+	expect(row(1).cells.name.sub).toBe("Settled today, 12:00 PM · Rent, Jan 2027 is done (World)");
+	expect(row(1).cells.name.marks).toContainEqual({ icon: "link-2", tooltip: "Settled: Rent, Jan 2027 is done (World)" });
 	// Its memory is kept with the link.
 	expect(last().tasks[0]!.about![0]!.memory).toEqual({ wanted: "succeeded", applied: "succeeded", cause: "status" });
 });
@@ -316,7 +326,7 @@ test("a new day reads the subjects again: a repeating date rolls over to its nex
 	await event("select", { rowId: "1" });
 	await settle();
 	expect(last().tasks[0]!.due).toBe("2027-12-19");
-	expect(last().tasks[0]!.updates.at(-1)!.text).toBe("Due date moved: Dec 19, 2027, 1 day before “Birthday” of Mum (World)");
+	expect(last().tasks[0]!.updates.at(-1)!.text).toBe("Due date moved to Dec 19, 2027: 1 day before “Birthday” of Mum (World)");
 });
 
 test("tasks.create takes a link policy per subject (1.3); older callers' plain ids still work; tasks.about answers policies and outcomes", async () => {

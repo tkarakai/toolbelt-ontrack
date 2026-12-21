@@ -41,17 +41,40 @@ test("the Due cell's first line says how far off it is, in the largest unit that
 	expect(dueDistance(done("2026-11-30"), NOW)).toBe("7 days ago");
 });
 
-test("every due date shows how far off first and the date and time under it", () => {
+test("every due date shows its day first, how far off under it, so a phone can fold it into the row", () => {
 	const data = seed();
 	addTask(data, { name: "Dayton Property Tax", due: "2026-12-10", desc: "", labels: {} }, NOW);
 	addTask(data, { name: "Call", due: "2027-01-15 17:00", desc: "", labels: {} }, NOW);
 	addTask(data, { name: "No date", due: "", desc: "", labels: {} }, NOW);
+	addTask(data, { name: "Today", due: "2026-12-07T19:30", desc: "", labels: {} }, NOW);
+	addTask(data, { name: "Tomorrow", due: "2026-12-08", desc: "", labels: {} }, NOW);
+	addTask(data, { name: "Late", due: "2026-12-04", desc: "", labels: {} }, NOW);
 	const rows = rowsAt(data, NOW);
-	// The date is a typed value ToolBelt writes by the person's preferences: with its weekday, or with its time.
-	expect(rows.get("1").cells.due).toMatchObject({ text: "In 3 days", sub: { typed: "date", date: "2026-12-10", style: "long" } });
-	expect(rows.get("2").cells.due.text).toBe("In 5 weeks");
-	expect(rows.get("2").cells.due.sub).toEqual({ typed: "date", date: "2027-01-15T17:00", style: "medium" });
+	// The date is a typed value ToolBelt writes by the person's preferences: this year's without its year.
+	expect(rows.get("1").cells.due).toMatchObject({ text: { typed: "date", date: "2026-12-10", style: "day" }, sub: "In 3 days" });
+	expect(rows.get("2").cells.due).toMatchObject({ text: { typed: "date", date: "2027-01-15T17:00", style: "medium" }, sub: "In 5 weeks" });
 	expect(rows.get("3").cells.due).toBeNull();
+	// Today and Tomorrow by name, with the time; under them, the hours left or the date.
+	expect(rows.get("4").cells.due).toMatchObject({ text: "Today, 7:30 PM", sub: "In 5 hours" });
+	expect(rows.get("5").cells.due).toMatchObject({ text: "Tomorrow", sub: { typed: "date", date: "2026-12-08", style: "weekday" } });
+	// Days late: the date says overdue itself, for the phone's folded line ("Due Dec 4 · overdue"), and how long ago under it.
+	expect(rows.get("6").cells.due).toMatchObject({ text: { typed: "text", parts: [{ typed: "date", date: "2026-12-04", style: "day" }, " · overdue"] }, sub: "3 days ago", tone: "danger", icon: "alarm-clock" });
+});
+
+test("overdue stays in words where the column folds: yesterday and today by name, older dates with \"overdue\"", () => {
+	const data = seed();
+	addTask(data, { name: "Yesterday", due: "2026-12-06T17:00", desc: "", labels: {} }, NOW - 7 * 86_400_000);
+	addTask(data, { name: "This morning", due: "2026-12-07T08:00", desc: "", labels: {} }, NOW - 7 * 86_400_000);
+	addTask(data, { name: "Last year", due: "2025-11-20T09:00", desc: "", labels: {} }, NOW - 400 * 86_400_000);
+	const rows = rowsAt(data, NOW);
+	expect(rows.get("1").cells.due).toMatchObject({ text: expect.stringMatching(/^Yesterday, /), sub: "21 hours overdue", tone: "danger" });
+	expect(rows.get("2").cells.due).toMatchObject({ text: expect.stringMatching(/^Today, /), sub: expect.stringMatching(/hours? overdue$/), tone: "danger" });
+	expect(rows.get("3").cells.due).toMatchObject({ text: { typed: "text", parts: [{ typed: "date", date: "2025-11-20", style: "medium" }, " · overdue"] }, sub: "1 year ago" });
+});
+
+test("the Due column folds into the row's second line when a phone hides it", () => {
+	const table = (tasksScreen(seed(), { search: "", filters: { "workflow-state": [] }, arrange: null }, NOW) as any).children[0];
+	expect(table.columns.find((c: any) => c.key === "due")).toMatchObject({ title: "Due", fold: true });
 });
 
 test("the title and the Due cell always share one color, whatever the state, until the task is settled", () => {

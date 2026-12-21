@@ -7,7 +7,7 @@
 // mark tasks unread, and only a hidden task moves when time comes, to its home: To do once you
 // accepted it, else the Inbox. Time stalls a task left untouched; nothing settles a task but you.
 import { describeRecurrence, isRecurrence, type Recurrence } from "@toolbelt/sdk";
-import { firstDayOfWeek, fullDate, timeOf, timeOfDay } from "./formats";
+import { dayOf, firstDayOfWeek, fullDate, timeOf, timeOfDay } from "./formats";
 import { ME, addTask, addUpdate, CADENCE_UNITS, copiedLabels, MAX_STALL_MINUTES, deleteTask as dropTask, descendantsOf, dueAt, findTask, InvalidInput, parentOf, repeatingIn, ruleDateAfter, shiftDate, type Cadence, type Data, type Order, type Series, type StallSettings, type Task, type TaskState, type Watch } from "./model";
 
 
@@ -819,8 +819,7 @@ const pad2 = (n: number) => String(n).padStart(2, "0");
 /** A local moment as a date like due dates: `YYYY-MM-DD`, with `THH:MM` when `time`. */
 export function localStamp(ms: number, time: boolean): string {
 	const d = new Date(ms);
-	const day = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-	return time ? `${day}T${pad2(d.getHours())}:${pad2(d.getMinutes())}` : day;
+	return time ? `${dayOf(ms)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}` : dayOf(ms);
 }
 
 const dayNumber = (date: string) => {

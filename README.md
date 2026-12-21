@@ -418,9 +418,11 @@ date arriving brings a scheduled task back early.
 
 ### Due-date reminders
 
-The Due column says how far off each due date is (`Today`, `Tomorrow`, `In 3 days`, `In 2 weeks`,
-`In 4 months`, `In 5 hours`; once past, `2 days overdue` while the task is open or `3 weeks ago`
-once it's done with), with the date and time under it.
+The Due column shows each due date's day (`Dec 28`, `Today, 5:00 PM`, `Tomorrow`, with the year
+when it isn't this one) and, under it, how far off it is (`In 3 days`, `In 2 weeks`, `In 4 months`,
+`In 5 hours`; once past, `2 days overdue` while the task is open or `3 weeks ago` once it's done
+with). On a phone, where the column doesn't fit, the day moves to the row's second line (`Due
+Dec 28`). "Today" is today in the time zone set in ToolBelt's Language & Region.
 
 As a due date nears, an open task's title and Due date turn amber, together, in every workflow
 state, until it's settled; once it's overdue they turn red, with the red dot. Title and due date

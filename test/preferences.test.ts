@@ -30,8 +30,6 @@ test("dates and times read in the region's order, on the person's clock", () => 
 	expect([f.monthDay("2026-12-20"), f.weekdayDate("2026-12-20", false), f.weekdayDate("2027-01-01", true), f.timeOfDay(9, 0), f.timeOfDay(17, 5)]).toEqual(["20 Dec", "Sun 20 Dec", "Fri 1 Jan 2027", "09:00", "17:05"]);
 	expect(f.fullDate("2027-01-01")).toBe("1 Jan 2027");
 	expect(f.momentText(START, START)).toBe("Sun 20 Dec, 12:00");
-	// The SDK's reason lines name dates as YYYY-MM-DD.
-	expect(f.humanDates("Due date: 2027-01-01, “Due” of Rent (World)")).toBe("Due date: 1 Jan 2027, “Due” of Rent (World)");
 });
 
 test("a week starts on the person's first day: Schedule's next week and a period counted from settling", () => {
@@ -64,8 +62,7 @@ test("with ToolBelt's preferences the Schedule menu, the Due column and the popo
 	const menu = () => (tree().children[0].actions as any[]).find((a) => a.id === "snooze").menu.map((a: any) => a.label);
 	expect(menu()).toEqual(["3 hours", "This evening", "Tomorrow 09:00", "Next Monday 09:00"]);
 	// The due date is a typed value: ToolBelt writes it.
-	expect(rowOf(tree(), "1").cells.due.sub).toEqual({ typed: "date", date: "2026-12-20T17:00", style: "medium" });
-	expect((rowOf(host!.shown("screen:tasks"), "1") as any).cells.due.sub).toBe("20 Dec 2026, 17:00");
+	expect(rowOf(tree(), "1").cells.due).toMatchObject({ text: "Today, 17:00", sub: "In 5 hours" });
 	expect(JSON.stringify(linesSent().at(-1))).toContain("Today · 17:00");
 	// The person picks a 12-hour clock and weeks from Sunday: the screen and the lines go again.
 	await host!.preferences({ hourCycle: "h12", firstDayOfWeek: 0, region: "US" });
@@ -80,4 +77,26 @@ test("an older host without preferences keeps the Mac's formats and weeks from M
 	const menu = (tree().children[0].actions as any[]).find((a) => a.id === "snooze").menu.map((a: any) => a.label);
 	expect(menu.at(-1)).toMatch(/^Next Monday 9:00/);
 	expect(typeof rowOf(tree(), "1").cells.due.sub).toBe("string");
+	expect(typeof rowOf(tree(), "1").cells.due.text).toBe("string");
+});
+
+test("today is the person's: in Auckland, already Monday while the process's clock says Sunday", async () => {
+	const d = seed();
+	addTask(d, { name: "Call the bank", due: "2026-12-21", desc: "", labels: {} }, START - 1000);
+	addTask(d, { name: "Pay the plumber", due: "2026-12-20", desc: "", labels: {} }, START - 1000);
+	// 12:00 UTC on Sunday the 20th is 1:00 on Monday the 21st in Auckland.
+	host = fakeHost(ontrack({ load: () => structuredClone(d), save: () => {}, now: () => START }), { preferences: { ...GB, timeZone: "Pacific/Auckland" } });
+	await host.hello([...BASE, "preferences", "ui.typed-values", "ui.date-styles"]);
+	await host.open("screen:tasks");
+	expect(f.dayOf(START)).toBe("2026-12-21");
+	expect(rowOf(tree(), "1").cells.due.text).toBe("Today");
+	expect(rowOf(tree(), "2").cells.due).toMatchObject({ text: "Yesterday", sub: "1 day overdue" });
+	// The snooze menu counts from 1:00 on Monday too.
+	expect((tree().children[0].actions as any[]).find((a) => a.id === "snooze").menu.map((a: any) => a.label)).toContain("Tomorrow 09:00");
+	// Back to UTC: Sunday again.
+	await host.preferences({ timeZone: "UTC" });
+	expect(rowOf(tree(), "1").cells.due.text).toBe("Tomorrow");
+	expect(rowOf(tree(), "2").cells.due.text).toBe("Today");
+	// With ToolBelt's date styles the day's date is a typed value ToolBelt writes; this one is today's.
+	expect(rowOf(tree(), "2").cells.due.sub).toEqual({ typed: "date", date: "2026-12-20", style: "weekday" });
 });
