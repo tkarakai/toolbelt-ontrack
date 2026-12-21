@@ -6,6 +6,7 @@
 // type `r<id>`. ToolBelt records the drawer's and the Stalling card's form fields itself.
 import type { RecordChange, RevertRecord } from "@toolbelt/sdk";
 import { STATUS_LABELS } from "./display";
+import { timeOf, weekdayDate } from "./formats";
 import * as life from "./lifecycle";
 import * as model from "./model";
 import { InvalidInput, type Data, type Label, type Task } from "./model";
@@ -40,13 +41,9 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** A due date as a moment, not relative to today ("Mon, Dec 1" or "Mon, Dec 1 · 9:00 AM"): records are read later. */
 export function dueText(due: string | undefined): string {
 	if (!due) return "No due date";
-	const [day, time] = due.split("T") as [string, string?];
-	const [y, mo, d] = day.split("-").map(Number);
-	const date = new Date(y!, mo! - 1, d!);
-	const name = date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
-	if (!time) return name;
-	const [h, mi] = time.split(":").map(Number);
-	return `${name} · ${new Date(2000, 0, 1, h, mi).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+	const name = weekdayDate(due, true);
+	const time = timeOf(due);
+	return time ? `${name} · ${time}` : name;
 }
 
 /**

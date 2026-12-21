@@ -75,6 +75,10 @@ keeps room for a real agent later.
   theirs is muted; Settled and Archived have none. The moment a state turns on is spelled out on
   the row's second line, before the description's first line: `Back Mon, Dec 14, 9:00 AM`,
   `Working since today, 10:20 AM`, `Stalled since Mon, Dec 7, 9:00 AM`, `Settled Nov 30, 4:00 PM`.
+- **Dates and times follow ToolBelt's Language & Region** (ToolBelt 0.49 or newer): the order of
+  dates (`Dec 20` or `20 Dec`), 12- or 24-hour time (`9:00 AM` or `09:00`) and where weeks start
+  (Next Monday or Next Sunday, weekly repeats) change as soon as you change them there. Older
+  ToolBelts follow the Mac's own formats, with weeks from Monday.
 - Search matches names, descriptions, updates and label values.
 - The **details drawer** is where you edit a task: see [Editing in the drawer](#editing-in-the-drawer).
 - **Settings** (in ToolBelt's Settings → Plugin settings → OnTrack, or the cog in OnTrack's header;
@@ -191,11 +195,14 @@ A World connection can follow what it names. A task about *Rent, Jan 2027* (a pa
 World) settles when World says it's paid, settles as **Failed** when it's written off or
 **Canceled** when it's no longer due, reopens if the payment is undone, and keeps its due date on
 the payment's. The drawer's **Follows World** section lists each subject the task follows, with its
-state (*due Jan 1 · €1,200 of €2,000 paid*), its status and what the link does. **How it follows…**
-(E) opens its link policy: pick **Follow it**, **Settle when it's done**, **Only its date** or
-**Don't follow**, then change the details underneath: settle, fail or cancel with it; cancel the
-task when it's archived, deleted or ended; take one of its dates as the due date, some days before
-if you like; keep the task open while one of its conditions is on; and reopen what it closed.
+state (*due Jan 1 · €1,200 of €2,000 paid*), its status and what the link does. **How it follows
+World…** (L on the task, or E on the subject in Follows World) opens its link policy as plain
+choices, each saying what it would do for that subject: **Follow it**, **Settle when it's done**,
+**Only its date**, **Don't follow** or **Custom**. Custom starts from the policy you have and shows
+each rule: settle, fail or cancel with it; cancel the task when it's archived, deleted or ended;
+take one of its dates as the due date, some days before if you like; keep the task open while one
+of its conditions is on; and reopen what it closed. **Connect to World…** (C) goes to the drawer's
+World connection, so C, then L, links a subject and sets its policy from the keyboard.
 
 - Connecting a task by hand to something with an outcome (a payment or a service due) starts with
   Follow it; a plain person or thing starts with no policy. A task World makes can bring its own.
@@ -203,9 +210,12 @@ if you like; keep the task open while one of its conditions is on; and reopen wh
   World's state would have changed it, a note says so instead (*Not changed: Rent, Jan 2027 failed
   (World: written off); it was set to succeeded by hand*). Once you set the task's own due date,
   yours wins, and a note says each time World's date moves.
-- Every change it makes writes a line in the task's updates (*Settled: Rent, Jan 2027 succeeded
-  (World)*, *Due date moved: 2027-01-05, “Due” of Rent, Jan 2027 (World)*); a reopened task or a
-  note also marks the task unread. A failed or canceled task says so where it's settled.
+- Every change it makes writes a line in the task's updates, by World (*Settled: Rent, Jan 2027
+  succeeded (World)*, *Due date moved: Jan 5, 2027, “Due” of Rent, Jan 2027 (World)*); a reopened
+  task or a note also marks the task unread. A task World settled or reopened says why on its row
+  and at the top of its drawer, with a link mark (*Settled today, 3:05 PM · Rent, Dec 2026
+  succeeded (World: Nothing outstanding)*), until it moves again. A failed or canceled task has a
+  Failed or Canceled pill, in Settled too.
 - When World can't be reached nothing changes, and the task catches up once it can. Something World
   no longer has counts as deleted. Archived tasks are left alone until they're unarchived.
 - It needs a World that says the state of its things (`subjects` 1.7); with an older World, a link
@@ -392,8 +402,8 @@ untouched stalls, and a stalled task you touch goes back to Working on (see
 ### Scheduling
 
 **Schedule…** (Z, Scheduled in the drawer's Workflow, or a drag into Scheduled) puts a task out of
-sight until a start date. Z's menu offers 3 hours, This evening, Tomorrow 9:00 and Next Monday
-9:00; its dialog asks:
+sight until a start date. Z's menu offers 3 hours, This evening, Tomorrow 9:00 AM and the start of
+next week at 9:00 AM (Next Monday, or Next Sunday where weeks start on Sunday); its dialog asks:
 
 - **Start on**: a date and time (a date alone means 9:00), with the menu's times as quick picks
   and, when the task has a due date, *Day before due*, *3 days before due* and *1 week before due*

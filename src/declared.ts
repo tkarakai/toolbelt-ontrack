@@ -29,7 +29,8 @@ export const RECURRENCE_CHOICES: RecurrenceChoice[] = [
 
 /** The Schedule menu's times (`snoozeChoices` in lifecycle.ts offers those still ahead). */
 export const SNOOZE_CHOICE_IDS = ["3h", "evening", "tomorrow", "monday"] as const;
-const SNOOZE_LABELS: Record<(typeof SNOOZE_CHOICE_IDS)[number], string> = { "3h": "3 hours", evening: "This evening", tomorrow: "Tomorrow 9:00", monday: "Next Monday 9:00" };
+// Times on the person's clock ("9:00 AM", "09:00"); `monday` is the start of next week, on their first day of the week.
+const SNOOZE_LABELS: Record<(typeof SNOOZE_CHOICE_IDS)[number], string> = { "3h": "3 hours", evening: "This evening", tomorrow: "Tomorrow {time}", monday: "Next {weekday} {time}" };
 
 /**
  * Each move's action id and the state it moves the task to; `home` is the task's home, To do once
@@ -273,7 +274,7 @@ export const waitingOn = (data: Pick<Data, "tasks"> | undefined) => [...new Set(
 /** What a task's actions depend on beyond itself (`taskOffers` in ui.ts). */
 export type Offers = { settleStop?: boolean; scheduleForItsTime?: boolean; freesDate?: boolean };
 /** Where a row stands in its group's tree, and what its drawer's fields depend on. */
-export type RowExtras = { canIndent?: boolean; canOutdent?: boolean; warns?: boolean; repeats?: boolean; scheduled?: boolean; appears?: boolean; subjects?: boolean; recordable?: boolean };
+export type RowExtras = { canIndent?: boolean; canOutdent?: boolean; warns?: boolean; repeats?: boolean; scheduled?: boolean; appears?: boolean; subjects?: boolean; recordable?: boolean; worldLinks?: boolean };
 /** What a task's drawer holds, which its drawer's actions depend on (`drawerFacts` in ui.ts). */
 export type DrawerFacts = { linked?: boolean; nextPlanned?: boolean; seriesCut?: boolean; seriesWhole?: boolean };
 
@@ -298,6 +299,7 @@ export function taskFacts(task: Task, stallOn: boolean, offers: Offers = {}, ext
 		appears: !!extras.appears,
 		subjects: !!extras.subjects,
 		recordable: !!extras.recordable,
+		worldLinks: !!extras.worldLinks,
 		linked: !!drawer.linked,
 		nextPlanned: !!drawer.nextPlanned,
 		seriesCut: !!drawer.seriesCut,
@@ -350,6 +352,7 @@ export const ui = declarePlugin({
 						appears: { describe: "Its occurrences have due dates." },
 						subjects: { describe: "Its World connection field shows: the person's people and things, arrangements and events (World) can be chosen, or it's connected to some." },
 						recordable: { describe: "It's connected to some of the person's people and things or arrangements, and World can be reached to record what happened." },
+						worldLinks: { describe: "Its drawer's Follows World section lists a World subject it's connected to." },
 						// What its drawer holds: the drawer's actions are on these parts.
 						linked: { describe: "It has relations or is in a series." },
 						nextPlanned: { label: "its series' next occurrence is planned" },
@@ -410,6 +413,9 @@ export const ui = declarePlugin({
 		"write-update": { ...view("Opens the task's Updates dialog; its Save adds the update."), agent: false, label: "Add update", on: ROWS, icon: "message-square-plus", key: "shift+u", group: "edit", focus: "update" },
 		// In the drawer, R goes to its Related field; otherwise it opens a dialog.
 		relate: { ...view("Opens the Relate dialog."), agent: false, label: "Relate to…", on: ROWS, when: OPEN, icon: "link", key: "r", group: "edit", focus: "related" },
+		// C picks a World subject in the drawer's World connection field; L opens how the task follows its newest one.
+		connect: { ...view("Opens the World connection field's picker."), agent: false, label: "Connect to World…", on: ROWS, when: { ...OPEN, subjects: true }, icon: "globe", key: "c", group: "edit", focus: "about" },
+		"follow-link": { ...view("Opens how the task follows the newest World subject it's connected to."), agent: false, label: "How it follows World…", on: ROWS, when: { worldLinks: true }, icon: "link-2", key: "l", group: "edit" },
 		"mark-unread": { ...write(), label: "Mark unread", on: ROWS, when: { ...OPEN, state: UNSETTLED, unread: false }, icon: "mail", key: "u", group: "edit" },
 		"mark-read": { ...write(), label: "Mark read", on: ROWS, when: { ...OPEN, state: UNSETTLED, unread: true }, icon: "mail-open", key: "u", group: "edit" },
 		indent: { ...write("Makes the task a subtask of the task above it."), label: "Make it a subtask", on: ROWS, when: { canIndent: true }, icon: "indent-increase", key: "alt+right", group: "order" },
@@ -513,6 +519,7 @@ export const ui = declarePlugin({
 				phase: { describe: "The subject has a life that can end (an arrangement, a document's validity)." },
 				dates: { describe: "The subject has dates." },
 				follows: { label: "Due date follows a date" },
+				custom: { label: "When it changes is Custom: the details show" },
 				conditions: { describe: "The subject has conditions (on or off)." },
 			},
 		},
@@ -612,17 +619,17 @@ export const ui = declarePlugin({
 		"link-policy": {
 			effect: "view",
 			fields: {
-				preset: { label: "When it changes", type: "select", options: PRESET_CHOICES.map(({ value, label, description }) => ({ value, label, description })), describe: "follow, settle, date or off set the details below for this subject; custom is any other choice of them." },
-				succeeded: { label: "Settle it when it succeeds", type: "switch", when: { status: true } },
-				failed: { label: "Settle it as failed when it fails", type: "switch", when: { status: true } },
-				canceled: { label: "Settle it as canceled when it's canceled", type: "switch", when: { status: true } },
-				archived: { label: "Cancel it when it's archived", type: "switch" },
-				deleted: { label: "Cancel it when it's deleted", type: "switch" },
-				ended: { label: "Cancel it when it ends", type: "switch", when: { phase: true } },
-				due: { label: "Due date follows", type: "select", options: { vocabulary: "link-dates" }, when: { dates: true }, describe: "Which of its dates the task's due date takes, until the person sets the task's own date." },
-				daysBefore: { label: "How early", type: "select", options: { vocabulary: "days-before" }, when: { follows: true } },
-				condition: { label: "Keep it open while", type: "select", options: { vocabulary: "link-conditions" }, when: { conditions: true }, describe: "The task is open while this condition is on and settles when it turns off." },
-				mirror: { label: "Reopen it when it opens again", type: "switch", describe: "When what closed the task goes away (the subject is open again, back from the archive), the task reopens, if the policy closed it and nobody changed it since." },
+				preset: { label: "When it changes", type: "select", options: PRESET_CHOICES.map(({ value, label, description }) => ({ value, label, description })), describe: "follow, settle, date or off set the details for this subject; custom shows the details below, to choose each." },
+				succeeded: { label: "Settle it when it's done", type: "switch", when: { custom: true, status: true } },
+				failed: { label: "Settle it as failed when it fails", type: "switch", when: { custom: true, status: true } },
+				canceled: { label: "Settle it as canceled when it's canceled", type: "switch", when: { custom: true, status: true } },
+				archived: { label: "Cancel it when it's archived", type: "switch", when: { custom: true } },
+				deleted: { label: "Cancel it when it's deleted", type: "switch", when: { custom: true } },
+				ended: { label: "Cancel it when it ends", type: "switch", when: { custom: true, phase: true } },
+				due: { label: "Due date follows", type: "select", options: { vocabulary: "link-dates" }, when: { custom: true, dates: true }, describe: "Which of its dates the task's due date takes, until the person sets the task's own date." },
+				daysBefore: { label: "How early", type: "select", options: { vocabulary: "days-before" }, when: { custom: true, follows: true } },
+				condition: { label: "Keep it open while", type: "select", options: { vocabulary: "link-conditions" }, when: { custom: true, conditions: true }, describe: "The task is open while this condition is on and settles when it turns off." },
+				mirror: { label: "Reopen it when it opens again", type: "switch", when: { custom: true }, describe: "When what closed the task goes away (the subject is open again, back from the archive), the task reopens, if the policy closed it and nobody changed it since." },
 			},
 		},
 		"update-new": { effect: "view", agent: false },

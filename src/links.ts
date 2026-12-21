@@ -20,7 +20,11 @@ import {
 	type LinkPolicy,
 	type RecordDate,
 	type RecordFacets,
+	type TextValue,
+	type TypedValue,
+	typed,
 } from "@toolbelt/sdk";
+import { fullDate, humanDates, monthDay } from "./formats";
 import * as life from "./lifecycle";
 import { aboutKey, addNote, setDueFromLink, type About, type Data, type Task } from "./model";
 
@@ -140,9 +144,7 @@ const daysWords = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 
 /** A date as people read it in a line: "Jan 1", with the year when it isn't this one. */
 export function shortDate(date: string, today: string): string {
-	const [y, m, d] = date.slice(0, 10).split("-").map(Number);
-	const at = new Date(y!, m! - 1, d!);
-	return at.toLocaleDateString([], { month: "short", day: "numeric", ...(date.slice(0, 4) !== today.slice(0, 4) && { year: "numeric" }) });
+	return date.slice(0, 4) === today.slice(0, 4) ? monthDay(date) : fullDate(date);
 }
 
 /** A record's date's name in a line: its label, or "due" for its own deadline. */
@@ -174,23 +176,66 @@ export function policyWords(policy: LinkPolicy | undefined, facets?: RecordFacet
 export const STATUS_WORDS: Record<string, string> = { open: "Open", succeeded: "Done", failed: "Failed", canceled: "Canceled" };
 
 /**
- * What a subject's facets say, in a line: "due Jan 1 · €1,200 of €2,000 paid · Paid on 3 Jan".
- * Its main date while it's open, its progress, its summary, and whether it ended or is gone.
+ * What a subject's facets say, as parts of a line: "due", a date, "€1,200 of €2,000 paid", "Paid on 3 Jan".
+ * Its main date while it's open, its progress, its summary, and whether it ended or is gone (not
+ * with `existence: false`, where a pill says it). `date` writes a date.
  */
+function facetsParts<D extends string | TypedValue>(facets: RecordFacets, today: string, date: (d: string) => D, existence = true): (string | D)[][] {
+	const parts: (string | D)[][] = [];
+	if (existence && facets.existence === "deleted") parts.push(["Deleted"]);
+	else if (existence && facets.existence === "archived") parts.push(["Archived"]);
+	if (facets.phase?.state === "ended") parts.push(facets.phase.ends ? ["Ended ", date(facets.phase.ends)] : ["Ended"]);
+	else if (facets.phase?.state === "upcoming") parts.push(facets.phase.starts ? ["Starts ", date(facets.phase.starts)] : ["Upcoming"]);
+	const main = mainDate(facets);
+	if (main && (!facets.status || facets.status.state === "open")) parts.push([`${dateName(main)} `, date(recordDateOn(main, today))]);
+	const p = facets.progress;
+	if (p) parts.push([p.text ?? `${p.value} of ${p.target}${p.unit ? ` ${p.unit}` : ""}`]);
+	if (facets.summary) parts.push([facets.summary]);
+	for (const c of facets.conditions ?? []) if (c.on === true) parts.push([c.label]);
+	return parts;
+}
+
+/** What a subject's facets say, in a line of text: "due Jan 1 · €1,200 of €2,000 paid · Paid on 3 Jan". */
 export function facetsLine(facets: RecordFacets | undefined, today: string): string {
 	if (!facets) return "";
-	const parts: string[] = [];
-	if (facets.existence === "deleted") parts.push("Deleted");
-	else if (facets.existence === "archived") parts.push("Archived");
-	if (facets.phase?.state === "ended") parts.push(facets.phase.ends ? `Ended ${shortDate(facets.phase.ends, today)}` : "Ended");
-	else if (facets.phase?.state === "upcoming") parts.push(facets.phase.starts ? `Starts ${shortDate(facets.phase.starts, today)}` : "Upcoming");
+	return facetsParts(facets, today, (d) => shortDate(d, today))
+		.map((p) => p.join(""))
+		.join(" · ");
+}
+
+/**
+ * The same line for a screen, its dates typed values ToolBelt writes by the person's preferences
+ * (`ui.typed-values`; the SDK writes them out for older hosts): the Follows World list's.
+ */
+export function facetsText(facets: RecordFacets | undefined, today: string, existence = true): TextValue {
+	if (!facets) return "";
+	const parts = facetsParts(facets, today, (d) => typed.date(d.slice(0, 10)), existence);
+	if (!parts.length) return "";
+	return typed.text(parts.flatMap((p, i) => (i ? [" · ", ...p] : p)));
+}
+
+/**
+ * The link editor's presets with what each would do for this subject, in plain words: Follow it
+ * names what it follows, a preset with nothing to follow says so.
+ */
+export function presetChoices(facets: RecordFacets | undefined, type: string | undefined, today: string): typeof PRESET_CHOICES {
+	const status = hasStatus(facets, type);
 	const date = mainDate(facets);
-	if (date && (!facets.status || facets.status.state === "open")) parts.push(`${dateName(date)} ${shortDate(recordDateOn(date, today), today)}`);
-	const p = facets.progress;
-	if (p) parts.push(p.text ?? `${p.value} of ${p.target}${p.unit ? ` ${p.unit}` : ""}`);
-	if (facets.summary) parts.push(facets.summary);
-	for (const c of facets.conditions ?? []) if (c.on === true) parts.push(c.label);
-	return parts.join(" · ");
+	const when = date && shortDate(recordDateOn(date, today), today);
+	// "in step with it (Dec 20)" for its own deadline, "on its “Renews” date (Mar 1)" for another.
+	const keeps = !date ? "" : date.kind === "due" ? `keeps the due date in step with it (${when})` : `keeps the due date on its “${date.label}” date (${when})`;
+	const ends = facets?.phase ? ", or ends" : "";
+	const follow = status
+		? `Settles, fails or cancels with it${keeps ? `, ${keeps}` : ""}, and reopens if it opens again.`
+		: `Cancels if it's archived or deleted${ends}${keeps ? `, ${keeps}` : ""}, and reopens if it comes back.`;
+	const words: Record<Preset, string> = {
+		follow,
+		settle: status ? "Settles the task when it's done. Nothing else changes." : "It has no outcome to follow, so nothing would change.",
+		date: keeps ? `${keeps.charAt(0).toUpperCase()}${keeps.slice(1)}. You settle the task.` : "It has no date to follow, so nothing would change.",
+		off: "Nothing here changes when it does.",
+		custom: "Choose each rule yourself.",
+	};
+	return PRESET_CHOICES.map((c) => ({ ...c, description: words[c.value] }));
 }
 
 // ── applying ────────────────────────────────────────────────────────────
@@ -203,14 +248,18 @@ export type LinkContext = { source: string; today: string; now: number };
  * recording the last two), or back to its home (To do once accepted, else the Inbox) with the
  * reason as why it came back. Throws `InvalidInput` when the move isn't possible.
  */
-function applyOutcome(data: Data, task: Task, to: ItemOutcome, reason: string, now: number) {
+function applyOutcome(data: Data, task: Task, to: ItemOutcome, reason: string, source: string, now: number) {
 	if (to === "open") {
-		if (task.state === "settled") life.transition(data, task.id, life.homeOf(task), { reason }, now);
-		return;
+		if (task.state !== "settled") return;
+		life.transition(data, task.id, life.homeOf(task), { reason }, now);
+	} else {
+		if (task.state !== "settled") life.transition(data, task.id, "settled", {}, now);
+		if (to === "succeeded") delete task.outcome;
+		else task.outcome = to as Exclude<ClosedOutcome, "succeeded">;
 	}
-	if (task.state !== "settled") life.transition(data, task.id, "settled", {}, now);
-	if (to === "succeeded") delete task.outcome;
-	else task.outcome = to as Exclude<ClosedOutcome, "succeeded">;
+	// Why it's where it is and who moved it, until it moves again: its row and drawer say so
+	// (a settled task is never unread; a reopened one is, saying why).
+	task.cameBack = { reason, at: now, by: source };
 	task.updated = now;
 }
 
@@ -234,26 +283,30 @@ export function reconcileLink(data: Data, task: Task, link: About, seen: Seen, c
 		console.error(`ontrack: #${task.id}'s link to ${link.name} can't be followed: ${String((e as Error)?.message ?? e)}`);
 		return undefined;
 	}
+	// The SDK's lines name dates as YYYY-MM-DD: written down as the person reads them.
 	const lines: string[] = [];
 	if (r.outcome) {
+		const reason = humanDates(r.outcome.reason);
 		try {
-			applyOutcome(data, task, r.outcome.to, r.outcome.reason, ctx.now);
+			applyOutcome(data, task, r.outcome.to, reason, ctx.source, ctx.now);
 		} catch {
 			return undefined;
 		}
-		lines.push(r.outcome.reason);
+		lines.push(reason);
 	}
 	if (r.due) {
 		setDueFromLink(data, task.id, r.due.to, ctx.now);
 		// A series of one starts where its task's due date is.
 		life.followDue(data, task.id, ctx.now);
-		lines.push(r.due.reason);
+		lines.push(humanDates(r.due.reason));
 	}
 	if (r.notes.length) {
-		lines.push(...r.notes);
-		life.markUnread(task, r.notes.at(-1)!);
+		const notes = r.notes.map(humanDates);
+		lines.push(...notes);
+		life.markUnread(task, notes.at(-1)!);
 	}
-	if (lines.length) addNote(data, task.id, lines.length === 1 ? lines[0]! : lines.map((l) => `- ${l}`).join("\n"), ctx.now);
+	// Written by what it follows ("World"), as the updates' timeline names it.
+	if (lines.length) addNote(data, task.id, lines.length === 1 ? lines[0]! : lines.map((l) => `- ${l}`).join("\n"), ctx.now, ctx.source || undefined);
 	const memory = Object.keys(r.memory).length ? r.memory : undefined;
 	const remembered = JSON.stringify(memory) !== JSON.stringify(link.memory);
 	if (memory) link.memory = memory;

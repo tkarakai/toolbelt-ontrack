@@ -10,17 +10,18 @@
 // service's index in step after every save and adds what a search means to the Tasks screen.
 import { HUES, InvalidInput as Refusal, PERSON, ServiceCallError, type Context, type EventInfo, type Hue, type PluginDefinition, type TagValue, type View as SdkView } from "@toolbelt/sdk";
 import { bind, bindLinks, bindSubjects, recordsAbout, targetOf, ui } from "./declared";
-import { changedLinks, defaultPolicy, editPolicy, linkWatcher, localDay, normalPolicy, reconcileAll, shortDate, type Seen } from "./links";
+import { changedLinks, defaultPolicy, editPolicy, linkWatcher, localDay, normalPolicy, presetOf, presetPolicy, reconcileAll, shortDate, type Seen } from "./links";
 import { recordDateOn } from "@toolbelt/sdk";
 import { aboutAnswer, canUse, createParams, recordMethod, subjects, SUBJECTS, taskChanges, TASKS, type Subject } from "./subjects";
 import * as display from "./display";
+import { momentText, setPreferences, usePreferencesOf, weekdayAt } from "./formats";
 import * as life from "./lifecycle";
 import { meaning, SERVICE } from "./meaning";
 import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { linkKeyOf, applyValues, attention, groupStart, SETTLED_SHOWN, canSettleStop, draftRepeats, draftWithRepeat, REPEAT_AT_ONCE, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, pickerMeaning, relatedId, relatedItemRef, relatedValue, TASK_CATALOG, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
+import { linkKeyOf, listedLinks, applyValues, attention, groupStart, SETTLED_SHOWN, canSettleStop, draftRepeats, draftWithRepeat, REPEAT_AT_ONCE, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, pickerMeaning, relatedId, relatedItemRef, relatedValue, TASK_CATALOG, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number; /** How long after a change Find by meaning's index follows, and a search answered without meaning is asked again (meaning.ts). */ meaningAfterMs?: number; meaningRetryMs?: number };
@@ -278,7 +279,7 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 	/** "next check-in Mon, Dec 1, 9:00 AM", or "no reminders": where a watched task stands. */
 	const nextCheckIn = (id: number) => {
 		const next = model.findTask(data, id).watch?.next;
-		return next === undefined ? "no reminders" : `next check-in ${new Date(next).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+		return next === undefined ? "no reminders" : `next check-in ${momentText(next, next)}`;
 	};
 
 	/** Offers Undo for a change that's easy to make by accident. */
@@ -550,7 +551,7 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 			const choice = life.snoozeChoices(t).find((x) => `snooze:${x.id}` === name);
 			if (!choice) throw new InvalidInput("That time has passed.");
 			life.transition(data, rowId(), "snoozed", { until: choice.until }, t);
-			offerUndo(c, `Scheduled ${name2(rowId())} until ${new Date(choice.until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`, before);
+			offerUndo(c, `Scheduled ${name2(rowId())} until ${weekdayAt(choice.until)}`, before);
 			doneWith(c, rowId());
 			return true;
 		}
@@ -639,6 +640,15 @@ else if (p.field === "related") {
 				} else if (dialog?.kind === "link" && p?.form === "link-policy") {
 					const link = model.findTask(data, dialog.id).about?.find((a) => model.aboutKey(a) === dialog.key);
 					dialog.draft = editPolicy(dialog.draft, String(p.field), value, link && seenFor(link)?.facets, link?.type);
+					// Custom shows the details, whatever they match; another preset sets and hides them. Its
+					// details start from the saved policy (or Follow it's), not from the presets passed on the way.
+					if (p.field === "preset") {
+						if (value === "custom" && !dialog.custom) {
+							const saved = normalPolicy(dialog.saved);
+							dialog.draft = Object.keys(saved).length ? saved : presetPolicy("follow", link && seenFor(link)?.facets, link?.type);
+							dialog.custom = true;
+						} else if (value !== "custom") delete dialog.custom;
+					}
 					dialog.error = undefined;
 				} else if (dialog?.kind === "relate" && p?.form === "relate") {
 					if (p.field === "type") dialog.type = String(value);
@@ -753,7 +763,9 @@ else if (p.field === "related") {
 				setDialog({ kind: "task", draft: { name, due: "", desc: "", labels: {} }, start: { ...newTaskStart(), related: [{ key, value: relatedValue(from) }], from: from.id }, repeat: repeatDraft() });
 				return false;
 			}
-			case "edit": {
+			case "edit":
+			// Connect to World… goes to the drawer's World connection field; without the drawer, the Edit dialog holds it.
+			case "connect": {
 				const task = model.findTask(data, rowId());
 				// Its series' repeat (or none yet) can change here too, as in the drawer.
 				setDialog({ kind: "task", id: task.id, draft: { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } }, repeat: repeatDraft(data, task) });
@@ -832,12 +844,15 @@ else if (p.field === "related") {
 				return true;
 			}
 			// A World connection's link policy (Follows World): its dialog, whose Save sets it.
-			case "edit-link": {
+			case "edit-link":
+			// L on a row: how it follows the newest World subject its Follows World section lists.
+			case "follow-link": {
 				const task = model.findTask(data, rowId());
-				const key = linkKeyOf(String(p?.item ?? ""));
-				const link = task.about?.find((a) => model.aboutKey(a) === key);
-				if (!link) throw new InvalidInput(`#${task.id} is no longer connected to that.`);
-				setDialog({ kind: "link", id: task.id, key, draft: structuredClone(link.policy ?? {}) });
+				const key = name === "follow-link" ? listedLinks(task).map((a) => model.aboutKey(a)).at(-1) : linkKeyOf(String(p?.item ?? ""));
+				const link = key === undefined ? undefined : task.about?.find((a) => model.aboutKey(a) === key);
+				if (!link || key === undefined) throw new InvalidInput(`#${task.id} is no longer connected to that.`);
+				const custom = presetOf(link.policy, seenFor(link)?.facets, link.type) === "custom";
+				setDialog({ kind: "link", id: task.id, key, draft: structuredClone(link.policy ?? {}), saved: structuredClone(link.policy ?? {}), ...(custom && { custom: true as const }) });
 				return false;
 			}
 			case "relate":
@@ -999,7 +1014,7 @@ else if (p.field === "related") {
 					life.transition(data, dialog.id, "snoozed", { until, accept: dialog.then === "todo" }, t);
 					setDialog(undefined);
 					doneWith(c, dialog.id);
-					offerUndo(c, `Scheduled ${name2(dialog.id)} until ${new Date(until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`, before);
+					offerUndo(c, `Scheduled ${name2(dialog.id)} until ${weekdayAt(until)}`, before);
 					return true;
 				} else if (dialog.kind === "watch") {
 					life.transition(data, dialog.id, "watching", { watch: watchInput(dialog) }, t);
@@ -1141,6 +1156,8 @@ else if (p.field === "related") {
 		declared: ui,
 		start(c) {
 			context = c;
+			// Dates and times OnTrack writes itself follow the person's language and region.
+			usePreferencesOf(c);
 			loadOnce();
 			// The vocabularies (labels, relation types) are read from this plugin's data.
 			bind(() => data);
@@ -1181,6 +1198,12 @@ else if (p.field === "related") {
 			schedule();
 			index.start(c);
 			followLinks(c);
+		},
+		// The person changed their language or region: the SDK draws the screens again; the
+		// popover's lines and the badge are OnTrack's own, so they go again in the new formats.
+		onPreferences(p, c) {
+			setPreferences(p);
+			badge(c);
 		},
 		onServiceState(service, status, c) {
 			if (service === SERVICE) index.onState(c, status);

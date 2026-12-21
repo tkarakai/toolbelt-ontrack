@@ -7,6 +7,7 @@
 // mark tasks unread, and only a hidden task moves when time comes, to its home: To do once you
 // accepted it, else the Inbox. Time stalls a task left untouched; nothing settles a task but you.
 import { describeRecurrence, isRecurrence, type Recurrence } from "@toolbelt/sdk";
+import { firstDayOfWeek, fullDate, timeOf, timeOfDay } from "./formats";
 import { ME, addTask, addUpdate, CADENCE_UNITS, copiedLabels, MAX_STALL_MINUTES, deleteTask as dropTask, descendantsOf, dueAt, findTask, InvalidInput, parentOf, repeatingIn, ruleDateAfter, shiftDate, type Cadence, type Data, type Order, type Series, type StallSettings, type Task, type TaskState, type Watch } from "./model";
 
 
@@ -642,10 +643,10 @@ const startOfDay = (ms: number) => {
 /** How soon a due date comes, in words: "due today at 5:00 PM", "due tomorrow", "due in 7 days", "overdue". */
 export function dueIn(due: string, now: number): string {
 	if (dueAt(due) < now) return "overdue";
-	const [day, time] = due.split("T") as [string, string?];
-	const [y, m, d] = day.split("-").map(Number);
+	const [y, m, d] = due.split("T")[0]!.split("-").map(Number);
 	const days = Math.round((new Date(y!, m! - 1, d!).getTime() - startOfDay(now)) / 86_400_000);
-	const at = time ? ` at ${new Date(2000, 0, 1, ...(time.split(":").map(Number) as [number, number])).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "";
+	const time = timeOf(due);
+	const at = time ? ` at ${time}` : "";
 	return days <= 0 ? `due today${at}` : days === 1 ? `due tomorrow${at}` : `due in ${days} days`;
 }
 
@@ -869,7 +870,7 @@ export const ruleOf = (s: Series): Recurrence => s.rule ?? fail("It repeats as s
 
 /**
  * The first day of the period `interval` periods after the one `day` is in (days; weeks from
- * Monday; months; years): counting from settling, the period you settle in counts as done, and
+ * the person's first day of the week; months; years): counting from settling, the period you settle in counts as done, and
  * the next occurrence falls in that one. "Every other Friday", settled on a Wednesday, is the
  * Friday two weeks on; "monthly on the 1st", the 1st of next month.
  */
@@ -878,7 +879,7 @@ export function periodAfter(rule: Recurrence, day: string): string {
 	const n = rule.interval;
 	const at = (yy: number, mm: number, dd: number) => localStamp(new Date(yy, mm - 1, dd).getTime(), false);
 	if (rule.freq === "daily") return at(y, m, d + n);
-	if (rule.freq === "weekly") return at(y, m, d - ((new Date(y, m - 1, d).getDay() + 6) % 7) + 7 * n);
+	if (rule.freq === "weekly") return at(y, m, d - ((new Date(y, m - 1, d).getDay() - firstDayOfWeek() + 7) % 7) + 7 * n);
 	if (rule.freq === "monthly") return at(y, m + n, 1);
 	return at(y + n, 1, 1);
 }
@@ -1179,10 +1180,7 @@ function setSubtasks(s: Series, choice: RepeatInput["subtasks"]) {
 /** The longest lead: occurrences appear at most a year early. */
 export const MAX_LEAD = 366 * 1440;
 
-const shortDate = (date: string) => {
-	const [y, m, d] = date.slice(0, 10).split("-").map(Number);
-	return new Date(y!, m! - 1, d!).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-};
+const shortDate = fullDate;
 
 /**
  * Sets, changes or stops a task's repeat.
@@ -1293,16 +1291,23 @@ export function followDue(data: Data, id: number, now: number) {
 
 // ── schedule choices ────────────────────────────────────────────────────
 
-/** Schedule menu choices, soonest first; "this evening" only while it's still ahead. */
-export function snoozeChoices(now: number): { id: string; label: string; until: number }[] {
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+
+/**
+ * Schedule menu choices, soonest first; "this evening" only while it's still ahead. `monday` (its
+ * id kept) is the start of next week: the person's first day of the week, at 9:00.
+ */
+export function snoozeChoices(now: number): { id: string; label: string; until: number; values?: Record<string, string> }[] {
 	const d = new Date(now);
 	const at = (days: number, hour: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, hour, 0).getTime();
-	const monday = (8 - d.getDay()) % 7 || 7;
-	const choices = [
+	const first = firstDayOfWeek();
+	const weekStart = (first - d.getDay() + 7) % 7 || 7;
+	type Choice = { id: string; label: string; until: number; values?: Record<string, string> };
+	const choices: Choice[] = [
 		{ id: "3h", label: "3 hours", until: now + 3 * 3_600_000 },
 		{ id: "evening", label: "This evening", until: at(0, 18) },
-		{ id: "tomorrow", label: "Tomorrow 9:00", until: at(1, 9) },
-		{ id: "monday", label: "Next Monday 9:00", until: at(monday, 9) },
+		{ id: "tomorrow", label: `Tomorrow ${timeOfDay(9, 0)}`, until: at(1, 9), values: { time: timeOfDay(9, 0) } },
+		{ id: "monday", label: `Next ${WEEKDAY_NAMES[first]} ${timeOfDay(9, 0)}`, until: at(weekStart, 9), values: { weekday: WEEKDAY_NAMES[first]!, time: timeOfDay(9, 0) } },
 	];
 	return choices.filter((c) => c.until > now + 30 * 60_000 || c.id === "3h").sort((a, b) => a.until - b.until);
 }

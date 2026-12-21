@@ -273,10 +273,11 @@ export type Task = {
 	unreadReason?: string;
 	/**
 	 * Why the last move brought it back to the Inbox or To do (a check-in, a schedule ending, a
-	 * reopen), and when. Unlike `unreadReason` it outlasts reading: it says why the task is here
-	 * until it moves again, so the drawer can keep showing it.
+	 * reopen), or settled it when a World link's policy did, and when. Unlike `unreadReason` it
+	 * outlasts reading: it says why the task is here until it moves again, so the drawer and the
+	 * row can keep showing it. `by` names what moved it when it followed a link ("World").
 	 */
-	cameBack?: { reason: string; at: number };
+	cameBack?: { reason: string; at: number; by?: string };
 	/**
 	 * Accepted: reviewed and taken on. Set by moving into To do, Working on, Stalled or Watching,
 	 * cleared by moving into the Inbox, kept through Scheduled and Settled. Its home (where a
@@ -735,9 +736,9 @@ export function setDueFromLink(data: Data, id: number, date: string, now: number
  * A note OnTrack writes itself (a link's reason lines): an update without an author that doesn't
  * count as work on the task, so it neither stalls nor resumes it.
  */
-export function addNote(data: Data, taskId: number, text: string, now: number): Update {
+export function addNote(data: Data, taskId: number, text: string, now: number, by?: string): Update {
 	const task = findTask(data, taskId);
-	const update: Update = { id: data.nextUpdateId++, added: now, updated: now, text: checkText(text) };
+	const update: Update = { id: data.nextUpdateId++, added: now, updated: now, text: checkText(text), ...(by && { by }) };
 	task.updates.push(update);
 	task.updated = now;
 	return update;
