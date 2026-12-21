@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.48.0 — 2026-12-21
 - **Due dates fit on a phone.** The Due column now shows the day first (*Dec 28*, *Today, 5:00 PM*) with how far off it is under it (*In 3 days*, *1 day overdue*); a date that has passed says so (*Dec 26 · overdue*, *2 days ago* under it). Where the column doesn't fit, as on a phone, the day moves to the task's second line (*Due Dec 28*, *Due Dec 26 · overdue*), so task names keep their room. Needs ToolBelt 0.50 or newer; older ToolBelts drop the column on narrow screens, as before.
 - **"Today" follows your time zone.** Today, overdue, due soon, Schedule's times, check-ins and repeating periods count in the time zone set in ToolBelt's Language & Region, not the Mac's.
 - **Updates from World read more naturally**, with dates in your format: *Settled: Rent, Jan 2027 is done (World)*, *Due Jan 5, 2027: “Due” of Rent, Jan 2027 (World)*.
