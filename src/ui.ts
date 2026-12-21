@@ -909,8 +909,9 @@ export const tableOrder = (data: Data) => [...HOME_ORDER.flatMap((id) => inSecti
  * overdue, amber while it nears, until the task is settled. The day comes first because it is
  * what a phone keeps when the column folds into the row's second line ("Due Dec 28"), and a date
  * gone by while the task is open says so there too ("Due Dec 26 · overdue", "2 days ago" under
- * it): ToolBelt writes a folded value without the cell's color. Yesterday and Today keep their
- * names, which read as late enough beside the row's red dot and title.
+ * it). The folded value keeps the cell's color (ToolBelt 0.51.0; older hosts write it uncolored),
+ * and "· overdue" stays so the line says it without color too, and to a screen reader. Yesterday
+ * and Today keep their names, which read as late enough beside the row's red dot and title.
  */
 function dueCell(data: Data, task: Task, now: number): Cell {
 	if (!task.due) return null;
@@ -1371,8 +1372,8 @@ export function seriesWindow(all: Task[], task: Task, whole = false): Task[] {
 }
 
 /** Show all and Show fewer, in a long Series section's header. */
-const SHOW_ALL_SERIES = (count: number): Action => ui.action("series-all", { count });
-const SHOW_FEWER_SERIES: Action = ui.action("series-fewer");
+const SHOW_ALL_SERIES = (count: number): Action => ui.action("series-all", { count }, { showLabel: true });
+const SHOW_FEWER_SERIES: Action = ui.action("series-fewer", undefined, { showLabel: true });
 
 /** The planned next occurrence's button: makes it now, ahead of its date. */
 const MAKE_NEXT: Action = ui.action("series-make-next");

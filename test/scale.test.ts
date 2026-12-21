@@ -3,17 +3,17 @@
 // past the most recent `SETTLED_SHOWN` wait in Older (`ui.section-more`).
 import { afterEach, expect, test } from "bun:test";
 import { LIMITS, PERSON } from "@toolbelt/sdk";
-import { fakeHost } from "./fake-host";
+import { fakeHost } from "@toolbelt/sdk/testing";
 import { addTask, addUpdate, relate, seed, setParent, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { LISTED_MAX, OLDER_SECTION, SETTLED_SHOWN } from "../src/ui";
 
 const NOW = new Date(2026, 11, 8, 12, 0).getTime();
 let host: ReturnType<typeof fakeHost> | undefined;
-afterEach(() => {
+afterEach(async () => {
 	const invalid = host?.invalid ?? [];
 	const rejected = host?.rejected ?? [];
-	host?.close();
+	await host?.close();
 	host = undefined;
 	expect(invalid).toEqual([]);
 	expect(rejected).toEqual([]);

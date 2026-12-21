@@ -3,7 +3,7 @@
 // Mac's own formats with weeks from Monday.
 import { afterEach, expect, test } from "bun:test";
 import { DEFAULT_PREFERENCES, PERSON, type Node, type PluginMessage } from "@toolbelt/sdk";
-import { fakeHost } from "./fake-host";
+import { fakeHost } from "@toolbelt/sdk/testing";
 import * as f from "../src/formats";
 import * as life from "../src/lifecycle";
 import { addTask, seed, type Data } from "../src/model";
@@ -11,10 +11,10 @@ import { ontrack } from "../src/plugin";
 
 const START = new Date(2026, 11, 20, 12, 0).getTime(); // Sunday, Dec 20, 2026
 let host: ReturnType<typeof fakeHost> | undefined;
-afterEach(() => {
+afterEach(async () => {
 	const rejected = host?.rejected ?? [];
 	const invalid = host?.invalid ?? [];
-	host?.close();
+	await host?.close();
 	host = undefined;
 	f.setPreferences(f.systemPreferences());
 	expect(rejected).toEqual([]);

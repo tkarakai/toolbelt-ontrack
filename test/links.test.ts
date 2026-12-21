@@ -3,7 +3,7 @@
 // signals, when the service comes back, when the day changes, and `tasks.create` with a policy.
 import { afterEach, expect, test } from "bun:test";
 import { DEFAULT_PREFERENCES, PERSON, type LinkPolicy, type PluginMessage, type RecordFacets } from "@toolbelt/sdk";
-import { fakeHost, type FakeService } from "./fake-host";
+import { fakeHost, type FakeService } from "@toolbelt/sdk/testing";
 import * as life from "../src/lifecycle";
 import { defaultPolicy, editPolicy, facetsLine, itemOf, policyWords, presetOf, presetPolicy, reconcileLink, type LinkContext } from "../src/links";
 import { addTask, parseData, seed, setAbout, setLinkPolicy, updateTask, type Data, type Task } from "../src/model";
@@ -208,10 +208,10 @@ test("stored policies and memories are checked on load: a damaged one goes, the 
 let host: ReturnType<typeof fakeHost> | undefined;
 let saved: Data[] = [];
 let clock = START;
-afterEach(() => {
+afterEach(async () => {
 	const rejected = host?.rejected ?? [];
 	const invalid = host?.invalid ?? [];
-	host?.close();
+	await host?.close();
 	host = undefined;
 	saved = [];
 	clock = START;

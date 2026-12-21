@@ -69,10 +69,10 @@ built only for the rows asked for), `ui.section-more` (Older's button) and `ui.c
 (the Related keys take the task catalog's values); see [Long lists](#long-lists). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before), and `ui.row-swipe` reveals a row's workflow moves under a sideways swipe on touch screens (ToolBelt 0.41.0 or newer; older hosts ignore `swipe`, below). `preferences` and `ui.typed-values` (optional) carry language and region ([Language and region](#language-and-region)). The package is portable JavaScript, uses SDK 0.39.0 (preferences, typed values and their format functions, date styles, folding columns, segmented fields, `ctx.today()`; record facets, `reconcile`; plugin
+[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before), and `ui.row-swipe` reveals a row's workflow moves under a sideways swipe on touch screens (ToolBelt 0.41.0 or newer; older hosts ignore `swipe`, below). `preferences` and `ui.typed-values` (optional) carry language and region ([Language and region](#language-and-region)). The package is portable JavaScript, uses SDK 0.40.0 (preferences, typed values and their format functions, date styles, folding columns, segmented fields, `ctx.today()`; record facets, `reconcile`; plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
 the `recurrence` field, its rule helpers and `choices`, `ui.cell-suffix`, card `segments`, list `railDot`,
-tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values, declared mode, lists on a row, `unchanged` results, required select fields, approval choices, row `swipe`, composer `lines`, service change signals) and needs ToolBelt 0.41.0 or newer (`requires.host`; the release tooling probes
+tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values, declared mode, lists on a row, `unchanged` results, required select fields, approval choices, row `swipe`, composer `lines`, service change signals, labelled section buttons) and needs ToolBelt 0.41.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
 
 ### Language and region
@@ -117,12 +117,12 @@ only bind these preferences to the SDK's formatters (`formatMonthDay`, `formatWe
   (World)*, *Settled: Rent, Jan 2027 is done (World)*. Tests compare OnTrack's stored notes, so
   they pin the SDK's wording; code compares outcomes, never reason text.
 - **Tests.** Every test file runs in one process, so `test/setup.ts` (preloaded by `bunfig.toml`)
-  pins the zone to UTC, the fake host's, and after each test stops every plugin the test started
-  and puts back the Mac's preferences and the process's zone. Tests import `fakeHost` from
-  `test/fake-host.ts`, whose `close()` also calls the plugin's `stop` (the SDK's ends only the
-  transport): a plugin left running kept its clock and World passes going beside later tests and
-  saved into their data. `stop` sets `stopped`, so a pass still reading World then changes
-  nothing. `bun test --randomize` shakes out order dependence.
+  pins the zone to UTC, the fake host's, and after each test puts back the Mac's preferences and
+  the process's zone. Each file's `afterEach` (and a test that starts the plugin again) awaits the
+  SDK fake host's `close()`, which sends `shutdown` and waits for the plugin's `stop`: a plugin
+  left running kept its clock and World passes going beside later tests and saved into their
+  data. `stop` sets `stopped`, so a pass still reading
+  World then changes nothing. `bun test --randomize` shakes out order dependence.
 
 ### Long lists
 
@@ -807,7 +807,8 @@ for this one), then `nextItem`: the next one as a `planned` item (id `next`, dra
 date moves on; it offers Undo), or, waiting on settling, saying so without a button. An ended
 series gets `seriesNext`'s line instead. Over `SERIES_LISTED` (10), `seriesWindow` lists the two before this one and on to the
 newest, and the card offers `series-all` /
-`series-fewer`; the plugin keeps which series each screen instance shows whole
+`series-fewer` ("Show all 15", "Show fewer"), written beside their chevrons (`showLabel`,
+`ui.section-button-label`, optional) so they don't pass for the card's own chevron; the plugin keeps which series each screen instance shows whole
 (`wholeSeries`, `View.allSeries`, applied by `withAllSeries`). `repeatFrom`, `repeatLead` and `repeatSubtasks` are
 `indent`ed under `repeat`. The card is `collapsible`, titled *Series*, and its description is
 `seriesSummary`: this occurrence's number (of the rule's count, when it has one) and what comes
@@ -856,7 +857,8 @@ before yesterday reads "Dec 26 · overdue" over "2 days ago" (`daysSpan`), its t
 column is 200 px, room for "Dec 26, 2025 · overdue", and has `fold: true`: when ToolBelt 0.50 hides
 it for width it writes the title and the first line on the name's second line ("Due Dec 28",
 "Due Dec 26 · overdue"), which is why the day, not the distance, comes first, and why "overdue"
-is in that line: ToolBelt writes a folded value without the cell's tone. Yesterday and Today keep
+is in that line: the folded value keeps the cell's red (ToolBelt 0.51.0; 0.50 writes it
+uncolored), and the word says it without color and to a screen reader. Yesterday and Today keep
 their names, which read as late beside the row's red dot and title. `nextWake` includes reminder times and window starts; the plugin redraws when `warnsSince`
 finds a window opened since it last looked.
 

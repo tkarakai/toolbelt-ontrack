@@ -2,7 +2,7 @@
 // it changes nothing and sends nothing (the fake host's `preview()` throws if anything is sent).
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, PREVIEW_LIMITS, type PluginMessage } from "@toolbelt/sdk";
-import { fakeHost } from "./fake-host";
+import { fakeHost } from "@toolbelt/sdk/testing";
 import { RELATIONS, RELATION_MEANS, WORKFLOW_ACTIONS, KEPT_AS_A_TASK } from "../src/declared";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
@@ -14,10 +14,10 @@ const AGENT = "agent:s1:screen:tasks";
 const SETTINGS_AGENT = "agent:s1:screen:labels";
 let host: ReturnType<typeof fakeHost> | undefined;
 
-afterEach(() => {
+afterEach(async () => {
 	const rejected = host?.rejected ?? [];
 	const invalid = host?.invalid ?? [];
-	host?.close();
+	await host?.close();
 	host = undefined;
 	expect(rejected).toEqual([]);
 	expect(invalid).toEqual([]);

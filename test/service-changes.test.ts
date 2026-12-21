@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, type Context, type PluginMessage } from "@toolbelt/sdk";
 import { LIMITS } from "@toolbelt/sdk/package";
-import { fakeHost, type FakeService } from "./fake-host";
+import { fakeHost, type FakeService } from "@toolbelt/sdk/testing";
 import { addTask, seed, setAbout, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { CHANGE_IDS, taskChanges, TASKS_API } from "../src/subjects";
@@ -23,10 +23,10 @@ let host: ReturnType<typeof fakeHost> | undefined;
 let saved: Data[] = [];
 /** How many change signals the test has looked at (`sent`). */
 let seen = 0;
-afterEach(() => {
+afterEach(async () => {
 	const rejected = host?.rejected ?? [];
 	const invalid = host?.invalid ?? [];
-	host?.close();
+	await host?.close();
 	host = undefined;
 	saved = [];
 	seen = 0;

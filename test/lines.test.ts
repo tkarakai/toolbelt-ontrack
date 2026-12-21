@@ -2,7 +2,7 @@
 // button does (in place with Undo, or on the Tasks screen for the ones that ask first).
 import { afterEach, describe, expect, test } from "bun:test";
 import { LINE_LIMITS } from "@toolbelt/sdk";
-import { fakeHost } from "./fake-host";
+import { fakeHost } from "@toolbelt/sdk/testing";
 import { markUnread, transition } from "../src/lifecycle";
 import { addTask, addUpdate, seed, type Data, type Task } from "../src/model";
 import { ontrack } from "../src/plugin";
@@ -116,9 +116,9 @@ describe("which lines", () => {
 describe("in the popover", () => {
 	let clock = START;
 	let host: ReturnType<typeof fakeHost> | undefined;
-	afterEach(() => {
+	afterEach(async () => {
 		const problems = [...(host?.rejected ?? []), ...(host?.invalid ?? [])];
-		host?.close();
+		await host?.close();
 		host = undefined;
 		clock = START;
 		expect(problems).toEqual([]);

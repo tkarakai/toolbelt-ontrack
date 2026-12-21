@@ -2,7 +2,7 @@
 // `subjects` provider (World), Record what happened, and the `tasks` service as World calls it.
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, ServiceCallError, type PluginMessage } from "@toolbelt/sdk";
-import { fakeHost, type FakeService } from "./fake-host";
+import { fakeHost, type FakeService } from "@toolbelt/sdk/testing";
 import { addTask, parseData, seed, setAbout, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 
@@ -29,10 +29,10 @@ const TYPED = [
 
 let host: ReturnType<typeof fakeHost> | undefined;
 let saved: Data[] = [];
-afterEach(() => {
+afterEach(async () => {
 	const rejected = host?.rejected ?? [];
 	const invalid = host?.invalid ?? [];
-	host?.close();
+	await host?.close();
 	host = undefined;
 	saved = [];
 	expect(rejected).toEqual([]);
@@ -111,11 +111,11 @@ test("a 1.0 provider is asked for its people and things alone; a 1.1 provider fo
 	const list = (params: any) => (asked.push(params), { subjects: SUBJECTS, total: 3 });
 	await start(fixture(), { subjects: { state: { state: "available", provider: WORLD }, methods: { list } } });
 	expect(asked).toEqual([{ limit: 500 }]);
-	host!.close();
+	await host!.close();
 	await start(fixture(), { subjects: { state: { state: "available", provider: WORLD_1_1 }, methods: { list } } });
 	// Before 1.6 World called events happenings.
 	expect(asked.at(-1)).toEqual({ limit: 500, types: ["thing", "arrangement", "happening"] });
-	host!.close();
+	await host!.close();
 	await start(fixture(), { subjects: { state: { state: "available", provider: WORLD_1_6 }, methods: { list } } });
 	expect(asked.at(-1)).toEqual({ limit: 500, types: ["thing", "arrangement", "event"] });
 });
@@ -183,7 +183,7 @@ test("without World, World connection shows only on tasks connected to something
 	await event("new-task", {});
 	expect(tree().dialog.children.at(-1).fields.some((f: any) => f.id === "about")).toBe(false);
 	// Gone from World's catalog, a subject says so, under its type.
-	host!.close();
+	await host!.close();
 	await start(d, { subjects: world([], SUBJECTS.filter((s) => s.id !== "8")) });
 	expect(field(1, "about").keys.map((k: any) => [k.key, k.values])).toEqual([
 		["thing", ["Me", "Harbor Mutual", "Blue hatchback (not in World)"]],
@@ -302,7 +302,7 @@ test("World connection values aren't links without navigate.plugins, or from a W
 	const shown = TYPED.map((s) => ({ ...s, screen: "things" }));
 	await start(fixture(), { subjects: world([], shown, WORLD_1_6) }, [...CAPS, "ui.tag-open"]);
 	expect(field(1, "about").open).toBeUndefined();
-	host!.close();
+	await host!.close();
 	await start(fixture(), { subjects: world([], TYPED, WORLD_1_6) }, [...CAPS, "ui.tag-open", "navigate.plugins"]);
 	expect(field(1, "about").open).toBeUndefined();
 });
