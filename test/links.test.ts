@@ -103,17 +103,18 @@ test("the due date follows the record's deadline until the person sets the task'
 	const { data, task } = linked();
 	expect(follow(data, task, rent("open", "2027-01-01"))).toBe("task");
 	expect(task.due).toBe("2027-01-01");
-	expect(notes(task)).toEqual(["Due date: 2027-01-01, “Due” of Rent, Jan 2027 (World)"]);
+	// The SDK's ISO dates are written as the person reads them.
+	expect(notes(task)).toEqual(["Due date: Jan 1, 2027, “Due” of Rent, Jan 2027 (World)"]);
 	// A time of day the person gave stays when the date moves.
 	updateTask(data, task.id, { name: task.name, due: "2027-01-01T09:00", desc: "", labels: {} }, START);
 	follow(data, task, rent("open", "2027-01-05"));
 	expect(task.due).toBe("2027-01-05T09:00");
-	expect(notes(task).at(-1)).toBe("Due date moved: 2027-01-05, “Due” of Rent, Jan 2027 (World)");
+	expect(notes(task).at(-1)).toBe("Due date moved: Jan 5, 2027, “Due” of Rent, Jan 2027 (World)");
 	// The person's own date wins.
 	updateTask(data, task.id, { name: task.name, due: "2027-01-03", desc: "", labels: {} }, START);
 	follow(data, task, rent("open", "2027-01-10"));
 	expect(task.due).toBe("2027-01-03");
-	expect(notes(task).at(-1)).toBe("Deadline moved: 2027-01-10, “Due” of Rent, Jan 2027 (World); kept the date set by hand, 2027-01-03");
+	expect(notes(task).at(-1)).toBe("Deadline moved: Jan 10, 2027, “Due” of Rent, Jan 2027 (World); kept the date set by hand, Jan 3, 2027");
 	expect(task.unread).toBe(true);
 	// Days before the date.
 	const early = linked({ due: { date: "due", daysBefore: 7 } });
@@ -254,7 +255,12 @@ test("on load a link with a policy reads its subject with get and reconciles: Wo
 	expect(w.gets).toEqual([["o5"]]);
 	expect(last().tasks[0]!.state).toBe("settled");
 	expect(last().tasks[0]!.updates.map((u) => u.text)).toEqual(["Settled: Rent, Jan 2027 succeeded (World)"]);
-	expect(last().tasks[0]!.updates[0]!.by).toBeUndefined();
+	// Written by World, as the timeline names it; the task keeps why it settled, and who settled it.
+	expect(last().tasks[0]!.updates[0]!.by).toBe("World");
+	expect(last().tasks[0]!.cameBack).toEqual({ reason: "Settled: Rent, Jan 2027 succeeded (World)", at: START, by: "World" });
+	// Its row says so at a glance: why in its second line, a link mark with the reason.
+	expect(row(1).cells.name.sub).toBe("Settled today, 12:00 PM · Rent, Jan 2027 succeeded (World)");
+	expect(row(1).cells.name.marks).toContainEqual({ icon: "link-2", tooltip: "Settled: Rent, Jan 2027 succeeded (World)" });
 	// Its memory is kept with the link.
 	expect(last().tasks[0]!.about![0]!.memory).toEqual({ wanted: "succeeded", applied: "succeeded", cause: "status" });
 });
@@ -310,7 +316,7 @@ test("a new day reads the subjects again: a repeating date rolls over to its nex
 	await event("select", { rowId: "1" });
 	await settle();
 	expect(last().tasks[0]!.due).toBe("2027-12-19");
-	expect(last().tasks[0]!.updates.at(-1)!.text).toBe("Due date moved: 2027-12-19, 1 day before “Birthday” of Mum (World)");
+	expect(last().tasks[0]!.updates.at(-1)!.text).toBe("Due date moved: Dec 19, 2027, 1 day before “Birthday” of Mum (World)");
 });
 
 test("tasks.create takes a link policy per subject (1.3); older callers' plain ids still work; tasks.about answers policies and outcomes", async () => {
@@ -360,18 +366,28 @@ test("the drawer's Follows World lists each followed subject; its dialog edits t
 	expect(card.title).toBe("Follows World");
 	const items = card.children[0].items;
 	expect(items).toHaveLength(1);
-	expect(items[0]).toMatchObject({ id: "link:world:o5", title: "Rent, Jan 2027", subtitle: expect.stringContaining("€1,200 of €2,000 paid") });
+	// Its state; its date is a typed value, which the SDK writes out for a host without them.
+	expect(items[0]).toMatchObject({ id: "link:world:o5", title: "Rent, Jan 2027", subtitle: expect.stringContaining("due Jan 1, 2027 · €1,200 of €2,000 paid") });
 	expect(items[0].tags.map((t: any) => t.text)).toEqual(["Open", "Follow it"]);
 	// Its dialog: a preset, then the details.
 	await event("edit-link", { rowId: "1", list: "links", item: "link:world:o5" });
 	const dialog = () => tree().dialog;
 	expect(dialog().title).toBe("How #1 follows Rent, Jan 2027");
 	const fields = () => dialog().children.find((n: any) => n.type === "form").fields;
-	// Cancel it when it ends shows while the policy holds it, though an occurrence has no phase: it can be turned off.
-	expect(fields().map((f: any) => f.id)).toEqual(["preset", "succeeded", "failed", "canceled", "archived", "deleted", "ended", "due", "daysBefore", "mirror"]);
+	// Plain choices: the presets, each saying what it would do for this subject; no details.
+	expect(fields().map((f: any) => f.id)).toEqual(["preset"]);
 	expect(fields()[0]).toMatchObject({ value: "follow", appearance: "cards" });
+	expect(fields()[0].options.find((o: any) => o.value === "follow").description).toBe("Settles, fails or cancels with it, keeps the due date in step with it (Jan 1, 2027), and reopens if it opens again.");
 	await event("field", { form: "link-policy", field: "preset", value: "settle" });
-	expect(fields().map((f: any) => f.id)).not.toContain("daysBefore");
+	expect(fields().map((f: any) => f.id)).toEqual(["preset"]);
+	// Custom shows the details, starting from the saved policy (not the presets passed on the way), even while they match a preset.
+	await event("field", { form: "link-policy", field: "preset", value: "off" });
+	await event("field", { form: "link-policy", field: "preset", value: "custom" });
+	expect(fields().find((f: any) => f.id === "mirror").value).toBe(true);
+	await event("field", { form: "link-policy", field: "succeeded", value: true });
+	for (const off of ["failed", "canceled", "archived", "deleted", "ended", "mirror"]) await event("field", { form: "link-policy", field: off, value: false });
+	expect(fields()[0].value).toBe("custom");
+	expect(fields().map((f: any) => f.id)).toEqual(["preset", "succeeded", "failed", "canceled", "archived", "deleted", "ended", "due", "daysBefore", "mirror"]);
 	await event("field", { form: "link-policy", field: "due", value: "due" });
 	await event("field", { form: "link-policy", field: "daysBefore", value: "3" });
 	expect(fields()[0].value).toBe("custom");

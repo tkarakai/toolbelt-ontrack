@@ -1,10 +1,11 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
-import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Facts, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle, type LinkPolicy } from "@toolbelt/sdk";
+import { asset, describeRecurrence, lazyPane, typed, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Facts, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle, type LinkPolicy } from "@toolbelt/sdk";
 import { appearsAt, deleteNeeds, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, goesBack, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeBy, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, labelFilterId, stateOf, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
+import { fullDate, monthDay, monthYear, stampText, timeOf, timeOfDay, weekdayDate, weekdayDateNear } from "./formats";
 import type { Meaning } from "./meaning";
-import { facetsLine, hasStatus, normalPolicy, OUTCOME_LABELS, policyWords, PRESET_CHOICES, presetOf, STATUS_WORDS } from "./links";
+import { facetsLine, facetsText, hasStatus, normalPolicy, OUTCOME_LABELS, policyWords, PRESET_CHOICES, presetChoices, presetOf, STATUS_WORDS } from "./links";
 import { linkSource, NO_CHOICE, seenOf, choosesSubjects, NEW_STATES, subjectsOpen, labelFilterOptions, leadChoices, leadsReadAs, recordable, REPEAT_AT_ONCE, REPEAT_CHOICES, showsAbout, subjectCatalogs, subjectKeys, subjectTags, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
 import { aboutKey, BUILT_IN_RELATIONS, ME, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
@@ -22,7 +23,11 @@ export type Dialog =
 	| SubtasksDialog;
 
 /** A World connection's link policy as its dialog holds it until Save: task `id`'s link to subject `key` (`aboutKey`). */
-export type LinkDialog = { kind: "link"; id: number; key: string; draft: LinkPolicy; error?: string };
+/**
+ * A link's policy being edited: `saved` as it was when the dialog opened, `custom` once the person
+ * chose Custom, so its details show whatever they match.
+ */
+export type LinkDialog = { kind: "link"; id: number; key: string; draft: LinkPolicy; saved?: LinkPolicy; custom?: true; error?: string };
 
 /**
  * A pasted list's look before its lines become subtasks of task `id`: `lines` as read (at most
@@ -160,16 +165,12 @@ function sharedNote(data: Data, task: Task): string | undefined {
 	return count === 1 ? "The series' rule. Changes apply to occurrences still to come." : `The rule of all ${count} occurrences in this series. Changes apply to occurrences still to come.`;
 }
 
-/** A local date as a month and day: "Dec 18". */
-const shortDay = (date: string) => {
-	const [y, m, d] = date.slice(0, 10).split("-").map(Number);
-	return new Date(y!, m! - 1, d!).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-};
+/** A local date as a month and day: "Dec 18" ("18 Dec"). */
+const shortDay = monthDay;
 
-/** A local date (maybe with a time) as a day, for series lines: "Mon, Dec 15, 2026" (`short`: "Dec 15, 2026"). */
+/** A local date (maybe with a time) as a day, for series lines: "Mon, Dec 15, 2026" (`short`: "Dec 15, 2026"), in the region's order. */
 export function occurrenceDate(date: string, short = false): string {
-	const [y, m, d] = date.slice(0, 10).split("-").map(Number);
-	return new Date(y!, m! - 1, d!).toLocaleDateString(undefined, { ...(!short && { weekday: "short" as const }), month: "short", day: "numeric", year: "numeric" });
+	return short ? fullDate(date) : weekdayDate(date, true);
 }
 
 /** Whether a rule gives more than one date in each of its periods (the 1st and the 15th, every Monday of December). */
@@ -197,10 +198,9 @@ export function occurrencePeriod(data: Data, task: Task, now: number): string | 
 	const level = rule.freq === "yearly" ? 0 : rule.freq === "monthly" ? 1 : 2;
 	const fine = Math.min(2, level + (severalPerPeriod(rule) ? 1 : 0));
 	const label = (date: string) => {
-		const [y, m, d] = date.slice(0, 10).split("-").map(Number);
-		const day = new Date(y!, m! - 1, d!);
+		const y = Number(date.slice(0, 4));
 		if (fine === 0) return String(y);
-		if (fine === 1) return day.toLocaleDateString(undefined, { month: "short", year: "numeric" });
+		if (fine === 1) return monthYear(date);
 		return y === year ? shortDay(date) : occurrenceDate(date, true);
 	};
 	const mine = label(task.series.date);
@@ -594,7 +594,7 @@ function checkPresets(now: number) {
 	const d = new Date(now);
 	const day = (days: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, 9, 0).getTime();
 	return [
-		{ label: "Tomorrow 9:00", value: toLocalInput(day(1)) },
+		{ label: `Tomorrow ${timeOfDay(9, 0)}`, value: toLocalInput(day(1)) },
 		{ label: "In 3 days", value: toLocalInput(day(3)) },
 		{ label: "In a week", value: toLocalInput(day(7)) },
 		{ label: "In 2 weeks", value: toLocalInput(day(14)) },
@@ -630,7 +630,14 @@ const groupSays = (group: string | undefined) => (group ? dropTarget(group) : ne
 /** The task's state as a pill (Archived for an archived one), styled like its group header. */
 const stateTag = (task: Task): Tag => {
 	const status = statusOf(task);
+	if (status === "settled" && task.outcome) return OUTCOME_TAGS[task.outcome];
 	return { text: STATUS_LABELS[status], icon: status === "archived" ? "archive" : STATE_ICONS[task.state] };
+};
+
+/** A settled task that ended otherwise than done says so in a pill, in Settled too: Failed in red, Canceled muted. */
+const OUTCOME_TAGS: Record<NonNullable<Task["outcome"]>, Tag> = {
+	failed: { text: "Failed", icon: "circle-x", color: "danger" },
+	canceled: { text: "Canceled", icon: "ban", color: "muted" },
 };
 
 /**
@@ -639,7 +646,7 @@ const stateTag = (task: Task): Tag => {
  * `always`: the state shows regardless (a context row, which is elsewhere because of it).
  */
 function rowTags(data: Data, task: Task, says: Map<string, string>, now: number, always = false): Tag[] {
-	const state = always || says.get(STATUS) !== statusOf(task) ? [stateTag(task)] : [];
+	const state = always || says.get(STATUS) !== statusOf(task) ? [stateTag(task)] : statusOf(task) === "settled" && task.outcome ? [OUTCOME_TAGS[task.outcome]] : [];
 	const said = (label: Label) => says.get(`label:${label.id}`) === valueOf(data, `label:${label.id}`, task, now);
 	return [...state, ...tags(data, task, data.labels.filter((l) => !said(l)))];
 }
@@ -683,13 +690,9 @@ export function friendlyDue(due: string, now: number): string {
 export const absoluteDue = (due: string, now: number) => dueDate(due, now);
 
 function dueDate(due: string, now: number, name?: string): string {
-	const [day, time] = due.split("T") as [string, string?];
-	const [y, mo, d] = day.split("-").map(Number);
-	const date = new Date(y!, mo! - 1, d!);
-	name ??= date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", ...(date.getFullYear() !== new Date(now).getFullYear() && { year: "numeric" }) });
-	if (!time) return name;
-	const [h, mi] = time.split(":").map(Number);
-	return `${name} · ${new Date(2000, 0, 1, h, mi).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+	name ??= weekdayDateNear(due, now);
+	const time = timeOf(due);
+	return time ? `${name} · ${time}` : name;
 }
 
 /** Days on the calendar from today to a due date's day: 0 today, 1 tomorrow, -1 yesterday. */
@@ -747,10 +750,7 @@ export function dueTone(data: Data, task: Task, now: number): "danger" | "warnin
 }
 
 /** An update's moment: "Nov 14, 9:30 AM", with the year when it isn't this year's. */
-export function stamp(ms: number, now: number) {
-	const d = new Date(ms);
-	return d.toLocaleString(undefined, { month: "short", day: "numeric", ...(d.getFullYear() !== new Date(now).getFullYear() && { year: "numeric" }), hour: "numeric", minute: "2-digit" });
-}
+export const stamp = stampText;
 
 /** What the plugin badge counts: open tasks that are unread or overdue. */
 export const attention = (data: Data, now: number) => data.tasks.filter((t) => !t.archived && t.state !== "settled" && (t.unread || isOverdue(t, now))).length;
@@ -773,7 +773,7 @@ function matches(data: Data, task: Task, s: ReturnType<typeof search>) {
  */
 export function taskActions(now: number): Action[] {
 	// Schedule…'s menu: the declared times that are still ahead.
-	return ui.rowActions("tasks").map((a) => (a.id === "snooze" ? { ...a, menu: snoozeChoices(now).map((c) => ui.action(`snooze:${c.id}`)) } : a));
+	return ui.rowActions("tasks").map((a) => (a.id === "snooze" ? { ...a, menu: snoozeChoices(now).map((c) => ui.action(`snooze:${c.id}`, c.values)) } : a));
 }
 
 /** What `actionsFor` offers a task in `data`: Settle and stop repeating, Schedule for its time, and which Delete. */
@@ -787,12 +787,12 @@ export const taskOffers = (data: Data, task: Task, now: number): Offers => ({
  * The order a row lists its actions in: P's move first (start, or one step back), then its other
  * moves, then the rest. (The menu's own order and groups are the table's, from the declaration.)
  */
-const ROW_ORDER = ["work", "resume", "done", "unstall", "wake", "unwatch", "reopen", "accept", "inbox", "snooze", "watch", "stall", "settle", "settle-stop", "schedule-for-its-time", "unarchive", "edit", "write-update", "relate", "mark-read", "mark-unread", "up", "down", "archive", "delete", "delete-early", "indent", "outdent"];
+const ROW_ORDER = ["work", "resume", "done", "unstall", "wake", "unwatch", "reopen", "accept", "inbox", "snooze", "watch", "stall", "settle", "settle-stop", "schedule-for-its-time", "unarchive", "edit", "write-update", "relate", "connect", "follow-link", "mark-read", "mark-unread", "up", "down", "archive", "delete", "delete-early", "indent", "outdent"];
 
 /** What a task's drawer fields depend on: whether its due date warns, and its repeat. */
 function fieldFacts(data: Data, task: Task): RowExtras {
 	const r = repeatDraft(data, task);
-	return { warns: data.dueSoon.on && !!task.due && !task.archived && task.state !== "settled", ...repeatFacts(r, !!(seriesOf(data, task)?.due ?? task.due)), subjects: showsAbout(task), recordable: recordable(task) };
+	return { warns: data.dueSoon.on && !!task.due && !task.archived && task.state !== "settled", ...repeatFacts(r, !!(seriesOf(data, task)?.due ?? task.due)), subjects: showsAbout(task), recordable: recordable(task), worldLinks: listedLinks(task).length > 0 };
 }
 
 /**
@@ -894,7 +894,8 @@ export const tableOrder = (data: Data) => [...HOME_ORDER.flatMap((id) => inSecti
 function dueCell(data: Data, task: Task, now: number): Cell {
 	if (!task.due) return null;
 	const tone = dueTone(data, task, now);
-	return { text: dueDistance(task, now), sub: absoluteDue(task.due, now), tone, icon: tone === "danger" ? "alarm-clock" : tone === "warning" ? "calendar-clock" : undefined };
+	// The date itself is a typed value: ToolBelt writes it by the person's preferences, and agents read it unmistakably.
+	return { text: dueDistance(task, now), sub: typed.date(task.due, task.due.includes("T") ? "medium" : "long"), tone, icon: tone === "danger" ? "alarm-clock" : tone === "warning" ? "calendar-clock" : undefined };
 }
 
 /** "Waiting on Cobra team · 3 weeks · next check Thu, Dec 10, 9:00 AM · every week · checked 2×": a watched task's second line. */
@@ -941,13 +942,28 @@ function idleCell(data: Data, task: Task, now: number): Cell {
 /** A moment in a row's second line: "today, 9:00 AM", "Mon, Dec 14, 9:00 AM". */
 const moment = (ms: number, now: number) => friendlyDue(toLocalInput(ms), now).replace(" · ", ", ").replace(/^(Today|Tomorrow|Yesterday)/, (w) => w.toLowerCase());
 
+/** Why a World link's policy last moved the task (settled it, reopened it), while it stays where that put it. */
+export const movedByLink = (task: Task) => (task.cameBack?.by && !task.archived ? task.cameBack : undefined);
+/** A reason line without the verb its row already says: "Settled: Rent succeeded" → "Rent succeeded". */
+const withoutVerb = (reason: string) => reason.replace(/^(?:Settled|Failed|Canceled|Reopened): /, "");
+
 /**
  * A row's second line: why it's unread; a watched task's watch; a stalled one's stall; else the
  * moment its state turns on (back from Scheduled, working since, settled) before the
  * description's first line.
  */
+/** When a settled task settled, in its row: "Settled today, 3:05 PM"; just the moment when its Failed or Canceled pill says how. */
+function settledWhen(task: Task, at: number, now: number): string {
+	const when = moment(at, now);
+	return task.outcome && OUTCOME_TAGS[task.outcome] ? when.charAt(0).toUpperCase() + when.slice(1) : `Settled ${when}`;
+}
+
 function rowSub(task: Task, now: number): string | undefined {
 	if (task.unread && task.unreadReason) return task.unreadReason;
+	// Moved by what it follows in World: why, until it moves again ("Settled today, 3:05 PM · Rent, Dec 2026 succeeded (World: Paid)").
+	const moved = movedByLink(task);
+	if (moved && task.state === "settled" && task.settledAt) return `${settledWhen(task, task.settledAt, now)} · ${withoutVerb(moved.reason)}`;
+	if (moved && (task.state === "inbox" || task.state === "todo")) return `${moved.reason} · ${moment(moved.at, now)}`;
 	if (task.state === "watching" && task.watch) return watchLine(task.watch, now);
 	const n = task.stalls ?? 0;
 	if (task.state === "stalled" && !task.archived) return [task.stalledAt ? `Stalled since ${moment(task.stalledAt, now)}` : "Stalled", n > 1 ? `stalled ${n}×` : undefined].filter(Boolean).join(" · ");
@@ -956,7 +972,7 @@ function rowSub(task: Task, now: number): string | undefined {
 		task.archived ? undefined
 		: task.state === "snoozed" && task.snoozedUntil ? `Back ${moment(task.snoozedUntil, now)}`
 		: since ? `Working since ${moment(since, now)}`
-		: task.state === "settled" && task.settledAt ? `${task.outcome ? OUTCOME_LABELS[task.outcome] : "Settled"} ${moment(task.settledAt, now)}`
+		: task.state === "settled" && task.settledAt ? settledWhen(task, task.settledAt, now)
 		: undefined;
 	return [state, snippet(task.desc)].filter(Boolean).join(" · ") || undefined;
 }
@@ -971,6 +987,8 @@ function taskRow(data: Data, task: Task, now: number, po: PaneOptions, group?: s
 		// An archived task outside Archived says so; its Archived pill does when it has one.
 		...(task.archived && says.get(STATUS) !== "archived" && !pills.some((p) => p.icon === "archive") ? [{ icon: "archive", tooltip: "Archived" }] : []),
 		...(task.watch && task.state !== "watching" ? [{ icon: STATE_ICONS.watching, tooltip: task.watch.on ? `Watching: waiting on ${task.watch.on}` : "Watching" }] : []),
+		// Settled or reopened by what it follows in World: a link mark, its reason in the tooltip.
+		...(movedByLink(task) ? [{ icon: "link-2", tooltip: movedByLink(task)!.reason }] : []),
 	];
 	const sub = rowSub(task, now);
 	const facts = factsOf(data, task, now, { canIndent: !!tree?.under, canOutdent: !!tree && parentOf(data, task.id) !== undefined }, !!task.series && !!po.allSeries?.has(task.series.id));
@@ -1068,7 +1086,7 @@ function statusOptions(data: Data, task: Task, now: number) {
 			label: task.state === "watching" ? (task.watch?.next !== undefined ? `Watching · next check-in ${at(task.watch.next)}` : "Watching · no reminders") : "Watching…",
 		},
 		{ value: "stalled", label: task.state === "stalled" && task.stalledAt ? `Stalled since ${at(task.stalledAt)}` : "Stalled" },
-		{ value: "settled", label: task.state === "settled" && task.settledAt ? `Settled ${at(task.settledAt)}${task.outcome ? ` · ${OUTCOME_LABELS[task.outcome].toLowerCase()}` : ""}` : "Settled" },
+		{ value: "settled", label: task.state === "settled" && task.settledAt ? `${task.outcome ? OUTCOME_LABELS[task.outcome] : "Settled"} ${at(task.settledAt)}` : "Settled" },
 	] satisfies { value: (typeof STATES)[number]; label: string }[]).filter((o) => reachable(o.value));
 }
 
@@ -1492,7 +1510,7 @@ export function whyHere(task: Task, now: number): Node[] {
 	if (task.state === "stalled") return [];
 	if (task.unread && task.unreadReason) return [{ type: "text", text: `New · ${task.unreadReason}`, tone: "info" }];
 	const back = task.cameBack;
-	if (!back || task.archived || (task.state !== "inbox" && task.state !== "todo")) return [];
+	if (!back || task.archived || (task.state !== "inbox" && task.state !== "todo" && !(task.state === "settled" && back.by))) return [];
 	const ago = now - back.at < 86_400_000 ? "today" : `${duration(now - back.at)} ago`;
 	return [{ type: "text", text: `${back.reason} · ${ago}`, tone: "muted" }];
 }
@@ -1557,27 +1575,28 @@ const STATUS_TONES = { open: "default", succeeded: "success", failed: "danger", 
  */
 export function linksCard(task: Task, now: number): Node[] {
 	const today = localDay(now);
-	const links = (task.about ?? []).flatMap((a) => {
+	const links = listedLinks(task).map((a) => {
 		const seen = seenOf(a);
 		const facets = seen?.facets;
-		if (!a.policy && !(facets && (facets.status || facets.dates?.length || facets.phase || facets.progress || facets.conditions?.length))) return [];
 		const preset = presetOf(a.policy, facets, a.type);
 		const status = facets?.status?.state;
-		return [
-			{
-				id: linkItemId(aboutKey(a)),
-				title: seen?.title || a.name,
-				subtitle: [facetsLine(facets, today) || (facets ? "" : `No word from ${linkSource()} yet`), preset === "custom" ? policyWords(a.policy, facets) : ""].filter(Boolean).join(" — "),
-				tags: [
-					...(status ? [{ text: STATUS_WORDS[status]!, color: STATUS_TONES[status] }] : facets?.existence === "deleted" ? [{ text: "Deleted", color: "danger" as const }] : []),
-					{ text: PRESET_CHOICES.find((c) => c.value === preset)!.label, icon: preset === "off" ? "link-2-off" : "link-2", tooltip: policyWords(a.policy, facets) },
-				],
-				actions: ui.itemActions("links"),
-			},
-		];
+		const gone = !status && facets?.existence === "deleted";
+		// Its state (dates written by ToolBelt), and for a policy of its own what it does.
+		const state = facetsText(facets, today, !gone) || (facets ? "" : `No word from ${linkSource()} yet`);
+		const custom = preset === "custom" ? policyWords(a.policy, facets) : "";
+		return {
+			id: linkItemId(aboutKey(a)),
+			title: seen?.title || a.name,
+			...((state || custom) && { subtitle: state && custom ? typed.text([state, " — ", custom]) : state || custom }),
+			tags: [
+				...(status ? [{ text: STATUS_WORDS[status]!, color: STATUS_TONES[status] }] : gone ? [{ text: "Deleted", color: "danger" as const }] : []),
+				{ text: PRESET_CHOICES.find((c) => c.value === preset)!.label, icon: preset === "off" ? "link-2-off" : "link-2", tooltip: policyWords(a.policy, facets) },
+			],
+			actions: ui.itemActions("links"),
+		};
 	});
 	if (!links.length) return [];
-	const following = (task.about ?? []).filter((a) => a.policy).length;
+	const following = (task.about ?? []).filter((a) => a.policy && presetOf(a.policy, seenOf(a)?.facets, a.type) !== "off").length;
 	return [
 		{
 			type: "card",
@@ -1589,6 +1608,14 @@ export function linksCard(task: Task, now: number): Node[] {
 			children: [{ type: "list", id: "links", of: "links", items: links }],
 		},
 	];
+}
+
+/** A task's World links the Follows World section lists: those with a policy, or whose subject has a state to show. */
+export function listedLinks(task: Task) {
+	return (task.about ?? []).filter((a) => {
+		const facets = seenOf(a)?.facets;
+		return !!a.policy || !!(facets && (facets.status || facets.dates?.length || facets.phase || facets.progress || facets.conditions?.length || facets.existence === "deleted"));
+	});
 }
 
 /** The dialog title of a link's policy: "How #12 follows Rent, Jan 2027". */
@@ -1610,25 +1637,30 @@ function linkDialog(data: Data, dialog: LinkDialog, now: number): DialogNode {
 	const p = normalPolicy(dialog.draft);
 	const facts = {
 		status: hasStatus(facets, a?.type) || !!p.outcomes,
-		phase: !!facets?.phase || !!p.cancelWhen?.includes("ended"),
+		// A switch the saved policy uses stays while the person turns it off and on.
+		phase: !!facets?.phase || !!p.cancelWhen?.includes("ended") || !!dialog.saved?.cancelWhen?.includes("ended"),
 		dates: !!facets?.dates?.length || !!p.due,
 		follows: !!p.due,
 		conditions: !!facets?.conditions?.length || !!p.condition,
 	};
 	const has = (o: string) => !!p.outcomes?.includes(o as never);
 	const cancels = (c: string) => !!p.cancelWhen?.includes(c as never);
-	const line = facetsLine(facets, localDay(now));
+	const today = localDay(now);
+	const line = facetsLine(facets, today);
+	// Plain choices first; the details only under Custom.
+	const preset = dialog.custom ? "custom" : presetOf(p, facets, a?.type);
+	const withCustom = { ...facts, custom: preset === "custom" };
 	return ui.dialog("link", {
 		values: { title: linkTitle(data, dialog) },
-		facts,
-		description: `${line ? `${line}. ` : ""}What it changes on the task comes with a note in its updates. It only undoes its own changes: what you change by hand stands.`,
+		facts: withCustom,
+		description: `${line ? `Now: ${line}. ` : ""}Each change it makes comes with a note in the task's updates; what you change by hand stays.`,
 		submit: { label: "Save" },
 		children: [
 			...error(dialog.error),
 			ui.form("link-policy", {
-				facts,
+				facts: withCustom,
 				values: {
-					preset: presetOf(p, facets, a?.type),
+					preset,
 					succeeded: has("succeeded"),
 					failed: has("failed"),
 					canceled: has("canceled"),
@@ -1640,7 +1672,7 @@ function linkDialog(data: Data, dialog: LinkDialog, now: number): DialogNode {
 					condition: p.condition ?? NO_CHOICE,
 					mirror: !!p.mirror,
 				},
-				fields: { preset: { appearance: "cards" } },
+				fields: { preset: { appearance: "cards", options: presetChoices(facets, a?.type, today) } },
 			}),
 		],
 	});

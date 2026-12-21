@@ -8,6 +8,7 @@ import { describeRecurrence, PREVIEW_LIMITS, SUMMARY_LIMITS, type PreviewMark, t
 import { seenOf, targetOf } from "./declared";
 import { normalPolicy, policyWords } from "./links";
 import { STATUS_LABELS } from "./display";
+import { momentText } from "./formats";
 import * as life from "./lifecycle";
 import * as model from "./model";
 import { InvalidInput, type Data, type Task, type TaskState } from "./model";
@@ -40,7 +41,7 @@ const esc = (s: string) => s.replace(/[\\`*_[\]<>]/g, "\\$&");
 /** A task as the prose names it: **#12 Buy milk**. */
 const ref = (task: Pick<Task, "id" | "name">) => `**#${task.id} ${esc(task.name)}**`;
 /** "Mon, Nov 30, 9:00 AM": a concrete local moment. */
-export const moment = (ms: number) => new Date(ms).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+export const moment = (ms: number) => momentText(ms, ms);
 const stateName = (s: TaskState) => STATUS_LABELS[s];
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

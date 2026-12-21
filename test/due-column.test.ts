@@ -47,9 +47,10 @@ test("every due date shows how far off first and the date and time under it", ()
 	addTask(data, { name: "Call", due: "2027-01-15 17:00", desc: "", labels: {} }, NOW);
 	addTask(data, { name: "No date", due: "", desc: "", labels: {} }, NOW);
 	const rows = rowsAt(data, NOW);
-	expect(rows.get("1").cells.due).toMatchObject({ text: "In 3 days", sub: "Thu, Dec 10" });
+	// The date is a typed value ToolBelt writes by the person's preferences: with its weekday, or with its time.
+	expect(rows.get("1").cells.due).toMatchObject({ text: "In 3 days", sub: { typed: "date", date: "2026-12-10", style: "long" } });
 	expect(rows.get("2").cells.due.text).toBe("In 5 weeks");
-	expect(rows.get("2").cells.due.sub).toMatch(/^Fri, Jan 15, 2027 · 5:00\sPM$/);
+	expect(rows.get("2").cells.due.sub).toEqual({ typed: "date", date: "2027-01-15T17:00", style: "medium" });
 	expect(rows.get("3").cells.due).toBeNull();
 });
 

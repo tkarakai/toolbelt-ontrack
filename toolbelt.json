@@ -86,7 +86,9 @@
       "ui.tag-open",
       "navigate.plugins",
       "services.changes",
-      "ui.group-add"
+      "ui.group-add",
+      "preferences",
+      "ui.typed-values"
     ]
   },
   "services": {

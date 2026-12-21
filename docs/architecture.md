@@ -69,11 +69,35 @@ built only for the rows asked for), `ui.section-more` (Older's button) and `ui.c
 (the Related keys take the task catalog's values); see [Long lists](#long-lists). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before), and `ui.row-swipe` reveals a row's workflow moves under a sideways swipe on touch screens (ToolBelt 0.41.0 or newer; older hosts ignore `swipe`, below). The package is portable JavaScript, uses SDK 0.37.0 (record facets, `reconcile`; plugin
+[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before), and `ui.row-swipe` reveals a row's workflow moves under a sideways swipe on touch screens (ToolBelt 0.41.0 or newer; older hosts ignore `swipe`, below). `preferences` and `ui.typed-values` (optional) carry language and region ([Language and region](#language-and-region)). The package is portable JavaScript, uses SDK 0.38.0 (preferences, typed values and their format functions; record facets, `reconcile`; plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
 the `recurrence` field, its rule helpers and `choices`, `ui.cell-suffix`, card `segments`, list `railDot`,
 tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values, declared mode, lists on a row, `unchanged` results, required select fields, approval choices, row `swipe`, composer `lines`, service change signals) and needs ToolBelt 0.41.0 or newer (`requires.host`; the release tooling probes
 packages as the pinned SDK's `HOST_VERSION`).
+
+### Language and region
+
+`src/formats.ts` writes every date and time OnTrack spells out itself: row lines (`Back …`,
+`Settled …`), the drawer, toasts, approval previews, records, reason lines, popover lines, check-in
+and Schedule presets. It keeps the current `Preferences` (module state, like the clock): the
+host's `ctx.preferences` when it offers `preferences` (`usePreferencesOf` at start, then
+`onPreferences`, which sets them and sends the lines and badge again; screens re-render on the
+host's own), otherwise `systemPreferences()`: the Mac's region, clock and zone with weeks from
+Monday, as OnTrack behaved before (the SDK's `DEFAULT_PREFERENCES` would start weeks on Sunday).
+The helpers build on the SDK's `formatDate`/`formatDateTime`/`formatTime` and `regionOf(...).order`
+(`monthDay` is `Dec 20` or `20 Dec`, `timeOfDay` `9:00 AM` or `09:00`); epoch times are read in
+the process's own zone, as everywhere else in OnTrack.
+
+- **Typed values.** The Due cell's date line is `typed.date` (long, or medium when timed) and the
+  Follows World line's dates are typed (`facetsText`), so a host with `ui.typed-values` writes them
+  in its own formats; the SDK writes them out as text for an older one. Everything else is text
+  OnTrack formats.
+- **Week start.** `firstDayOfWeek()` sets where a weekly repeat's period starts (`periodAfter`) and
+  the Schedule menu's next-week preset: its id stays `monday` (`snooze:<id>` with `monday`) while
+  its label is `Next {weekday} {time}`, filled per row (`ui.action(id, values)`; the declared
+  labels `SNOOZE_LABELS` are templates). `Tomorrow {time}` likewise.
+- **Reason lines.** `reconcile` writes ISO dates; `humanDates` rewrites them as `formatDate` does
+  before they're stored, so updates read *Due date moved: Jan 5, 2027*.
 
 ### Long lists
 
@@ -285,8 +309,13 @@ answers and the SDK's pure `reconcile`.
   reopens a settled task to its home (To do once accepted, else the Inbox, `homeOf`) with the reason
   line as why it came back; a due date is set by `setDueFromLink`, keeping the task's time of day,
   without touching the task (it isn't work: it neither stalls nor resumes it), then `followDue`.
-  The reason lines and notes are one update the task gets (`addNote`: no author, not work; several
-  lines as a list), and a note marks the task unread with it. The memory returned is stored every
+  The reason lines and notes are one update the task gets (`addNote`: by the provider's name,
+  `World`, not work; several lines as a list), and a note marks the task unread with it. A move
+  sets `cameBack` with `by` (the provider), closing or reopening: the row's second line, a link
+  mark (its tooltip the reason) and the drawer's top line say why until the next move
+  (`movedByLink`; a settled row reads *Settled today, 3:05 PM · Rent, Dec 2026 succeeded (World:
+  …)*). A settled task isn't marked unread (unread doesn't apply to it); a reopened one is, by its
+  transition. The memory returned is stored every
   time. A move the task can't make leaves the link, memory too, as it was.
 - **Saving** (`applyLinks`): a change to a task is OnTrack's own, like the clock's: saved at once,
   the standing Undo withdrawn, new occurrences of a series made (`extendSeries`), no toast and no
@@ -300,12 +329,17 @@ answers and the SDK's pure `reconcile`.
   show, titled by the subject, its state in a line (`facetsLine`: deleted, archived, ended or
   starting, its main date while open, progress, summary, conditions on), its status and preset as
   pills (the preset's pill's tooltip, and the line of a custom one, say what it does:
-  `policyWords`). Its item action `edit-link` (E) opens the `link` dialog: `link-policy`'s `preset`
-  as cards (`PRESET_CHOICES`: `follow`, `settle`, `date`, `off`, `custom`), then switches for the
-  outcomes (fact `status`), what cancels (`ended` with fact `phase`), the date to follow (vocabulary
+  `policyWords`); the card's description counts the links that change the task. Its item action
+  `edit-link` (E), and the row action `follow-link` (L, the last listed link; fact `worldLinks`),
+  open the `link` dialog: `link-policy`'s `preset` as cards (`presetChoices`: `follow`, `settle`,
+  `date`, `off`, `custom`, each described for that subject, with its dates), and only under Custom
+  (fact `custom`, `LinkDialog.custom`) switches for the outcomes (fact `status`), what cancels
+  (`ended` with fact `phase`, or while the saved policy has it), the date to follow (vocabulary
   `link-dates`), how early (`days-before`) and the condition (`link-conditions`), and mirror. A
-  preset sets the details for that subject (`presetPolicy`); a detail changed makes it Custom unless
-  it matches one (`presetOf`). The choice vocabularies read the subjects of the open link dialogs.
+  preset sets the details for that subject (`presetPolicy`); Custom starts from the saved policy
+  (`LinkDialog.saved`, else Follow it's), not from the presets passed on the way, and stays Custom
+  while its details happen to match one; a dialog opened on a policy no preset matches opens as
+  Custom (`presetOf`). The row action `connect` (C) focuses the drawer's World connection. The choice vocabularies read the subjects of the open link dialogs.
   Save sets the policy (an empty one removes it), recorded as `Follows <name>` in its history, and
   agents read the list, open the dialog and save it with approval (the preview says what it will do).
 
@@ -1035,6 +1069,7 @@ is written whole by write-then-rename, so every snapshot keeps all of it. It kee
 | `src/store.ts` | Loads and atomically saves `ontrack.json` (temporary file, then rename). |
 | `src/display.ts` | The filter row: normalizing, the view declaration and a view's row, where a task falls (status, due bucket, label value), the grouped sections and drop targets. No I/O. |
 | `src/ui.ts` | Pure tree builders for both screens and dialogs, and the popover's lines. |
+| `src/formats.ts` | Dates and times as the person's language and region write them (the host's preferences, else the Mac's). No I/O. |
 | `assets/` | The state icons (`state-*.svg`), declared under `assets` in the manifest and copied into the package by `scripts/build.ts`. Monochrome: they use `currentColor`, so Toolbelt tints them with the text color. |
 | `src/declared.ts` | Everything the screens offer, declared once (`declarePlugin`): each action with its label, place, the facts of the rows that offer it and how its button is drawn; dialogs, forms and fields; filters; the vocabularies (labels, relation types). ToolBelt's map for agents is computed from it and `src/ui.ts` draws from it. |
 | `src/plugin.ts` | SDK lifecycle, declarations, event dispatch and results, previews, each instance's dialog, Undo and the wake timer; saves after each change. |
@@ -1082,8 +1117,9 @@ and `inverse`. A relation type is `{id, name, inverse}` with optional `called`, 
 
 Each task has `state` (`inbox`, `todo`, `working`, `stalled`, `snoozed`, `watching`, `settled`),
 `accepted` (`true` or absent, above), `archived` with `archivedAt`, `unread` with `unreadReason`,
-`cameBack` (`{reason, at}`: why the last move brought it back to the Inbox or To do; it outlasts
-reading, `transition` and archiving clear it),
+`cameBack` (`{reason, at, by?}`: why the last move brought it back to the Inbox or To do, or why a
+link settled it, `by` naming the provider then; it outlasts reading, `transition` and archiving
+clear it),
 `snoozedUntil` (its start date while Scheduled), `watch`, `settledAt`, `outcome` (`failed` or
 `canceled` while settled by a link that ended that way, see [Links that follow](#links-that-follow)),
 `touched`, `stalledAt` and `remindedAt` (while stalled), `stalls` (how many times it stalled,

@@ -938,7 +938,8 @@ test("the due picker and snooze picker get placeholders and presets; description
 	await event("dialog-close", { dialog: "task" });
 	await event("snooze", { rowId: "1" });
 	const until = tree("screen:tasks").dialog.children[0].fields[0];
-	expect(until.presets.map((p: any) => p.label)).toEqual(["3 hours", "This evening", "Tomorrow 9:00", "Next Monday 9:00"]);
+	// A host without preferences: the Mac's own clock, weeks from Monday.
+	expect(until.presets.map((p: any) => p.label)).toEqual(["3 hours", "This evening", "Tomorrow 9:00 AM", "Next Monday 9:00 AM"]);
 	expect(until.presets[2].value).toBe("2026-11-15T09:00");
 	const desc = paneNode("1", "task").fields.find((f: any) => f.id === "description");
 	expect(desc).toMatchObject({ type: "textarea", label: "", value: "# Plan\n\n- ship", markdown: true });
