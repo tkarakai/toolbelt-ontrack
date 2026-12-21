@@ -5,7 +5,7 @@
 // about, by the names last seen. With `services.changes`, each side says when its data changed:
 // OnTrack which tasks (`taskChanges`), World its subjects (`changed`). The contracts are in
 // docs/architecture.md, "What tasks are about".
-import { InvalidInput as Refusal, ServiceCallError, type Context, type TagCatalog, type TagKey, type TagValue, type TagValueDetail, type VocabularyEntry } from "@toolbelt/sdk";
+import { facetsProblem, InvalidInput as Refusal, linkPolicyProblem, ServiceCallError, type Context, type LinkPolicy, type RecordFacets, type TagCatalog, type TagKey, type TagValue, type TagValueDetail, type VocabularyEntry } from "@toolbelt/sdk";
 import { STATUS_LABELS } from "./display";
 import { aboutKey, EVENT_TYPE, InvalidInput, OLD_EVENT_TYPE, type About, type Data, type Task } from "./model";
 
@@ -20,9 +20,10 @@ export const CATALOG_FRESH_MS = 30_000;
  * A subject as `subjects.list` answers it (what OnTrack reads of it). `type` and `typeLabel` come
  * from a provider of `subjects` 1.1 (World's people and things, arrangements and events); a 1.0
  * provider's subjects are all people and things. `icon` is a Lucide icon name, when it gives one.
- * `screen` (1.2) is the provider's screen that shows it, where `id` selects it.
+ * `screen` (1.2) is the provider's screen that shows it, where `id` selects it. `facets` (1.7, the
+ * SDK's `RecordFacets`) say its state; malformed ones are left out.
  */
-export type Subject = { id: string; name: string; label: string; kindLabel?: string; type?: string; typeLabel?: string; icon?: string; archived?: boolean; date?: string; screen?: string };
+export type Subject = { id: string; name: string; label: string; kindLabel?: string; type?: string; typeLabel?: string; icon?: string; archived?: boolean; date?: string; screen?: string; facets?: RecordFacets };
 type Catalog = { provider: string; name: string; subjects: Subject[]; at: number };
 
 /** The types of subject `subjects` 1.1 names, in the order World connection offers them, with their names and icons. */
@@ -30,7 +31,10 @@ export const SUBJECT_TYPES: Record<string, { label: string; icon: string }> = {
 	thing: { label: "Person or thing", icon: "box" },
 	arrangement: { label: "Arrangement", icon: "handshake" },
 	event: { label: "Event", icon: "history" },
+	occurrence: { label: "Occurrence", icon: "calendar-check" },
 };
+/** A due point of an arrangement's term (`subjects` 1.7): a rent payment due, a service due. */
+export const OCCURRENCE_TYPE = "occurrence";
 /** What a subject of no known type is: a person or thing, as `subjects` 1.0 has only those. */
 export const DEFAULT_TYPE = "thing";
 /** The prefix of the page's catalogs of subjects, one per type (`ui.rich-tag-picker`): `subjects-thing`. */
@@ -50,8 +54,16 @@ export const answersTypes = (api: string) => apiAtLeast(api, "1.1");
  * records one, and its answers' `happening` reads as `event` here (`isSubject`).
  */
 export const answersEvents = (api: string) => apiAtLeast(api, "1.6");
-/** The `types` to ask a provider's `list` for: SUBJECT_TYPES, with events by the name its API knows. */
-export const askedTypes = (api: string) => Object.keys(SUBJECT_TYPES).map((t) => (t === EVENT_TYPE && !answersEvents(api) ? OLD_EVENT_TYPE : t));
+/** Whether a provider's `subjects` API answers facets and occurrences (1.7). */
+export const answersFacets = (api: string) => apiAtLeast(api, "1.7");
+/**
+ * The `types` to ask a provider's `list` for: SUBJECT_TYPES, with events by the name its API
+ * knows, and occurrences only from 1.7 (an older provider refuses a type it doesn't know).
+ */
+export const askedTypes = (api: string) =>
+	Object.keys(SUBJECT_TYPES)
+		.filter((t) => t !== OCCURRENCE_TYPE || answersFacets(api))
+		.map((t) => (t === EVENT_TYPE && !answersEvents(api) ? OLD_EVENT_TYPE : t));
 /** The provider's method that records what happened: `recordEvent` from 1.6, `recordHappening` before. */
 export const recordMethod = (api: string) => (answersEvents(api) ? "recordEvent" : "recordHappening");
 const typeOf = (x: { type?: string }) => x.type ?? DEFAULT_TYPE;
@@ -230,28 +242,56 @@ export const isSubject = (s: unknown): s is Subject => {
 	if (x.kindLabel !== undefined && typeof x.kindLabel !== "string") delete x.kindLabel;
 	if (x.date !== undefined && typeof x.date !== "string") delete x.date;
 	if (x.screen !== undefined && !(typeof x.screen === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(x.screen))) delete x.screen;
+	if (x.archived !== undefined && typeof x.archived !== "boolean") delete x.archived;
+	if (x.facets !== undefined && facetsProblem(x.facets)) delete x.facets;
 	return true;
 };
 
 // ── tasks, as OnTrack provides it ───────────────────────────────────────
 
 /** The version of `tasks` OnTrack provides (toolbelt.json's `services.provides`). */
-export const TASKS_API = "1.2.0";
+export const TASKS_API = "1.3.0";
 /** OnTrack's screen that shows a task, where its `id` selects it (`tasks` 1.1). */
 export const TASKS_SCREEN = "tasks";
-/** A task as `tasks.about` answers it; `screen` since 1.1. */
-export type TaskAnswer = { id: string; number: number; title: string; state: string; stateLabel: string; done: boolean; due: string; subjects: string[]; screen: string };
+/**
+ * A task as `tasks.about` answers it; `screen` since 1.1. From 1.3, `outcome` says how a settled
+ * task ended (`succeeded`, `failed`, `canceled`) and `policies` the link policy of each of the
+ * caller's subjects that has one, by subject id.
+ */
+export type TaskAnswer = { id: string; number: number; title: string; state: string; stateLabel: string; done: boolean; due: string; subjects: string[]; screen: string; outcome?: string; policies?: Record<string, LinkPolicy> };
 
+/** One subject `tasks.create` makes the task about, with its link policy when the caller gave one (1.3). */
+export type CreateSubject = { id: string; policy?: LinkPolicy };
 /** The params of `tasks.create`, checked. */
-export type CreateParams = { title: string; subjects: string[]; due: string; notes: string };
+export type CreateParams = { title: string; subjects: CreateSubject[]; due: string; notes: string };
 
 const object = (params: unknown): Record<string, unknown> => {
 	if (params !== undefined && (typeof params !== "object" || params === null || Array.isArray(params))) throw new Refusal("Params must be an object.");
 	return (params ?? {}) as Record<string, unknown>;
 };
+const isId = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 64;
 const ids = (v: unknown, field: string): string[] => {
-	if (!Array.isArray(v) || v.length > 50 || !v.every((x) => typeof x === "string" && x.length > 0 && x.length <= 64)) throw new Refusal(`${field} must be a list of at most 50 subject ids.`);
+	if (!Array.isArray(v) || v.length > 50 || !v.every(isId)) throw new Refusal(`${field} must be a list of at most 50 subject ids.`);
 	return v as string[];
+};
+/**
+ * `tasks.create`'s subjects: each an id, or from 1.3 `{ id, policy? }` with the link's policy
+ * (the SDK's `LinkPolicy`, checked with `linkPolicyProblem`). Each subject once.
+ */
+const createSubjects = (v: unknown): CreateSubject[] => {
+	const what = "subjects must be a list of at most 50 subject ids, or { id, policy? }.";
+	if (!Array.isArray(v) || v.length > 50) throw new Refusal(what);
+	const out = v.map((x, i): CreateSubject => {
+		if (isId(x)) return { id: x };
+		if (!x || typeof x !== "object" || Array.isArray(x) || !isId((x as CreateSubject).id)) throw new Refusal(what);
+		const { id, policy } = x as CreateSubject;
+		if (policy === undefined || policy === null) return { id };
+		const problem = linkPolicyProblem(policy);
+		if (problem) throw new Refusal(`subjects[${i}].policy: ${problem}.`);
+		return { id, ...(Object.keys(policy).length && { policy }) };
+	});
+	if (new Set(out.map((s) => s.id)).size !== out.length) throw new Refusal("subjects names a subject twice.");
+	return out;
 };
 
 /** `tasks.about`: the caller's subjects' tasks, by due date then number; open ones only unless `open: false`. */
@@ -265,12 +305,26 @@ export function aboutAnswer(data: Data, caller: string, params: unknown): { task
 		.filter((t) => mine(t).length && (!open || (!t.archived && t.state !== "settled")))
 		.sort((a, b) => (a.due ?? "~").localeCompare(b.due ?? "~") || a.id - b.id)
 		.slice(0, 1000)
-		.map((t) => answerOf(t, (t.about ?? []).filter((a) => a.provider === caller).map((a) => a.id)));
+		.map((t) => answerOf(t, (t.about ?? []).filter((a) => a.provider === caller).map((a) => a.id), policiesOf(t, caller)));
 	return { tasks };
 }
 
-/** A task as `tasks.about` answers it, about these of the caller's subjects. */
-const answerOf = (t: Task, subjects: string[]): TaskAnswer => ({ id: String(t.id), number: t.id, title: t.name, state: t.archived ? "archived" : t.state, stateLabel: t.archived ? STATUS_LABELS.archived : STATUS_LABELS[t.state], done: t.state === "settled", due: t.due ?? "", subjects, screen: TASKS_SCREEN });
+/** A task as `tasks.about` answers it, about these of the caller's subjects (`policies` by id, for those that have one). */
+const answerOf = (t: Task, subjects: string[], policies: Record<string, LinkPolicy> = {}): TaskAnswer => ({
+	id: String(t.id),
+	number: t.id,
+	title: t.name,
+	state: t.archived ? "archived" : t.state,
+	stateLabel: t.archived ? STATUS_LABELS.archived : STATUS_LABELS[t.state],
+	done: t.state === "settled",
+	due: t.due ?? "",
+	subjects,
+	screen: TASKS_SCREEN,
+	...(t.state === "settled" && { outcome: t.outcome ?? "succeeded" }),
+	...(Object.keys(policies).length && { policies }),
+});
+/** The link policies of a task's links to `caller`'s subjects, by subject id. */
+const policiesOf = (t: Task, caller: string) => Object.fromEntries((t.about ?? []).filter((a) => a.provider === caller && a.policy).map((a) => [a.id, a.policy!]));
 
 /** The most ids one change signal carries (`LIMITS.serviceChangeIds`); past it, "anything may have changed". */
 export const CHANGE_IDS = 100;
@@ -281,7 +335,7 @@ export const CHANGE_IDS = 100;
  */
 function answers(data: Data): Map<string, string> {
 	const all = new Map<string, string>();
-	for (const t of data.tasks) if (t.about?.length) all.set(String(t.id), JSON.stringify(answerOf(t, t.about.map((a) => `${a.provider}\u0000${a.id}`))));
+	for (const t of data.tasks) if (t.about?.length) all.set(String(t.id), JSON.stringify(answerOf(t, t.about.map((a) => `${a.provider}\u0000${a.id}`), Object.fromEntries(t.about.filter((a) => a.policy).map((a) => [`${a.provider}\u0000${a.id}`, a.policy!])))));
 	return all;
 }
 
@@ -319,5 +373,5 @@ export function createParams(params: unknown): CreateParams {
 	if (p.title.length > 1000) throw new Refusal("A task's name can be at most 1000 characters.");
 	if (p.due !== undefined && typeof p.due !== "string") throw new Refusal("due must be a date, YYYY-MM-DD or YYYY-MM-DDTHH:MM.");
 	if (p.notes !== undefined && (typeof p.notes !== "string" || p.notes.length > 100_000)) throw new Refusal("notes must be text of at most 100,000 characters.");
-	return { title: p.title.trim(), subjects: ids(p.subjects ?? [], "subjects"), due: (p.due as string | undefined) ?? "", notes: (p.notes as string | undefined) ?? "" };
+	return { title: p.title.trim(), subjects: createSubjects(p.subjects ?? []), due: (p.due as string | undefined) ?? "", notes: (p.notes as string | undefined) ?? "" };
 }

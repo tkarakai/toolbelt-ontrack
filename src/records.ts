@@ -10,6 +10,7 @@ import * as life from "./lifecycle";
 import * as model from "./model";
 import { InvalidInput, type Data, type Label, type Task } from "./model";
 import { relationLimits, stamp, stateLabel } from "./ui";
+import { normalPolicy, policyWords } from "./links";
 
 /** A label's settings a record can put back, in the order they're reported. */
 const LABEL_PROPS = ["name", "values", "valueColors", "color", "shades", "freeform", "type"] as const;
@@ -139,6 +140,11 @@ function taskChanges(before: Data, after: Data, was: Task, task: Task, now: numb
 		else if (old.added !== u.added) change("Update added", stamp(old.added, now), stamp(u.added, now));
 	}
 	for (const old of was.updates) if (!task.updates.some((u) => u.id === old.id)) change("Update", line(old.text), "—");
+	// How it follows each World subject (its link policy), for links it has before and after.
+	for (const a of task.about ?? []) {
+		const old = was.about?.find((x) => model.aboutKey(x) === model.aboutKey(a));
+		if (old && JSON.stringify(normalPolicy(old.policy)) !== JSON.stringify(normalPolicy(a.policy))) change(`Follows ${a.name}`, cap(policyWords(old.policy)), cap(policyWords(a.policy)));
+	}
 	// For the task the event named, when nothing above changed: reading it, or its place.
 	if (focus && !out.length) {
 		change("Unread", yesNo(was.unread), yesNo(task.unread));

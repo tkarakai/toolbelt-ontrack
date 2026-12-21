@@ -18,6 +18,7 @@
 import { declarePlugin, type ActionDefinition, type RecurrenceChoice, type Facts, type TagCatalog, type TagKey, type TagValue, type VocabularyEntry } from "@toolbelt/sdk";
 import { DUE, DUE_BUCKETS, filterValues, labelFilterId, NO_VALUE, STATUS, STATUS_LABELS, YES, type StatusValue } from "./display";
 import { homeOf, STATES } from "./lifecycle";
+import { NO_CHOICE, PRESET_CHOICES, type Seen } from "./links";
 import { calledFrom, readsBothWays, takesOne, type About, type Data, type Label, type RelationType, type SubtaskMode, type Task, type TaskState } from "./model";
 
 /** The Repeats value of a series that repeats as soon as it's settled: a choice, not a rule. */
@@ -65,7 +66,11 @@ export const WORKFLOW_ACTIONS =
  * for a plugin of that kind, asks whether it should be a task or what goes on it, or makes a label.
  */
 /** What World connection is, for agents. */
-const ABOUT = "What in World it's about: the person's people and things (Blue hatchback, Dr. Okafor; the person is Me), arrangements (Car insurance) and events, each as its type's key (thing, arrangement, event) with its name in Vocabulary as the value; several of each.";
+const ABOUT =
+	"What in World it's about: the person's people and things (Blue hatchback, Dr. Okafor; the person is Me), arrangements (Car insurance), events and occurrences (a payment or service due: Rent, Jan 2027), each as its type's key (thing, arrangement, event, occurrence) with its name in Vocabulary as the value; several of each. A subject with an outcome starts with the Follow it link policy (the Follows World list), others with none.";
+/** What the Follows World list is, for agents. */
+const LINKS_LIST =
+	"How the task follows each World subject it's connected to: the subject, its state now, and what its link policy does when that changes (settle, fail or cancel the task with it, cancel it when the subject is archived, deleted or ended, take one of its dates as the due date, keep it open while a condition is on, reopen what it closed). The policy only undoes its own changes; changes made by hand stand. edit-link opens the item's policy.";
 
 export const KEPT_AS_A_TASK = "Starting or keeping a list (shopping, packing, reading) means adding one task named for the list, now and empty. A reminder, a note to self or an idea is one task too.";
 
@@ -238,8 +243,25 @@ export const subjectsOpen = () => subjectBinding.opens();
 export const showsAbout = (task?: Pick<Task, "about">) => subjectsOn() || !!task?.about?.length;
 /** Whether New task's World connection shows. */
 export const choosesSubjects = () => subjectsOn();
-/** What happened can be recorded about these: people and things and arrangements (not events). */
-export const recordsAbout = (a: About) => a.type !== "event";
+/** What happened can be recorded about these: people and things and arrangements (not events or occurrences). */
+export const recordsAbout = (a: About) => a.type !== "event" && a.type !== "occurrence";
+
+/**
+ * What the link editor's choices read from (links.ts): the dates and conditions of the subjects
+ * whose link dialogs are open, and their days before. plugin.ts binds it when it starts.
+ */
+export type LinkBinding = { dates: () => VocabularyEntry[]; conditions: () => VocabularyEntry[]; days: () => number[]; seen: (a: About) => Seen | undefined; source: () => string };
+let linkBinding: LinkBinding = { dates: () => [], conditions: () => [], days: () => [], seen: () => undefined, source: () => "World" };
+export const bindLinks = (binding: LinkBinding) => void (linkBinding = binding);
+/** What the subject a link names last said of itself: its provider's latest answer, else its catalog's. */
+export const seenOf = (a: About) => linkBinding.seen(a);
+/** The name of the plugin that provides the subjects (World). */
+export const linkSource = () => linkBinding.source();
+/** How early a due date can be before the record's date, the usual choices and any a link holds. */
+export const DAYS_BEFORE = [0, 1, 2, 3, 5, 7, 10, 14, 21, 30, 45, 60, 90];
+export const daysLabel = (n: number) => (n === 0 ? "On the day" : n === 1 ? "1 day before" : `${n} days before`);
+const daysBefore = (): VocabularyEntry[] => [...new Set([...DAYS_BEFORE, ...linkBinding.days()])].sort((a, b) => a - b).map((n) => ({ id: String(n), label: daysLabel(n) }));
+export { NO_CHOICE };
 /** Whether a task can record what happened with its subjects' provider: it's about some it can record about, and the provider can be used. */
 export const recordable = (task: Pick<Task, "about" | "archived">) => subjectsOn() && !!task.about?.some(recordsAbout) && !task.archived;
 
@@ -338,6 +360,7 @@ export const ui = declarePlugin({
 					lists: {
 						related: { label: "Related", item: "<relation> → <task>", describe: RELATED_LIST },
 						updates: { label: "Updates", item: "an update's text, newest first" },
+						links: { label: "Follows World", item: "<subject> · <its state> · <what its link policy does>", describe: LINKS_LIST },
 					},
 				},
 			},
@@ -444,6 +467,8 @@ export const ui = declarePlugin({
 		"series-all": { ...view(), agent: false, label: "Show all {count}", on: DETAILS, when: { seriesCut: true }, icon: "chevrons-up-down" },
 		"series-fewer": { ...view(), agent: false, label: "Show fewer", on: DETAILS, when: { seriesWhole: true }, icon: "chevrons-down-up" },
 		"go-to-task": view("Selects task `id` in the list (a toast's Show)."),
+		// A World connection's link policy, in its dialog: its Save is the change.
+		"edit-link": { ...view("Opens the link policy of a World subject the task follows: how the task follows it."), label: "How it follows…", on: "items:links", opens: "link", icon: "settings-2", key: "e" },
 		// A World connection value opens where its provider shows it (World's screen, selected there).
 		"open-connection": { ...view(), agent: false },
 		// ── dialogs and toasts ──
@@ -479,6 +504,18 @@ export const ui = declarePlugin({
 			},
 		},
 		snooze: { title: "Schedule {task}", forms: ["snooze"], submit: "save" },
+		link: {
+			title: "{title}",
+			forms: ["link-policy"],
+			submit: "save",
+			facts: {
+				status: { describe: "The subject has an outcome (open, succeeded, failed, canceled)." },
+				phase: { describe: "The subject has a life that can end (an arrangement, a document's validity)." },
+				dates: { describe: "The subject has dates." },
+				follows: { label: "Due date follows a date" },
+				conditions: { describe: "The subject has conditions (on or off)." },
+			},
+		},
 		delete: { title: "Delete this task?", forms: ["delete-series", "delete"], submit: "delete-task", facts: { branch: { label: "the task has subtasks" }, atOnce: { label: "the task is the open one of a series that repeats as soon as it's settled" } } },
 		watch: { title: "{title}", forms: ["watch"], submit: "save", facts: { reminders: { label: "Check in isn't No reminders" }, checkIn: { describe: "It is a check-in on a task being watched." } } },
 		relationType: {
@@ -571,6 +608,23 @@ export const ui = declarePlugin({
 				note: { label: "Anything new?", type: "textarea", when: { checkIn: true } },
 			},
 		},
+		// How a task follows a World subject (the SDK's link policy): a preset, then its details.
+		"link-policy": {
+			effect: "view",
+			fields: {
+				preset: { label: "When it changes", type: "select", options: PRESET_CHOICES.map(({ value, label, description }) => ({ value, label, description })), describe: "follow, settle, date or off set the details below for this subject; custom is any other choice of them." },
+				succeeded: { label: "Settle it when it succeeds", type: "switch", when: { status: true } },
+				failed: { label: "Settle it as failed when it fails", type: "switch", when: { status: true } },
+				canceled: { label: "Settle it as canceled when it's canceled", type: "switch", when: { status: true } },
+				archived: { label: "Cancel it when it's archived", type: "switch" },
+				deleted: { label: "Cancel it when it's deleted", type: "switch" },
+				ended: { label: "Cancel it when it ends", type: "switch", when: { phase: true } },
+				due: { label: "Due date follows", type: "select", options: { vocabulary: "link-dates" }, when: { dates: true }, describe: "Which of its dates the task's due date takes, until the person sets the task's own date." },
+				daysBefore: { label: "How early", type: "select", options: { vocabulary: "days-before" }, when: { follows: true } },
+				condition: { label: "Keep it open while", type: "select", options: { vocabulary: "link-conditions" }, when: { conditions: true }, describe: "The task is open while this condition is on and settles when it turns off." },
+				mirror: { label: "Reopen it when it opens again", type: "switch", describe: "When what closed the task goes away (the subject is open again, back from the archive), the task reopens, if the policy closed it and nobody changed it since." },
+			},
+		},
 		"update-new": { effect: "view", agent: false },
 		"update-edit": { effect: "view", agent: false },
 		// The label editor: what it is, its values (a text label's), and how it is colored.
@@ -647,5 +701,8 @@ export const ui = declarePlugin({
 		appears: { describe: "How early an occurrence of a repeating task appears", entries: leads },
 		subjects: { describe: "What in World a task can be connected to, by type (thing: people and things, arrangement, event): each type's names", entries: () => subjectEntries() },
 		"waiting-on": { describe: "Who or what tasks have waited on; any text is taken", entries: () => waitingOn(source()).map((v) => ({ id: v, label: v })) },
+		"link-dates": { describe: "The dates of the World subject whose link is open, or none", entries: () => [{ id: NO_CHOICE, label: "No date" }, ...linkBinding.dates()] },
+		"link-conditions": { describe: "The conditions of the World subject whose link is open, or none", entries: () => [{ id: NO_CHOICE, label: "No condition" }, ...linkBinding.conditions()] },
+		"days-before": { describe: "How many days before the subject's date the task is due", entries: daysBefore },
 	},
 });

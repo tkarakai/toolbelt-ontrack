@@ -9,7 +9,9 @@
 // edits and field changes later (`onRevert`). Find by meaning (meaning.ts) keeps the Retrieval
 // service's index in step after every save and adds what a search means to the Tasks screen.
 import { HUES, InvalidInput as Refusal, PERSON, ServiceCallError, type Context, type EventInfo, type Hue, type PluginDefinition, type TagValue, type View as SdkView } from "@toolbelt/sdk";
-import { bind, bindSubjects, recordsAbout, targetOf, ui } from "./declared";
+import { bind, bindLinks, bindSubjects, recordsAbout, targetOf, ui } from "./declared";
+import { changedLinks, defaultPolicy, editPolicy, linkWatcher, localDay, normalPolicy, reconcileAll, shortDate, type Seen } from "./links";
+import { recordDateOn } from "@toolbelt/sdk";
 import { aboutAnswer, canUse, createParams, recordMethod, subjects, SUBJECTS, taskChanges, TASKS, type Subject } from "./subjects";
 import * as display from "./display";
 import * as life from "./lifecycle";
@@ -18,7 +20,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, groupStart, SETTLED_SHOWN, canSettleStop, draftRepeats, draftWithRepeat, REPEAT_AT_ONCE, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, pickerMeaning, relatedId, relatedItemRef, relatedValue, TASK_CATALOG, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
+import { linkKeyOf, applyValues, attention, groupStart, SETTLED_SHOWN, canSettleStop, draftRepeats, draftWithRepeat, REPEAT_AT_ONCE, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, pickerMeaning, relatedId, relatedItemRef, relatedValue, TASK_CATALOG, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number; /** How long after a change Find by meaning's index follows, and a search answered without meaning is asked again (meaning.ts). */ meaningAfterMs?: number; meaningRetryMs?: number };
@@ -61,6 +63,10 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 	const about = subjects({ now, invalidate: () => context?.invalidate("screen:tasks") });
 	/** Tells World (or another consumer of `tasks`) which of its tasks a save changed. */
 	const changes = taskChanges();
+	/** The state of the World subjects tasks are connected to, which links with a policy follow (links.ts). */
+	const follow = linkWatcher({ data: () => data, service: SUBJECTS, invalidate: () => context?.invalidate("screen:tasks"), apply: applyLinks });
+	/** The local day the links last followed: a new day moves dates and yearly rollovers on. */
+	let followedDay = localDay(now());
 	/** Every change is saved at once; the index follows it a moment later, and consumers of `tasks` hear of it at once. */
 	const save = (d: Data) => {
 		store(d);
@@ -164,8 +170,70 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 		else c.toast(text, "default", { id: "go-to-task", label: "Show", payload: { id: newest.id } });
 	}
 
+	/**
+	 * Asks for the linked subjects' state (all, or these ids) and reconciles the links that follow
+	 * them: while active (never in probe mode) and while the subjects service can be used.
+	 */
+	function followLinks(c: Context, ids?: Iterable<string>) {
+		if (c.mode === "active" && canUse(c, SUBJECTS)) void follow.request(c, ids);
+	}
+
+	/**
+	 * What the provider answered for linked subjects, reconciled with the links' policies (links.ts):
+	 * a change to a task is the plugin's own, saved at once like the clock's, withdrawing the standing
+	 * Undo (which would discard it); a change to links' memory only is saved and keeps it. No toast:
+	 * each change writes its reason line in the task's updates.
+	 */
+	function applyLinks(provider: { id: string; name: string }, seen: Map<string, Seen>) {
+		const t = now();
+		const r = reconcileAll(data, provider.id, seen, { source: provider.name, today: localDay(t), now: t });
+		if (!r.tasks.length && !r.memory) return;
+		if (r.tasks.length) {
+			// A repeating task settled this way may make its next occurrence.
+			life.extendSeries(data, t);
+			undo = undefined;
+		}
+		save(data);
+		if (!context) return;
+		badge(context);
+		schedule();
+		context.invalidate();
+	}
+
+	/** What a linked subject last said of itself: its provider's `get`, else the catalog's `list`. */
+	const seenFor = (a: model.About): Seen | undefined => {
+		const read = follow.seen(model.aboutKey(a));
+		if (read) return read;
+		const s = about.subject(a.provider, a.id);
+		return s?.facets ? { facets: s.facets, title: s.name } : undefined;
+	};
+
+	/** Subjects linked by hand: one new to the task starts with the default policy (Follow it for a subject with an outcome). */
+	const withDefaults = (task: model.Task | undefined, list: model.About[]): model.AboutInput[] =>
+		list.map((a) => {
+			if (task?.about?.some((x) => model.aboutKey(x) === model.aboutKey(a))) return a;
+			const policy = defaultPolicy(seenFor(a)?.facets, a.type);
+			return policy ? { ...a, policy } : a;
+		});
+
+	/** The open link dialogs (any instance), with the link and what its subject said: the link editor's choices read them. */
+	const openLinks = () =>
+		[...dialogs.values()].flatMap((d) => {
+			if (d.kind !== "link") return [];
+			const link = data.tasks.find((t) => t.id === d.id)?.about?.find((a) => model.aboutKey(a) === d.key);
+			return link ? [{ dialog: d, link, seen: seenFor(link) }] : [];
+		});
+
+	/** A new day, seen by the clock or the next event: dates that repeat roll over, and days before a date count again. */
+	function newDay(c: Context) {
+		if (localDay(now()) === followedDay) return;
+		followedDay = localDay(now());
+		followLinks(c);
+	}
+
 	/** Saves, updates the badge and re-renders after a change that came from the clock. */
 	function onTime() {
+		if (context) newDay(context);
 		const had = occurrenceIds();
 		if (life.tick(data, now()) && context) {
 			announce(context, [...occurrenceIds()].filter((id) => !had.has(id)));
@@ -361,7 +429,7 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 		if (field === "repeatLead") return life.setTaskRepeat(data, task.id, { lead: Number(value) }, t), true;
 		if (field === "repeatSubtasks") return life.setTaskRepeat(data, task.id, { subtasks: value as "copy" | "none" | "open" }, t), true;
 		if (field === "warnBefore") return model.setWarnBefore(data, task.id, value === null || value === undefined ? null : Number(value), t), true;
-		if (field === "about") return model.setAbout(data, task.id, about.resolve(data, tagValues(value)), t), true;
+		if (field === "about") return model.setAbout(data, task.id, withDefaults(task, about.resolve(data, tagValues(value))), t), true;
 		const input = { name: task.name, due: task.due ?? "", desc: task.desc, labels: { ...task.labels } };
 		if (field === "related") return addRelations(task, Array.isArray(value) ? (value as TagValue[]) : [], c, before);
 if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? value : []);
@@ -440,6 +508,7 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 
 	/** Saves and updates after a change the clock made since the last look. */
 	function catchUp(c: Context) {
+		newDay(c);
 		const had = occurrenceIds();
 		if (!life.tick(data, now())) return;
 		announce(c, [...occurrenceIds()].filter((id) => !had.has(id)));
@@ -567,6 +636,10 @@ else if (p.field === "related") {
 					else if (dialog.repeat && p.field === "repeatLead" && Number.isInteger(Number(value))) dialog.repeat = { ...dialog.repeat, lead: Number(value) };
 					else if (dialog.repeat && p.field === "repeatSubtasks") dialog.repeat = { ...dialog.repeat, subtasks: value === "none" ? "none" : value === "open" ? "open" : "copy" };
 					else if (p.field === "name" || p.field === "due" || p.field === "desc") dialog.draft[p.field as "name"] = String(value);
+				} else if (dialog?.kind === "link" && p?.form === "link-policy") {
+					const link = model.findTask(data, dialog.id).about?.find((a) => model.aboutKey(a) === dialog.key);
+					dialog.draft = editPolicy(dialog.draft, String(p.field), value, link && seenFor(link)?.facets, link?.type);
+					dialog.error = undefined;
 				} else if (dialog?.kind === "relate" && p?.form === "relate") {
 					if (p.field === "type") dialog.type = String(value);
 					if (p.field === "to") dialog.to = String(value);
@@ -758,6 +831,15 @@ else if (p.field === "related") {
 				offerUndo(c, `Deleted an update on ${name2(task.id)}`, before);
 				return true;
 			}
+			// A World connection's link policy (Follows World): its dialog, whose Save sets it.
+			case "edit-link": {
+				const task = model.findTask(data, rowId());
+				const key = linkKeyOf(String(p?.item ?? ""));
+				const link = task.about?.find((a) => model.aboutKey(a) === key);
+				if (!link) throw new InvalidInput(`#${task.id} is no longer connected to that.`);
+				setDialog({ kind: "link", id: task.id, key, draft: structuredClone(link.policy ?? {}) });
+				return false;
+			}
 			case "relate":
 			// A section's Add button, where the drawer's Related field can't take it.
 			case "add-related":
@@ -888,7 +970,7 @@ else if (p.field === "related") {
 						const start = dialog.start ?? newTaskStart();
 						const related = start.related.map((r) => ({ type: r.key.replace(/^~/, ""), inverse: r.key.startsWith("~"), to: relatedId(r.value) }));
 						if (related.some((r) => r.to === undefined || !data.tasks.some((x) => x.id === r.to))) throw new InvalidInput("A related task no longer exists.");
-						const subjectsOf = start.about?.length ? about.resolve(data, start.about) : [];
+						const subjectsOf = start.about?.length ? withDefaults(undefined, about.resolve(data, start.about)) : [];
 						const task = model.addTask(data, dialog.draft, t);
 						if (subjectsOf.length) model.setAbout(data, task.id, subjectsOf, t);
 						for (const r of related) model.relate(data, task.id, r.type, r.to!, r.inverse, t);
@@ -905,6 +987,9 @@ else if (p.field === "related") {
 						else if (start.state !== "inbox") life.transition(data, task.id, start.state, {}, t);
 						return true;
 					}
+				} else if (dialog.kind === "link") {
+					const policy = normalPolicy(dialog.draft);
+					model.setLinkPolicy(data, dialog.id, dialog.key, Object.keys(policy).length ? policy : null, t);
 				} else if (dialog.kind === "relate") {
 					if (!dialog.to) throw new InvalidInput("Choose a task.");
 					const inverse = dialog.type.startsWith("~");
@@ -1000,7 +1085,9 @@ else if (p.field === "related") {
 	async function createTask(params: unknown, caller: string, c: Context) {
 		loadOnce();
 		const p = createParams(params);
-		const subjectsOf = await namedSubjects(caller, p.subjects, c);
+		// Each subject as the caller names it, with the link policy it gave (tasks 1.3), else none.
+		const named = await namedSubjects(caller, p.subjects.map((s) => s.id), c);
+		const subjectsOf = named.map((a, i): model.AboutInput => (p.subjects[i]!.policy ? { ...a, policy: p.subjects[i]!.policy! } : a));
 		const before = structuredClone(data);
 		try {
 			const t = now();
@@ -1013,6 +1100,8 @@ else if (p.field === "related") {
 			badge(c);
 			schedule();
 			c.invalidate("screen:tasks");
+			// Its links with a policy follow their subjects from the start (its date, an outcome already reached).
+			if (p.subjects.some((s) => s.policy)) followLinks(c, p.subjects.filter((s) => s.policy).map((s) => s.id));
 			return { id: String(task.id), number: task.id };
 		} catch (e) {
 			data = before;
@@ -1063,25 +1152,58 @@ else if (p.field === "related") {
 				on: () => !!context && canUse(context, SUBJECTS) && !!about.provider(),
 				opens: () => !!context && context.capabilities.has("ui.tag-open") && context.capabilities.has("navigate.plugins") && canUse(context, SUBJECTS) && about.opens(),
 			});
+			// The Follows World section and the link editor: what each subject said, and the open editors' choices.
+			bindLinks({
+				seen: seenFor,
+				source: () => about.provider()?.name ?? "World",
+				dates: () => {
+					const today = localDay(now());
+					const out = new Map<string, string>();
+					for (const { dialog, seen } of openLinks()) {
+						for (const d of seen?.facets.dates ?? []) if (!out.has(d.id)) out.set(d.id, `${d.label} · ${shortDate(recordDateOn(d, today), today)}`);
+						if (dialog.draft.due && !out.has(dialog.draft.due.date)) out.set(dialog.draft.due.date, dialog.draft.due.date);
+					}
+					return [...out].map(([id, label]) => ({ id, label }));
+				},
+				conditions: () => {
+					const out = new Map<string, string>();
+					for (const { dialog, seen } of openLinks()) {
+						for (const x of seen?.facets.conditions ?? []) if (!out.has(x.id)) out.set(x.id, x.label);
+						if (dialog.draft.condition && !out.has(dialog.draft.condition)) out.set(dialog.draft.condition, dialog.draft.condition);
+					}
+					return [...out].map(([id, label]) => ({ id, label }));
+				},
+				days: () => openLinks().flatMap(({ dialog }) => (dialog.draft.due?.daysBefore !== undefined ? [dialog.draft.due.daysBefore] : [])),
+			});
 			// Catch up on start dates and due dates that passed while closed (saved on the next change).
 			life.tick(data, now());
 			badge(c);
 			schedule();
 			index.start(c);
+			followLinks(c);
 		},
 		onServiceState(service, status, c) {
 			if (service === SERVICE) index.onState(c, status);
-			if (service === SUBJECTS) about.onState(c);
+			if (service === SUBJECTS) {
+				about.onState(c);
+				// Available again: anything may have changed while it wasn't (no signals are kept).
+				followLinks(c);
+			}
 		},
 		// World says when its people and things change (`services.changes`, subjects 1.3): the
 		// catalog is asked for again, even after OnTrack's own Record what happened, whose new
 		// event it doesn't hold yet. Coming into view asks again too, for hosts and Worlds that
 		// don't say.
-		onServiceChange(service, _change, c) {
-			if (service === SUBJECTS) return about.changed(c);
+		onServiceChange(service, change, c) {
+			if (service !== SUBJECTS) return;
+			// The links following the subjects it names (all of them when it doesn't say) reconcile.
+			followLinks(c, change.ids);
+			return about.changed(c);
 		},
 		onInView(inView, c) {
-			if (inView?.plugin === "ontrack") void about.refresh(c);
+			if (inView?.plugin !== "ontrack") return;
+			void about.refresh(c);
+			followLinks(c);
 		},
 		// World (or another plugin) lists the tasks about its subjects and makes one (subjects.ts).
 		services: {
@@ -1172,6 +1294,7 @@ else if (p.field === "related") {
 			latestView.delete(instance);
 		},
 		onEvent(surface, name, payload, c, ev) {
+			newDay(c);
 			// Nothing of OnTrack's changes: it asks World to record what happened.
 			if (name === "record-event") return recordEvent(payload, c);
 			// Work on a copy so a rejected change leaves the data exactly as it was.
@@ -1220,6 +1343,9 @@ else if (p.field === "related") {
 					save(data);
 					badge(c);
 					schedule();
+					// Links made or given another policy follow their subjects at once.
+					const relinked = changedLinks(base, data);
+					if (relinked.length) followLinks(c, relinked);
 				}
 				if (made.length && !saidMade) announce(c, made, undo && undo !== offered ? undo : undefined);
 				if (unknown) return false;

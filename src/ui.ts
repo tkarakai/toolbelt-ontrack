@@ -1,12 +1,13 @@
 // Builds OnTrack's surfaces from the data and the plugin's view state. Pure: given the same
 // state and clock it returns the same trees, which the tests rely on.
-import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Facts, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
+import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Facts, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle, type LinkPolicy } from "@toolbelt/sdk";
 import { appearsAt, deleteNeeds, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, goesBack, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeBy, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, labelFilterId, stateOf, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import type { Meaning } from "./meaning";
-import { choosesSubjects, NEW_STATES, subjectsOpen, labelFilterOptions, leadChoices, leadsReadAs, recordable, REPEAT_AT_ONCE, REPEAT_CHOICES, showsAbout, subjectCatalogs, subjectKeys, subjectTags, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
+import { facetsLine, hasStatus, normalPolicy, OUTCOME_LABELS, policyWords, PRESET_CHOICES, presetOf, STATUS_WORDS } from "./links";
+import { linkSource, NO_CHOICE, seenOf, choosesSubjects, NEW_STATES, subjectsOpen, labelFilterOptions, leadChoices, leadsReadAs, recordable, REPEAT_AT_ONCE, REPEAT_CHOICES, showsAbout, subjectCatalogs, subjectKeys, subjectTags, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
-import { BUILT_IN_RELATIONS, ME, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
+import { aboutKey, BUILT_IN_RELATIONS, ME, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
 
 export type Dialog =
 	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; repeat?: RepeatDraft; error?: string }
@@ -17,7 +18,11 @@ export type Dialog =
 	| { kind: "label"; id?: number; draft: LabelDraft; error?: string }
 	| { kind: "relationType"; id?: string; draft: RelationTypeDraft; keep: Record<string, number>; error?: string }
 	| { kind: "updates"; id: number; draft: string; editing?: UpdateDraft; resume?: boolean; error?: string }
+	| LinkDialog
 	| SubtasksDialog;
+
+/** A World connection's link policy as its dialog holds it until Save: task `id`'s link to subject `key` (`aboutKey`). */
+export type LinkDialog = { kind: "link"; id: number; key: string; draft: LinkPolicy; error?: string };
 
 /**
  * A pasted list's look before its lines become subtasks of task `id`: `lines` as read (at most
@@ -951,7 +956,7 @@ function rowSub(task: Task, now: number): string | undefined {
 		task.archived ? undefined
 		: task.state === "snoozed" && task.snoozedUntil ? `Back ${moment(task.snoozedUntil, now)}`
 		: since ? `Working since ${moment(since, now)}`
-		: task.state === "settled" && task.settledAt ? `Settled ${moment(task.settledAt, now)}`
+		: task.state === "settled" && task.settledAt ? `${task.outcome ? OUTCOME_LABELS[task.outcome] : "Settled"} ${moment(task.settledAt, now)}`
 		: undefined;
 	return [state, snippet(task.desc)].filter(Boolean).join(" · ") || undefined;
 }
@@ -1063,7 +1068,7 @@ function statusOptions(data: Data, task: Task, now: number) {
 			label: task.state === "watching" ? (task.watch?.next !== undefined ? `Watching · next check-in ${at(task.watch.next)}` : "Watching · no reminders") : "Watching…",
 		},
 		{ value: "stalled", label: task.state === "stalled" && task.stalledAt ? `Stalled since ${at(task.stalledAt)}` : "Stalled" },
-		{ value: "settled", label: task.state === "settled" && task.settledAt ? `Settled ${at(task.settledAt)}` : "Settled" },
+		{ value: "settled", label: task.state === "settled" && task.settledAt ? `Settled ${at(task.settledAt)}${task.outcome ? ` · ${OUTCOME_LABELS[task.outcome].toLowerCase()}` : ""}` : "Settled" },
 	] satisfies { value: (typeof STATES)[number]; label: string }[]).filter((o) => reachable(o.value));
 }
 
@@ -1527,6 +1532,8 @@ export function taskPane(data: Data, task: Task, now: number, facts: Facts = fac
 		}),
 		...(task.watch && task.state !== "settled" ? [{ type: "text" as const, text: watchFacts(task, now), tone: "muted" as const }] : []),
 		...(factsLine(task, now) ? [{ type: "text" as const, text: factsLine(task, now)!, tone: "muted" as const }] : []),
+		// How it follows what it's about in World: each subject's state and its link's policy.
+		...linksCard(task, now),
 		...(seriesCard(data, task, now) ? [seriesCard(data, task, now)!] : []),
 		// Stalled, or about to: a section of its own, before the relations.
 		...(stallCard(data, task, now) ? [stallCard(data, task, now)!] : []),
@@ -1535,6 +1542,108 @@ export function taskPane(data: Data, task: Task, now: number, facts: Facts = fac
 		...relationCards(data, task, now),
 		updatesCard(task),
 	];
+}
+
+/** The list item id of a task's link to a subject (`aboutKey`), and back. */
+export const linkItemId = (key: string) => `link:${key}`;
+export const linkKeyOf = (item: string) => (item.startsWith("link:") ? item.slice(5) : item);
+/** A subject's status as a pill: open in the default color, done green, failed red, canceled muted. */
+const STATUS_TONES = { open: "default", succeeded: "success", failed: "danger", canceled: "muted" } as const;
+
+/**
+ * Follows World: a section listing each subject the task is connected to that has a link policy
+ * or a state to show, with that state in a line ("due Jan 1 · €1,200 of €2,000 paid"), its
+ * status and what its link does as pills. Its How it follows… button (E) opens its link policy.
+ */
+export function linksCard(task: Task, now: number): Node[] {
+	const today = localDay(now);
+	const links = (task.about ?? []).flatMap((a) => {
+		const seen = seenOf(a);
+		const facets = seen?.facets;
+		if (!a.policy && !(facets && (facets.status || facets.dates?.length || facets.phase || facets.progress || facets.conditions?.length))) return [];
+		const preset = presetOf(a.policy, facets, a.type);
+		const status = facets?.status?.state;
+		return [
+			{
+				id: linkItemId(aboutKey(a)),
+				title: seen?.title || a.name,
+				subtitle: [facetsLine(facets, today) || (facets ? "" : `No word from ${linkSource()} yet`), preset === "custom" ? policyWords(a.policy, facets) : ""].filter(Boolean).join(" — "),
+				tags: [
+					...(status ? [{ text: STATUS_WORDS[status]!, color: STATUS_TONES[status] }] : facets?.existence === "deleted" ? [{ text: "Deleted", color: "danger" as const }] : []),
+					{ text: PRESET_CHOICES.find((c) => c.value === preset)!.label, icon: preset === "off" ? "link-2-off" : "link-2", tooltip: policyWords(a.policy, facets) },
+				],
+				actions: ui.itemActions("links"),
+			},
+		];
+	});
+	if (!links.length) return [];
+	const following = (task.about ?? []).filter((a) => a.policy).length;
+	return [
+		{
+			type: "card",
+			id: "links",
+			title: `Follows ${linkSource()}`,
+			description: following ? `${following === 1 ? "1 link changes" : `${following} links change`} this task` : "Nothing here changes with it",
+			collapsible: true,
+			open: true,
+			children: [{ type: "list", id: "links", of: "links", items: links }],
+		},
+	];
+}
+
+/** The dialog title of a link's policy: "How #12 follows Rent, Jan 2027". */
+const linkTitle = (data: Data, dialog: LinkDialog) => {
+	const a = taskById(data, dialog.id)?.about?.find((x) => aboutKey(x) === dialog.key);
+	return `How #${dialog.id} follows ${(a && (seenOf(a)?.title || a.name)) ?? "it"}`;
+};
+
+/**
+ * A link's policy: a preset first (cards: Follow it, Settle when it's done, Only its date, Don't
+ * follow, Custom), then its details, those the subject has (its outcome, its life, its dates and
+ * conditions), each a switch or a choice.
+ */
+function linkDialog(data: Data, dialog: LinkDialog, now: number): DialogNode {
+	const task = taskById(data, dialog.id);
+	const a = task?.about?.find((x) => aboutKey(x) === dialog.key);
+	const seen = a && seenOf(a);
+	const facets = seen?.facets;
+	const p = normalPolicy(dialog.draft);
+	const facts = {
+		status: hasStatus(facets, a?.type) || !!p.outcomes,
+		phase: !!facets?.phase || !!p.cancelWhen?.includes("ended"),
+		dates: !!facets?.dates?.length || !!p.due,
+		follows: !!p.due,
+		conditions: !!facets?.conditions?.length || !!p.condition,
+	};
+	const has = (o: string) => !!p.outcomes?.includes(o as never);
+	const cancels = (c: string) => !!p.cancelWhen?.includes(c as never);
+	const line = facetsLine(facets, localDay(now));
+	return ui.dialog("link", {
+		values: { title: linkTitle(data, dialog) },
+		facts,
+		description: `${line ? `${line}. ` : ""}What it changes on the task comes with a note in its updates. It only undoes its own changes: what you change by hand stands.`,
+		submit: { label: "Save" },
+		children: [
+			...error(dialog.error),
+			ui.form("link-policy", {
+				facts,
+				values: {
+					preset: presetOf(p, facets, a?.type),
+					succeeded: has("succeeded"),
+					failed: has("failed"),
+					canceled: has("canceled"),
+					archived: cancels("archived"),
+					deleted: cancels("deleted"),
+					ended: cancels("ended"),
+					due: p.due?.date ?? NO_CHOICE,
+					daysBefore: String(p.due?.daysBefore ?? 0),
+					condition: p.condition ?? NO_CHOICE,
+					mirror: !!p.mirror,
+				},
+				fields: { preset: { appearance: "cards" } },
+			}),
+		],
+	});
 }
 
 /**
@@ -1755,7 +1864,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 						: { title: "No tasks yet", description: "Create one with New task (N).", icon: "list-checks" },
 			},
 		],
-		dialog: view.dialog && ["task", "relate", "snooze", "watch", "updates", "delete", "subtasks"].includes(view.dialog.kind) ? dialogNode(data, view.dialog, now) : undefined,
+		dialog: view.dialog && ["task", "relate", "snooze", "watch", "updates", "delete", "subtasks", "link"].includes(view.dialog.kind) ? dialogNode(data, view.dialog, now) : undefined,
 		// Every task once, for the Related pickers on every row and in the New task dialog.
 		// What in World tasks can be connected to, one catalog per type, for World connection.
 		...pageCatalogs({ ...(data.relationTypes.length && { [TASK_CATALOG]: taskCatalog(data, now, view.meaningSearch) }), ...subjectCatalogs() }),
@@ -2357,6 +2466,8 @@ function dialogNode(data: Data, dialog: Dialog, now: number): DialogNode {
 			return deleteDialog(data, dialog, now);
 		case "relationType":
 			return relationTypeDialog(data, dialog);
+		case "link":
+			return linkDialog(data, dialog, now);
 	}
 }
 

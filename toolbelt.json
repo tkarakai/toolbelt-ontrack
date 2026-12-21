@@ -105,14 +105,14 @@
     "provides": [
       {
         "id": "tasks",
-        "api": "1.2.0",
+        "api": "1.3.0",
         "title": "Tasks",
         "description": "Your tasks about something another plugin keeps (your car in World): lists the open ones and makes new ones, about what that plugin names."
       }
     ]
   },
   "data": {
-    "schema": 16
+    "schema": 17
   },
   "migration": {
     "entry": "migrate.js"

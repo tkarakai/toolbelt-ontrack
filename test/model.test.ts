@@ -324,13 +324,17 @@ test("schema 1 data gets a lifecycle; Status Done becomes settled", () => {
 	// Nothing stored changes for who wrote an update: earlier ones say nobody.
 	const sixteen = m.upgrade15to16(fifteen);
 	expect(sixteen).toEqual({ ...thirteen, schema: 16 } as any);
-	expect(m.parseData(JSON.parse(JSON.stringify(sixteen)))).toEqual(JSON.parse(JSON.stringify(sixteen)));
+	// Nothing stored changes for link policies either: links start without one.
+	const seventeen = m.upgrade16to17(sixteen);
+	expect(seventeen).toEqual({ ...thirteen, schema: 17 } as any);
+	expect(m.parseData(JSON.parse(JSON.stringify(seventeen)))).toEqual(JSON.parse(JSON.stringify(seventeen)));
+	expect(() => m.upgrade16to17(seventeen)).toThrow(m.InvalidInput);
 	expect(() => m.upgrade12to13(thirteen)).toThrow(m.InvalidInput);
 	expect(() => m.upgrade13to14(fourteen)).toThrow(m.InvalidInput);
 	expect(() => m.upgrade14to15(fifteen)).toThrow(m.InvalidInput);
 	expect(() => m.upgrade15to16(sixteen)).toThrow(m.InvalidInput);
 	// A damaged series fails loudly.
-	const badSeries = JSON.parse(JSON.stringify(sixteen));
+	const badSeries = JSON.parse(JSON.stringify(seventeen));
 	badSeries.series = [{ id: 1, rule: { freq: "weekly", interval: 0 }, from: "schedule", due: false, lead: 0, anchor: "2026-12-01", last: 1 }];
 	badSeries.nextSeriesId = 2;
 	badSeries.tasks[0].series = { id: 1, n: 1, date: "2026-12-01" };

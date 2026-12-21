@@ -8,16 +8,17 @@
 // to Needed for / Needs; schema 13 reads relation types from the task holding them, with what each
 // task calls the other, when to use them and their limits; schema 14 lets a series repeat as soon
 // as its newest occurrence is settled, moving open subtasks on; schema 15 lets a task say what it's
-// about (World's people and things); schema 16 says who wrote each update and worked each session.
-// Retry-safe: data already at schema 16 is validated and kept.
+// about (World's people and things); schema 16 says who wrote each update and worked each session; schema 17 lets a World connection
+// hold a link policy (links.ts) and a settled task say how it ended.
+// Retry-safe: data already at schema 17 is validated and kept.
 import { defineMigration } from "@toolbelt/sdk";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SCHEMA, seed, upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5, upgrade5to6, upgrade6to7, upgrade7to8, upgrade8to9, upgrade9to10, upgrade10to11, upgrade11to12, upgrade12to13, upgrade13to14, upgrade14to15, upgrade15to16, oldParentNames } from "./model";
+import { SCHEMA, seed, upgrade1to2, upgrade2to3, upgrade3to4, upgrade4to5, upgrade5to6, upgrade6to7, upgrade7to8, upgrade8to9, upgrade9to10, upgrade10to11, upgrade11to12, upgrade12to13, upgrade13to14, upgrade14to15, upgrade15to16, upgrade16to17, oldParentNames } from "./model";
 import { FILE, load, save } from "./store";
 
 defineMigration(({ toSchema, fromSchema, targetDir, progress }) => {
-	if (toSchema !== SCHEMA || !(fromSchema === null || fromSchema === 1 || fromSchema === 2 || fromSchema === 3 || fromSchema === 4 || fromSchema === 5 || fromSchema === 6 || fromSchema === 7 || fromSchema === 8 || fromSchema === 9 || fromSchema === 10 || fromSchema === 11 || fromSchema === 12 || fromSchema === 13 || fromSchema === 14 || fromSchema === 15 || fromSchema === SCHEMA)) throw Error(`Unsupported schema change ${fromSchema} → ${toSchema}`);
+	if (toSchema !== SCHEMA || !(fromSchema === null || fromSchema === 1 || fromSchema === 2 || fromSchema === 3 || fromSchema === 4 || fromSchema === 5 || fromSchema === 6 || fromSchema === 7 || fromSchema === 8 || fromSchema === 9 || fromSchema === 10 || fromSchema === 11 || fromSchema === 12 || fromSchema === 13 || fromSchema === 14 || fromSchema === 15 || fromSchema === 16 || fromSchema === SCHEMA)) throw Error(`Unsupported schema change ${fromSchema} → ${toSchema}`);
 	const file = join(targetDir, FILE);
 	if (!existsSync(file)) {
 		save(targetDir, seed());
@@ -87,8 +88,12 @@ defineMigration(({ toSchema, fromSchema, targetDir, progress }) => {
 		progress("Tasks can now say what they're about");
 	}
 	if (raw?.schema === 15) {
-		save(targetDir, upgrade15to16(raw));
+		raw = upgrade15to16(raw);
 		progress("Updates and work sessions now say who made them");
+	}
+	if (raw?.schema === 16) {
+		save(targetDir, upgrade16to17(raw));
+		progress("A World connection can now settle, reopen and date its task");
 		return;
 	}
 	load(targetDir);

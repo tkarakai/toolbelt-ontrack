@@ -201,6 +201,8 @@ export function transition(data: Data, id: number, to: TaskState, opts: Transiti
 	delete task.cameBack;
 	endSession(task, now);
 	if (from === "settled") delete task.settledAt;
+	// How it ended goes with Settled; a link's policy sets it again after settling it so.
+	delete task.outcome;
 	if (from === "snoozed") delete task.snoozedUntil;
 	if (from === "stalled") {
 		delete task.stalledAt;
@@ -301,8 +303,8 @@ export function unarchive(data: Data, id: number, now: number) {
 // ── putting a workflow back (revert) ────────────────────────────────────
 
 /** Where a task is in its workflow: its state and what goes with it. What a revert puts back. */
-export type Workflow = Pick<Task, "state" | "accepted" | "snoozedUntil" | "watch" | "settledAt" | "stalledAt" | "remindedAt">;
-const WORKFLOW_KEYS = ["accepted", "snoozedUntil", "watch", "settledAt", "stalledAt", "remindedAt"] as const;
+export type Workflow = Pick<Task, "state" | "accepted" | "snoozedUntil" | "watch" | "settledAt" | "stalledAt" | "remindedAt" | "outcome">;
+const WORKFLOW_KEYS = ["accepted", "snoozedUntil", "watch", "settledAt", "stalledAt", "remindedAt", "outcome"] as const;
 
 export function workflowOf(task: Task): Workflow {
 	const w: Workflow = { state: task.state };

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Tasks follow what they're about in World.** A task connected to a payment or service due in World settles when World says it's done, settles as Failed or Canceled when it failed or was called off, reopens if it opens again, and keeps its due date on World's. Each link has a policy you can see and change in the drawer's new **Follows World** section: presets (Follow it, Settle when it's done, Only its date, Don't follow) and the details underneath, also for agents with your approval. Connecting one by hand starts with Follow it; a plain person or thing starts with none. What you change by hand stands, with a note; every automatic change writes its reason in the task's updates (*Settled: Rent, Jan 2027 succeeded (World)*). Needs a World that says the state of its things (`subjects` 1.7). Data schema 17.
+- `tasks` API 1.3.0: `create` takes a link policy per subject (`{ id, policy }`, the SDK's `LinkPolicy`), and `about` answers each task's `policies` and a settled task's `outcome`. Callers sending plain ids work as before (SDK 0.37.0).
 - **World's happenings are events.** World connection's third type is Event, and Record what happened adds an event to World's Events, as World now names them. It works with older Worlds too: their happenings show as events, and tasks already connected to one stay connected.
 
 ## 0.46.0 — 2026-12-21
