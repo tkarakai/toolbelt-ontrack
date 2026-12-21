@@ -40,7 +40,7 @@ section's id. Scheduled, Watching, Settled, Archived and label groups sort thems
 "fixed"`). Undo toasts carry `key: "cmd+z"` (`ui.toast-key`). Saving a new task calls `navigate("tasks", {select})` so the
 list lands on it (optional `navigate` capability; Toolbelt honors navigation only while handling
 the event, on the screen that sent it, and gives an agent's to the agent). Settings wraps each table in a card
-whose action creates its kind of row. A `reorder` event becomes `dropInto` (below); a `select` event from the person (`origin:
+whose action creates its kind of row. With the optional `ui.group-add`, a grouped table carries `groupAdd: new-task-in` (declared on `page:tasks`, `agent: false`, key `n`): a + on each group header opens New task with `groupStart`'s values, read from the innermost section id in the event's `groups` as `dropTarget` reads a drop (state and label values; Progressing is Working on; due buckets and No groups leave their field empty). Settled, Archived, Older and By meaning carry `add: false`. A `reorder` event becomes `dropInto` (below); a `select` event from the person (`origin:
 "person"`) marks the task read after `READ_AFTER_MS` (1.6 s, about 2 s with Toolbelt's 400 ms
 settle) unless another selection comes first. Required capabilities are `ui.core`, `ui.action-key`, `lifecycle`, `ui.split-action` (the
 Schedule menu), `ui.rich-fields`, `ui.row-select`, `ui.row-reorder`, `ui.modifier-keys` and

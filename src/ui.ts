@@ -2,7 +2,7 @@
 // state and clock it returns the same trees, which the tests rely on.
 import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Line, type LineAction, type Recurrence, type Segment, type TagCatalog, type TagValueDetail, type Action, type Cell, type Dialog as DialogNode, type Facts, type Filter, type Hue, type Node, type OptionItem, type Row, type Section, type Tag, type TagKey, type TagValue, type TextStyle } from "@toolbelt/sdk";
 import { appearsAt, deleteNeeds, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, goesBack, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeBy, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
-import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
+import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, labelFilterId, stateOf, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import type { Meaning } from "./meaning";
 import { choosesSubjects, subjectsOpen, labelFilterOptions, leadChoices, leadsReadAs, recordable, REPEAT_AT_ONCE, REPEAT_CHOICES, showsAbout, subjectCatalogs, subjectKeys, subjectTags, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
@@ -53,6 +53,28 @@ export const relationTypeInput = (id: string | undefined, d: RelationTypeDraft):
 /** Where a new task starts: its state, relations, the task it was started from, and what in World it's connected to (World connection's values). */
 export type NewTaskStart = { state: Task["state"]; related: TagValue[]; from?: number; about?: TagValue[] };
 export const newTaskStart = (): NewTaskStart => ({ state: "inbox", related: [] });
+
+/**
+ * New task from a group's + (`new-task-in`): the state and label values the group stands for,
+ * read from its innermost section's id as a drop into it reads them (`dropTarget`). Progressing
+ * means Working on; Settled and Archived take no new tasks; a label's No group and the due date
+ * buckets leave their field empty.
+ */
+export function groupStart(data: Pick<Data, "labels">, groups: readonly string[]): { start: NewTaskStart; labels: Task["labels"] } {
+	const start = newTaskStart();
+	const labels: Task["labels"] = {};
+	const section = groups.at(-1);
+	for (const [id, value] of section === undefined ? [] : dropTarget(section)) {
+		if (id === STATUS) {
+			const state = stateOf(value);
+			if (state && state !== "settled") start.state = state;
+			continue;
+		}
+		const label = data.labels.find((l) => labelFilterId(l) === id);
+		if (label && value !== NO_VALUE) labels[label.id] = label.type === "bool" ? true : value;
+	}
+	return { start, labels };
+}
 
 /**
  * A repeat as the New task and Edit dialogs hold it until Save: the rule (null: doesn't repeat,
@@ -529,7 +551,7 @@ export const updateDraft = (u: Update, closeAfter?: boolean): UpdateDraft => ({ 
  * `createRelated`: the host offers a `tags` field's `create` (`ui.tag-create`), so the drawer's
  * Related picker can start a new related task.
  */
-export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[]; /** Settled and archived tasks shown past the most recent `SETTLED_SHOWN` (Older's button). */ older?: number; /** What Find by meaning offers for the search (meaning.ts). */ meaning?: Meaning; /** Whether the Related pickers ask Find by meaning too (`ui.tag-search`). */ meaningSearch?: boolean };
+export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[]; /** Settled and archived tasks shown past the most recent `SETTLED_SHOWN` (Older's button). */ older?: number; /** What Find by meaning offers for the search (meaning.ts). */ meaning?: Meaning; /** Whether the Related pickers ask Find by meaning too (`ui.tag-search`). */ meaningSearch?: boolean; /** Whether group headers add a task to their group (`ui.group-add`). */ groupAdd?: boolean };
 
 /**
  * The Watch dialog's fields as shown: who it waits on, a `repeat` choice (see `REPEATS`) and the
@@ -823,6 +845,8 @@ export const STATE_ICONS = {
  * Progressing holds To do, Working on, Scheduled, Watching and Stalled (a drop on it starts work), Settled starts
  * collapsed, and Archived, the last, starts collapsed and dimmed. A drop into a label's group sets
  * that value (into its No group clears it); into Today or No date sets or clears the due date.
+ * Every group but Settled and Archived (and the groups inside them) has a + on its header that
+ * opens New task with the group's values (`groupStart`).
  */
 export const LOOKS: Looks = {
 	status: (value) =>
@@ -834,8 +858,8 @@ export const LOOKS: Looks = {
 			stalled: { label: "Stalled", icon: STATE_ICONS.stalled, empty: "Nothing stalled", order: "fixed", dropLabel: "Mark stalled", dropIcon: STATE_ICONS.stalled },
 			snoozed: { label: "Scheduled", icon: STATE_ICONS.snoozed, empty: "Nothing scheduled", order: "fixed", dropLabel: "Schedule…", dropIcon: STATE_ICONS.snoozed },
 			watching: { label: "Watching", icon: STATE_ICONS.watching, empty: "Nothing to watch", order: "fixed", dropLabel: "Watch…", dropIcon: STATE_ICONS.watching },
-			settled: { label: "Settled", icon: STATE_ICONS.settled, empty: "Nothing settled yet", collapsed: true, order: "fixed", dropLabel: "Settle", dropIcon: STATE_ICONS.settled },
-			archived: { label: "Archived", icon: "archive", collapsed: true, muted: true, order: "fixed", dropLabel: "Archive", dropIcon: "archive" },
+			settled: { label: "Settled", icon: STATE_ICONS.settled, empty: "Nothing settled yet", collapsed: true, order: "fixed", dropLabel: "Settle", dropIcon: STATE_ICONS.settled, add: false },
+			archived: { label: "Archived", icon: "archive", collapsed: true, muted: true, order: "fixed", dropLabel: "Archive", dropIcon: "archive", add: false },
 		}) satisfies Record<StatusValue | "progressing", GroupLook>)[value],
 	due: (bucket) => {
 		const label = DUE_BUCKETS.find((b) => b.id === bucket)!.label;
@@ -1623,6 +1647,7 @@ function olderSection(older: Task[], room: number): Section {
 		empty: `${what} task${older.length === 1 ? "" : "s"} not listed, the oldest ones${more ? "" : ". Search or filter to find them"}`,
 		...(more > 0 && { more: ui.action("show-older", { count: more }) }),
 		order: false,
+		add: false,
 	};
 }
 
@@ -1657,7 +1682,7 @@ function byMeaning(data: Data, meaning: Meaning | undefined, byWords: Set<number
  * find by meaning (not allowed, or the provider finding by words only) and where to fix it.
  */
 function meaningSection(hint?: string): Section {
-	return { id: MEANING_SECTION, label: MEANING_LABEL, icon: "sparkles", order: false, ...(hint && { empty: hint }) };
+	return { id: MEANING_SECTION, label: MEANING_LABEL, icon: "sparkles", order: false, add: false, ...(hint && { empty: hint }) };
 }
 
 export function tasksScreen(stored: Data, view: View, now: number): Node {
@@ -1714,6 +1739,8 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 				],
 				appearance: "document",
 				...(sections.length && { sections, reorder: true }),
+				// A + on each group's header: New task with the group's values (`new-task-in`).
+				...(sections.length && view.groupAdd && { groupAdd: ui.action("new-task-in") }),
 				...(tail.length && { sections: [...sections, ...tail] }),
 				...(mode !== "off" && { reorder: true, reorderOnto: "Make it a subtask", contextSelect: true }),
 				// Kept for older hosts; ToolBelt 0.18 shows the row's actions in the drawer's dock.

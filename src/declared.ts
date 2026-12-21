@@ -412,6 +412,8 @@ export const ui = declarePlugin({
 		// ── the Tasks screen ──
 		// The map gives agents a describe's first sentence: a subtask is a new task with a parent, by the relation's id.
 		"new-task": { ...view('Adds a task; a subtask of X takes Related {"parent": "<the person\'s words for X>"}, with no read to find X. It opens the New task dialog, whose Save adds the task.'), label: "New task", on: "toolbar:tasks", opens: "task", icon: "plus", primary: true, key: "n" },
+		// A group header's +: New task with that group's values. Agents fill New task's fields themselves.
+		"new-task-in": { ...view(), agent: false, label: "New task", on: "page:tasks", opens: "task", icon: "plus", key: "n" },
 		"show-older": { ...view("Shows 100 more of the older settled and archived tasks the list leaves out."), label: "Show {count} more", on: "page:tasks", icon: "chevrons-down" },
 		// ── a task's drawer ──
 		"add-update": { ...previewed("Adds an update to the task, its text as `text`. On a stalled task it is the next step: the task moves back to Working on."), label: "Add update", on: DETAILS, adds: "updates", text: true, icon: "send-horizontal" },

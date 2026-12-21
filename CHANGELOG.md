@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Add a task right into a group.** When the list is grouped, hovering a group's header shows a + after its count: it opens New task already in that group, with the groups above it too. Under To do › Priority High the new task starts in To do with Priority High; under Progressing it starts as Working on. With a group header selected, N does the same. Settled and Archived have no +, and a due date group leaves the due date empty. Needs ToolBelt 0.48 or newer.
 
 ## 0.45.0 — 2026-12-20
 - **Changes show up at once between OnTrack and World.** A task you make, rename, move, settle, delete or connect differently shows up in World right away, and a person, thing, arrangement or happening added or changed in World can be picked in World connection right away, without coming back to OnTrack first. Needs ToolBelt 0.47 or newer (and, for World's changes, a World that says when they happen); otherwise both catch up as before.

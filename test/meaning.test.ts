@@ -180,7 +180,7 @@ test("without the service the screen is as it was; not allowed, a quiet line say
 	await search("teeth");
 	expect(table().empty.description).toBe(`Change the search or filters. ${HINT}.`);
 	await search("mom");
-	expect(table().sections.at(-1)).toEqual({ id: MEANING_SECTION, label: "By meaning", icon: "sparkles", order: false, empty: HINT });
+	expect(table().sections.at(-1)).toEqual({ id: MEANING_SECTION, label: "By meaning", icon: "sparkles", order: false, add: false, empty: HINT });
 	expect(calls()).toEqual([]);
 
 	// Allowed: the index fills and the hint goes.
@@ -220,7 +220,7 @@ test("a provider finding by words only says why on the screen, and the line goes
 	await search("mom");
 	await until(() => !!line());
 	expect(meantIds()).toEqual([]);
-	expect(table().sections.at(-1)).toEqual({ id: MEANING_SECTION, label: "By meaning", icon: "sparkles", order: false, empty: KEY });
+	expect(table().sections.at(-1)).toEqual({ id: MEANING_SECTION, label: "By meaning", icon: "sparkles", order: false, add: false, empty: KEY });
 	// No words' matches: the empty list says it.
 	await search("teeth");
 	await until(() => line() === KEY);
@@ -250,7 +250,7 @@ test("a provider finding by words only says why on the screen, and the line goes
 	answer = { mode: "meaning", ids: ["1"] };
 	await until(() => meantIds().length > 0);
 	expect(meantIds()).toEqual(["1"]);
-	expect(table().sections.at(-1)).toEqual({ id: MEANING_SECTION, label: "By meaning", icon: "sparkles", order: false });
+	expect(table().sections.at(-1)).toEqual({ id: MEANING_SECTION, label: "By meaning", icon: "sparkles", order: false, add: false });
 	// Meaning that finds nothing more than the words: nothing, as before.
 	answer = { mode: "meaning", ids: [] };
 	await search("call mom");
