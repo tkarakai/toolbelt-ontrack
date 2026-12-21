@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.47.0 — 2026-12-21
 - **Dates and times follow ToolBelt's Language & Region.** Due dates, check-ins, Schedule's times, row lines, the drawer, updates and popover lines use your date order and 12- or 24-hour clock, and weeks start where you say: Z's menu offers *Next Monday 9:00 AM* or *Next Sunday 9:00 AM*, and weekly repeats count from that day. A change there shows at once. Needs ToolBelt 0.49 or newer; older ToolBelts follow the Mac's formats, with weeks from Monday, as before. Updates from World write dates as you read them (*Due date moved: Jan 5, 2027*).
 - **A task World settled or reopened says why at a glance**: its row and the top of its drawer read *Settled today, 3:05 PM · Rent, Dec 2026 succeeded (World: Nothing outstanding)* with a link mark, and its updates are by World. Failed and canceled tasks carry a Failed or Canceled pill, in Settled too.
 - **How it follows World is plain choices.** The policy dialog shows Follow it, Settle when it's done, Only its date, Don't follow and Custom as cards, each saying what it would do for that subject (*keeps the due date in step with it (Dec 20)*); the rules show only under Custom, which starts from the policy you have. From the keyboard, C goes to World connection and L opens how the task follows World.
