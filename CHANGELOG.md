@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.48.1 — 2026-12-21
 - **Overdue shows red on a phone too.** Where the Due column moves to the task's second line, an overdue date keeps its red (*Due Dec 26 · overdue*), as in the column. *· overdue* stays, so it reads without color and to a screen reader. Needs ToolBelt 0.51 or newer; older ToolBelts write that line uncolored.
 - A long Series section's **Show all** and **Show fewer** say so on their buttons instead of only as a tooltip on chevrons beside the section's own. Needs ToolBelt 0.51 or newer; older ToolBelts show the icon alone.
 - Built with ToolBelt SDK 0.40.0 (was 0.39.0). Its test host now stops the plugin when a test closes it, so OnTrack's own test wrapper is gone.
