@@ -65,7 +65,7 @@ export const WORKFLOW_ACTIONS =
  * for a plugin of that kind, asks whether it should be a task or what goes on it, or makes a label.
  */
 /** What World connection is, for agents. */
-const ABOUT = "What in World it's about: the person's people and things (Blue hatchback, Dr. Okafor; the person is Me), arrangements (Car insurance) and happenings, each as its type's key (thing, arrangement, happening) with its name in Vocabulary as the value; several of each.";
+const ABOUT = "What in World it's about: the person's people and things (Blue hatchback, Dr. Okafor; the person is Me), arrangements (Car insurance) and events, each as its type's key (thing, arrangement, event) with its name in Vocabulary as the value; several of each.";
 
 export const KEPT_AS_A_TASK = "Starting or keeping a list (shopping, packing, reading) means adding one task named for the list, now and empty. A reminder, a note to self or an idea is one task too.";
 
@@ -238,8 +238,8 @@ export const subjectsOpen = () => subjectBinding.opens();
 export const showsAbout = (task?: Pick<Task, "about">) => subjectsOn() || !!task?.about?.length;
 /** Whether New task's World connection shows. */
 export const choosesSubjects = () => subjectsOn();
-/** What happened can be recorded about these: people and things and arrangements (not happenings). */
-export const recordsAbout = (a: About) => a.type !== "happening";
+/** What happened can be recorded about these: people and things and arrangements (not events). */
+export const recordsAbout = (a: About) => a.type !== "event";
 /** Whether a task can record what happened with its subjects' provider: it's about some it can record about, and the provider can be used. */
 export const recordable = (task: Pick<Task, "about" | "archived">) => subjectsOn() && !!task.about?.some(recordsAbout) && !task.archived;
 
@@ -326,7 +326,7 @@ export const ui = declarePlugin({
 						repeats: { describe: "Repeats holds a rule, or As soon as I settle it." },
 						scheduled: { describe: "Repeats holds a rule (a schedule)." },
 						appears: { describe: "Its occurrences have due dates." },
-						subjects: { describe: "Its World connection field shows: the person's people and things, arrangements and happenings (World) can be chosen, or it's connected to some." },
+						subjects: { describe: "Its World connection field shows: the person's people and things, arrangements and events (World) can be chosen, or it's connected to some." },
 						recordable: { describe: "It's connected to some of the person's people and things or arrangements, and World can be reached to record what happened." },
 						// What its drawer holds: the drawer's actions are on these parts.
 						linked: { describe: "It has relations or is in a series." },
@@ -395,8 +395,8 @@ export const ui = declarePlugin({
 		down: { ...write(), label: "Move down", on: ROWS, when: { ...OPEN, state: ["inbox", "todo", "working"] }, icon: "arrow-down", key: "alt+down", group: "order" },
 		archive: { ...revertible(write()), label: "Archive", on: ROWS, when: OPEN, icon: "archive", key: "a", group: "other" },
 		unarchive: { ...revertible(write()), label: "Unarchive", on: ROWS, when: { archived: true }, icon: "archive-restore", key: "a", group: "other", swipe: "leading" },
-		// Reaches World through the subjects service: what happened goes in its Happenings.
-		"record-happening": { effect: "external", label: "Record what happened", on: ROWS, when: { recordable: true }, icon: "history", group: "other", describe: "Records in World (as a happening, today) that this happened, to the people and things and arrangements it's connected to. For a task done, or something it led to." },
+		// Reaches World through the subjects service: what happened goes in its Events.
+		"record-event": { effect: "external", label: "Record what happened", on: ROWS, when: { recordable: true }, icon: "history", group: "other", describe: "Records in World (as an event, today) that this happened, to the people and things and arrangements it's connected to. For a task done, or something it led to." },
 		delete: { ...view(DELETES), label: "Delete", on: ROWS, when: { freesDate: false }, opens: "delete", icon: "trash-2", tone: "destructive", group: "danger" },
 		// Delete on the newest occurrence of a series, made ahead of its time: its date comes round again.
 		"delete-early": {
@@ -462,7 +462,7 @@ export const ui = declarePlugin({
 		"delete-relation-type": { effect: "destructive", label: "Delete", on: "rows:relation-types", when: { builtIn: false }, confirm: "Delete this relation type?", icon: "trash-2", tone: "destructive" },
 	},
 	dialogs: {
-		task: { title: "New task", forms: ["task-draft"], submit: "save", facts: { subjects: { describe: "The person's people and things, arrangements and happenings (World) can be chosen for World connection." }, repeats: { label: "Repeats holds a rule or As soon as I settle it" }, scheduled: { label: "Repeats holds a rule" }, appears: { label: "Repeats holds a rule and Due a date" } } },
+		task: { title: "New task", forms: ["task-draft"], submit: "save", facts: { subjects: { describe: "The person's people and things, arrangements and events (World) can be chosen for World connection." }, repeats: { label: "Repeats holds a rule or As soon as I settle it" }, scheduled: { label: "Repeats holds a rule" }, appears: { label: "Repeats holds a rule and Due a date" } } },
 		"task-edit": { agent: false },
 		subtasks: { agent: false },
 		relate: { agent: false },
@@ -645,7 +645,7 @@ export const ui = declarePlugin({
 		"label-filters": { describe: "A filter per label, by its values", entries: labelFilters },
 		relations: { describe: RELATION_TYPES, entries: relations },
 		appears: { describe: "How early an occurrence of a repeating task appears", entries: leads },
-		subjects: { describe: "What in World a task can be connected to, by type (thing: people and things, arrangement, happening): each type's names", entries: () => subjectEntries() },
+		subjects: { describe: "What in World a task can be connected to, by type (thing: people and things, arrangement, event): each type's names", entries: () => subjectEntries() },
 		"waiting-on": { describe: "Who or what tasks have waited on; any text is taken", entries: () => waitingOn(source()).map((v) => ({ id: v, label: v })) },
 	},
 });

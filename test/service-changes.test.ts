@@ -180,7 +180,7 @@ test("World saying its subjects changed asks for the catalog again, and World co
 	expect(listed.n).toBe(asked + 1);
 	expect(host!.messages.filter((m) => m.type === "render").length).toBeGreaterThan(renders);
 	expect(field(1, "about").keys[0].values).toEqual(["Me", "Blue hatchback", "Harbor Mutual", "Pepper"]);
-	// OnTrack's own change (Record what happened makes a happening it doesn't hold yet) asks too.
+	// OnTrack's own change (Record what happened makes an event it doesn't hold yet) asks too.
 	subjects[1] = { ...subjects[1]!, label: "Blue hatchback (sold)" };
 	await host!.serviceChange("subjects", { all: true, yours: true });
 	await host!.idle();

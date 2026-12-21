@@ -1,5 +1,5 @@
 // What tasks are about: OnTrack uses the `subjects` service (World provides it: the person's
-// people and things, arrangements and happenings) for a task's World connection field, and
+// people and things, arrangements and events) for a task's World connection field, and
 // provides `tasks` so World can list the tasks about its subjects and make one. Both are optional
 // (capability `services`): without a provider, World connection still shows what tasks were
 // about, by the names last seen. With `services.changes`, each side says when its data changed:
@@ -7,7 +7,7 @@
 // docs/architecture.md, "What tasks are about".
 import { InvalidInput as Refusal, ServiceCallError, type Context, type TagCatalog, type TagKey, type TagValue, type TagValueDetail, type VocabularyEntry } from "@toolbelt/sdk";
 import { STATUS_LABELS } from "./display";
-import { aboutKey, InvalidInput, type About, type Data, type Task } from "./model";
+import { aboutKey, EVENT_TYPE, InvalidInput, OLD_EVENT_TYPE, type About, type Data, type Task } from "./model";
 
 export const SUBJECTS = "subjects";
 export const TASKS = "tasks";
@@ -18,7 +18,7 @@ export const CATALOG_FRESH_MS = 30_000;
 
 /**
  * A subject as `subjects.list` answers it (what OnTrack reads of it). `type` and `typeLabel` come
- * from a provider of `subjects` 1.1 (World's people and things, arrangements and happenings); a 1.0
+ * from a provider of `subjects` 1.1 (World's people and things, arrangements and events); a 1.0
  * provider's subjects are all people and things. `icon` is a Lucide icon name, when it gives one.
  * `screen` (1.2) is the provider's screen that shows it, where `id` selects it.
  */
@@ -29,18 +29,31 @@ type Catalog = { provider: string; name: string; subjects: Subject[]; at: number
 export const SUBJECT_TYPES: Record<string, { label: string; icon: string }> = {
 	thing: { label: "Person or thing", icon: "box" },
 	arrangement: { label: "Arrangement", icon: "handshake" },
-	happening: { label: "Happening", icon: "history" },
+	event: { label: "Event", icon: "history" },
 };
 /** What a subject of no known type is: a person or thing, as `subjects` 1.0 has only those. */
 export const DEFAULT_TYPE = "thing";
 /** The prefix of the page's catalogs of subjects, one per type (`ui.rich-tag-picker`): `subjects-thing`. */
 export const SUBJECT_CATALOG = "subjects-";
 
-/** Whether a provider's `subjects` API (its version, "1.1.0") answers types. */
-export const answersTypes = (api: string) => {
+/** Whether a provider's `subjects` API (its version, "1.1.0") is at least `want` ("1.6"). */
+const apiAtLeast = (api: string, want: string) => {
 	const [major, minor] = api.split(".").map(Number);
-	return major! > 1 || (major === 1 && (minor ?? 0) >= 1);
+	const [x, y] = want.split(".").map(Number);
+	return major! > x! || (major === x && (minor ?? 0) >= y!);
 };
+/** Whether a provider's `subjects` API (its version, "1.1.0") answers types. */
+export const answersTypes = (api: string) => apiAtLeast(api, "1.1");
+/**
+ * Whether a provider's `subjects` API names events `event` and records one with `recordEvent`
+ * (1.6). Before 1.6 World called them happenings: `types` names `happening` and `recordHappening`
+ * records one, and its answers' `happening` reads as `event` here (`isSubject`).
+ */
+export const answersEvents = (api: string) => apiAtLeast(api, "1.6");
+/** The `types` to ask a provider's `list` for: SUBJECT_TYPES, with events by the name its API knows. */
+export const askedTypes = (api: string) => Object.keys(SUBJECT_TYPES).map((t) => (t === EVENT_TYPE && !answersEvents(api) ? OLD_EVENT_TYPE : t));
+/** The provider's method that records what happened: `recordEvent` from 1.6, `recordHappening` before. */
+export const recordMethod = (api: string) => (answersEvents(api) ? "recordEvent" : "recordHappening");
 const typeOf = (x: { type?: string }) => x.type ?? DEFAULT_TYPE;
 const typeLabel = (type: string, given?: string) => SUBJECT_TYPES[type]?.label ?? given ?? type;
 
@@ -63,7 +76,7 @@ export function subjects(options: { now: () => number; invalidate: () => void })
 		const state = c.services.state(SUBJECTS);
 		if (state.state !== "available") return;
 		try {
-			const types = answersTypes(state.provider.api) ? { types: Object.keys(SUBJECT_TYPES) } : {};
+			const types = answersTypes(state.provider.api) ? { types: askedTypes(state.provider.api) } : {};
 			const r = await c.services.call<{ subjects?: unknown }>(SUBJECTS, "list", { limit: CATALOG_LIMIT, ...types });
 			const list = Array.isArray(r?.subjects) ? r.subjects.filter(isSubject).slice(0, CATALOG_LIMIT) : [];
 			const before = catalog && JSON.stringify([catalog.provider, catalog.subjects]);
@@ -201,11 +214,17 @@ export function subjects(options: { now: () => number; invalidate: () => void })
 }
 export type Subjects = ReturnType<typeof subjects>;
 
-const isSubject = (s: unknown): s is Subject => {
+export const isSubject = (s: unknown): s is Subject => {
 	const x = s as Subject;
 	if (!x || typeof x.id !== "string" || typeof x.name !== "string" || typeof x.label !== "string") return false;
 	// What isn't as the contract says is left out of the subject, not the subject out of the catalog.
 	if (x.type !== undefined && !(typeof x.type === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(x.type))) delete x.type;
+	// A World before subjects 1.6 answers events as happenings.
+	if (x.type === OLD_EVENT_TYPE) {
+		x.type = EVENT_TYPE;
+		if (x.kindLabel === "Happening") x.kindLabel = SUBJECT_TYPES.event!.label;
+		if (x.typeLabel === "Happening") x.typeLabel = SUBJECT_TYPES.event!.label;
+	}
 	if (x.typeLabel !== undefined && typeof x.typeLabel !== "string") delete x.typeLabel;
 	if (x.icon !== undefined && !(typeof x.icon === "string" && /^[a-z0-9-]{1,64}$/.test(x.icon))) delete x.icon;
 	if (x.kindLabel !== undefined && typeof x.kindLabel !== "string") delete x.kindLabel;
