@@ -1,5 +1,5 @@
 // New task from a group's header (ui.group-add): the table offers `new-task-in` on every group but
-// Settled, Archived, Older and By meaning, and its New task dialog starts with the group's state and
+// Stalled, Archived, Older and By meaning, and its New task dialog starts with the group's state and
 // label values, as a drop into that group would set them.
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, type PluginMessage } from "@toolbelt/sdk";
@@ -57,7 +57,7 @@ test("only hosts with ui.group-add get the header button", async () => {
 	expect(table().groupAdd).toMatchObject({ id: "new-task-in", label: "New task", key: "n" });
 });
 
-test("Settled and Archived take no new tasks; the rest do", async () => {
+test("Stalled and Archived take no new tasks, as New task can't start there; the rest do", async () => {
 	const d = fixture();
 	d.filters = d.filters.map((f) => (f.id === "workflow-state" ? { ...f, selected: [] } : f));
 	// Archived shows only while it holds a task.
@@ -65,9 +65,9 @@ test("Settled and Archived take no new tasks; the rest do", async () => {
 	old.archived = true;
 	await start([...CAPS, "ui.group-add"], d);
 	const by = new Map(flat(table().sections).map((s) => [s.id, s]));
-	expect(by.get("settled")?.add).toBe(false);
+	expect(by.get("stalled")?.add).toBe(false);
 	expect(by.get("archived")?.add).toBe(false);
-	for (const id of ["inbox", "progressing", "todo", "todo/l3=High"]) expect(by.get(id)?.add).toBeUndefined();
+	for (const id of ["inbox", "progressing", "todo", "todo/l3=High", "working", "snoozed", "watching", "settled"]) expect(by.get(id)?.add).toBeUndefined();
 });
 
 test("a group's state and labels fill New task, and Save keeps them", async () => {
@@ -83,19 +83,30 @@ test("a group's state and labels fill New task, and Save keeps them", async () =
 	expect(made.labels).toEqual({ 3: "High" });
 });
 
+test("Settled's + adds a task that starts settled", async () => {
+	const s = await start([...CAPS, "ui.group-add"]);
+	await event("new-task-in", { table: "tasks", groups: ["settled"] });
+	expect(field("state").value).toBe("settled");
+	await event("field", { form: "task-draft", field: "name", value: "Paid the bill" });
+	await event("save", { dialog: "task" });
+	expect(s.data().tasks.find((t) => t.name === "Paid the bill")!.state).toBe("settled");
+});
+
 test("what each group stands for", () => {
 	const d = seed();
 	expect(groupStart(d, ["inbox"])).toEqual({ start: { state: "inbox", related: [] }, labels: {} });
 	// Progressing means Working on, as a drop on it does.
 	expect(groupStart(d, ["progressing"]).start.state).toBe("working");
-	expect(groupStart(d, ["progressing", "stalled"]).start.state).toBe("stalled");
+	// New task can't start Stalled (or Archived): those stay the Inbox.
+	expect(groupStart(d, ["progressing", "stalled"]).start.state).toBe("inbox");
+	expect(groupStart(d, ["archived"]).start.state).toBe("inbox");
+	expect(groupStart(d, ["settled"]).start.state).toBe("settled");
 	// Every level counts, read from the innermost section's id.
 	expect(groupStart(d, ["l3=High", "l3=High/l1=Web%20site", "l3=High/l1=Web%20site/watching"])).toEqual({ start: { state: "watching", related: [] }, labels: { 3: "High", 1: "Web site" } });
 	expect(groupStart(d, ["l2=yes"]).labels).toEqual({ 2: true });
-	// A label's No group, a due date bucket and Settled leave their field as a new task has it.
+	// A label's No group and a due date bucket leave their field as a new task has it.
 	expect(groupStart(d, ["l3=__none"]).labels).toEqual({});
 	expect(groupStart(d, ["d=overdue", "d=overdue/todo"])).toEqual({ start: { state: "todo", related: [] }, labels: {} });
-	expect(groupStart(d, ["settled"]).start.state).toBe("inbox");
 	expect(groupStart(d, ["l99=Gone"]).labels).toEqual({});
 	expect(groupStart(d, [])).toEqual({ start: { state: "inbox", related: [] }, labels: {} });
 });

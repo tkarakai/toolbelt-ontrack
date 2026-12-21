@@ -4,7 +4,7 @@ import { asset, describeRecurrence, lazyPane, HUES, LINE_LIMITS, search, type Li
 import { appearsAt, deleteNeeds, endsWithArchive, autoWarnWindow, warnsAt, freesItsDate, goesBack, itsTime, localStamp, newestOf, occurrencesOf, seriesOf, upcoming, cadenceLabel, defaultCheck, dueWarning, duration, homeOf, inSection, nextOnSchedule, refusal, remindsAt, snoozeChoices, span, stallsAt, stallWarning, STATES, timeBy, timeSpent, TRANSITIONS, untouched, WEEKLY, workingSince, type SectionId } from "./lifecycle";
 import { DUE, DUE_BUCKETS, PROGRESSING_STATES, dropTarget, labelFilterId, stateOf, filterValues, forest, groupedLevels, groupTasks, placement, statusOf, type TreeNode, levelsOf, MAX_LEVELS, NO_VALUE, ONGOING, passes, STATUS, STATUS_LABELS, valueOf, type FilterSetting, filterRow, type RowView, type GroupLook, type Looks, type StatusValue } from "./display";
 import type { Meaning } from "./meaning";
-import { choosesSubjects, subjectsOpen, labelFilterOptions, leadChoices, leadsReadAs, recordable, REPEAT_AT_ONCE, REPEAT_CHOICES, showsAbout, subjectCatalogs, subjectKeys, subjectTags, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
+import { choosesSubjects, NEW_STATES, subjectsOpen, labelFilterOptions, leadChoices, leadsReadAs, recordable, REPEAT_AT_ONCE, REPEAT_CHOICES, showsAbout, subjectCatalogs, subjectKeys, subjectTags, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
 import { BUILT_IN_RELATIONS, ME, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
 
@@ -57,8 +57,8 @@ export const newTaskStart = (): NewTaskStart => ({ state: "inbox", related: [] }
 /**
  * New task from a group's + (`new-task-in`): the state and label values the group stands for,
  * read from its innermost section's id as a drop into it reads them (`dropTarget`). Progressing
- * means Working on; Settled and Archived take no new tasks; a label's No group and the due date
- * buckets leave their field empty.
+ * means Working on; a state New task can't start in (Stalled, Archived) stays the Inbox, and a
+ * label's No group and the due date buckets leave their field empty.
  */
 export function groupStart(data: Pick<Data, "labels">, groups: readonly string[]): { start: NewTaskStart; labels: Task["labels"] } {
 	const start = newTaskStart();
@@ -67,7 +67,7 @@ export function groupStart(data: Pick<Data, "labels">, groups: readonly string[]
 	for (const [id, value] of section === undefined ? [] : dropTarget(section)) {
 		if (id === STATUS) {
 			const state = stateOf(value);
-			if (state && state !== "settled") start.state = state;
+			if (state && NEW_STATES.some((s) => s.value === state)) start.state = state;
 			continue;
 		}
 		const label = data.labels.find((l) => labelFilterId(l) === id);
@@ -845,8 +845,8 @@ export const STATE_ICONS = {
  * Progressing holds To do, Working on, Scheduled, Watching and Stalled (a drop on it starts work), Settled starts
  * collapsed, and Archived, the last, starts collapsed and dimmed. A drop into a label's group sets
  * that value (into its No group clears it); into Today or No date sets or clears the due date.
- * Every group but Settled and Archived (and the groups inside them) has a + on its header that
- * opens New task with the group's values (`groupStart`).
+ * Every group whose state a new task can start in has a + on its header that opens New task with
+ * the group's values (`groupStart`): not Stalled or Archived (nor the groups inside them).
  */
 export const LOOKS: Looks = {
 	status: (value) =>
@@ -855,10 +855,10 @@ export const LOOKS: Looks = {
 			todo: { label: "To do", icon: STATE_ICONS.todo, empty: "Nothing accepted and waiting", dropLabel: "Move to To do", dropIcon: STATE_ICONS.todo },
 			progressing: { label: "Progressing", icon: STATE_ICONS.progressing, dropLabel: "Start working on it", dropIcon: STATE_ICONS.working },
 			working: { label: "Working on", icon: STATE_ICONS.working, empty: "Nothing you're working on", dropLabel: "Start working on it", dropIcon: STATE_ICONS.working },
-			stalled: { label: "Stalled", icon: STATE_ICONS.stalled, empty: "Nothing stalled", order: "fixed", dropLabel: "Mark stalled", dropIcon: STATE_ICONS.stalled },
+			stalled: { label: "Stalled", icon: STATE_ICONS.stalled, empty: "Nothing stalled", order: "fixed", dropLabel: "Mark stalled", dropIcon: STATE_ICONS.stalled, add: false },
 			snoozed: { label: "Scheduled", icon: STATE_ICONS.snoozed, empty: "Nothing scheduled", order: "fixed", dropLabel: "Schedule…", dropIcon: STATE_ICONS.snoozed },
 			watching: { label: "Watching", icon: STATE_ICONS.watching, empty: "Nothing to watch", order: "fixed", dropLabel: "Watch…", dropIcon: STATE_ICONS.watching },
-			settled: { label: "Settled", icon: STATE_ICONS.settled, empty: "Nothing settled yet", collapsed: true, order: "fixed", dropLabel: "Settle", dropIcon: STATE_ICONS.settled, add: false },
+			settled: { label: "Settled", icon: STATE_ICONS.settled, empty: "Nothing settled yet", collapsed: true, order: "fixed", dropLabel: "Settle", dropIcon: STATE_ICONS.settled },
 			archived: { label: "Archived", icon: "archive", collapsed: true, muted: true, order: "fixed", dropLabel: "Archive", dropIcon: "archive", add: false },
 		}) satisfies Record<StatusValue | "progressing", GroupLook>)[value],
 	due: (bucket) => {
