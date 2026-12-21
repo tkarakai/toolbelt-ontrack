@@ -2,7 +2,7 @@
 // button does (in place with Undo, or on the Tasks screen for the ones that ask first).
 import { afterEach, describe, expect, test } from "bun:test";
 import { LINE_LIMITS } from "@toolbelt/sdk";
-import { fakeHost } from "@toolbelt/sdk/testing";
+import { fakeHost } from "./fake-host";
 import { markUnread, transition } from "../src/lifecycle";
 import { addTask, addUpdate, seed, type Data, type Task } from "../src/model";
 import { ontrack } from "../src/plugin";

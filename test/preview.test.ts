@@ -2,7 +2,7 @@
 // it changes nothing and sends nothing (the fake host's `preview()` throws if anything is sent).
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, PREVIEW_LIMITS, type PluginMessage } from "@toolbelt/sdk";
-import { fakeHost } from "@toolbelt/sdk/testing";
+import { fakeHost } from "./fake-host";
 import { RELATIONS, RELATION_MEANS, WORKFLOW_ACTIONS, KEPT_AS_A_TASK } from "../src/declared";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";

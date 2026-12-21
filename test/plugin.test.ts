@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, type Node, type PluginMessage, type Recurrence } from "@toolbelt/sdk";
-import { fakeHost } from "@toolbelt/sdk/testing";
+import { fakeHost } from "./fake-host";
 import { normalizeFilters } from "../src/display";
 import { addTask, relate, seed, type Data } from "../src/model";
 import { ui } from "../src/declared";

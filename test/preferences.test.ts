@@ -3,7 +3,7 @@
 // Mac's own formats with weeks from Monday.
 import { afterEach, expect, test } from "bun:test";
 import { DEFAULT_PREFERENCES, PERSON, type Node, type PluginMessage } from "@toolbelt/sdk";
-import { fakeHost } from "@toolbelt/sdk/testing";
+import { fakeHost } from "./fake-host";
 import * as f from "../src/formats";
 import * as life from "../src/lifecycle";
 import { addTask, seed, type Data } from "../src/model";

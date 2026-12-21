@@ -117,8 +117,12 @@ only bind these preferences to the SDK's formatters (`formatMonthDay`, `formatWe
   (World)*, *Settled: Rent, Jan 2027 is done (World)*. Tests compare OnTrack's stored notes, so
   they pin the SDK's wording; code compares outcomes, never reason text.
 - **Tests.** Every test file runs in one process, so `test/setup.ts` (preloaded by `bunfig.toml`)
-  pins the zone to UTC, the fake host's, and after each test puts back the Mac's preferences and
-  the process's zone.
+  pins the zone to UTC, the fake host's, and after each test stops every plugin the test started
+  and puts back the Mac's preferences and the process's zone. Tests import `fakeHost` from
+  `test/fake-host.ts`, whose `close()` also calls the plugin's `stop` (the SDK's ends only the
+  transport): a plugin left running kept its clock and World passes going beside later tests and
+  saved into their data. `stop` sets `stopped`, so a pass still reading World then changes
+  nothing. `bun test --randomize` shakes out order dependence.
 
 ### Long lists
 

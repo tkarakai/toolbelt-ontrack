@@ -58,6 +58,8 @@ const REVERT_INSTANCE = "toolbelt:revert:";
 export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_AFTER_MS, meaningAfterMs, meaningRetryMs }: Options): PluginDefinition {
 	let data: Data = model.seed();
 	let context: Context | undefined;
+	/** Set by `stop`: work still in flight then (a pass reading World) changes and saves nothing. */
+	let stopped = false;
 	/** Find by meaning: the Retrieval service's index of the tasks, and what searches mean. */
 	const index = meaning({ data: () => data, syncAfterMs: meaningAfterMs, unansweredMs: meaningRetryMs, invalidate: () => context?.invalidate("screen:tasks") });
 	/** What tasks can be about: the `subjects` provider's catalog (World's people and things). */
@@ -186,6 +188,8 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 	 * each change writes its reason line in the task's updates.
 	 */
 	function applyLinks(provider: { id: string; name: string }, seen: Map<string, Seen>) {
+		// A pass still reading World when ToolBelt stopped the plugin changes nothing.
+		if (stopped) return;
 		const t = now();
 		// `dayOf(t)`, not `ctx.today()`: the same day (the SDK's `localToday` with the person's zone),
 		// but on OnTrack's injectable clock, which tests set.
@@ -273,7 +277,7 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 		}, readAfterMs);
 	}
 	function schedule() {
-		if (!context || context.mode !== "active") return;
+		if (!context || context.mode !== "active" || stopped) return;
 		clearTimeout(timer);
 		const next = life.nextWake(data, now());
 		timer = setTimeout(onTime, Math.max(1_000, Math.min(TICK_MS, (next ?? Infinity) - now())));
@@ -1245,6 +1249,7 @@ else if (p.field === "related") {
 		// Every change is written before its event returns, so there is never pending work.
 		prepare: () => ({ ready: true }),
 		stop() {
+			stopped = true;
 			clearTimeout(timer);
 			clearTimeout(reading);
 			index.stop();

@@ -3,7 +3,7 @@
 // label values, as a drop into that group would set them.
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, type PluginMessage } from "@toolbelt/sdk";
-import { fakeHost } from "@toolbelt/sdk/testing";
+import { fakeHost } from "./fake-host";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { groupStart } from "../src/ui";

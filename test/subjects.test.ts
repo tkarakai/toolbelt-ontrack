@@ -2,7 +2,7 @@
 // `subjects` provider (World), Record what happened, and the `tasks` service as World calls it.
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, ServiceCallError, type PluginMessage } from "@toolbelt/sdk";
-import { fakeHost, type FakeService } from "@toolbelt/sdk/testing";
+import { fakeHost, type FakeService } from "./fake-host";
 import { addTask, parseData, seed, setAbout, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 

@@ -3,7 +3,7 @@
 // signals, when the service comes back, when the day changes, and `tasks.create` with a policy.
 import { afterEach, expect, test } from "bun:test";
 import { DEFAULT_PREFERENCES, PERSON, type LinkPolicy, type PluginMessage, type RecordFacets } from "@toolbelt/sdk";
-import { fakeHost, type FakeService } from "@toolbelt/sdk/testing";
+import { fakeHost, type FakeService } from "./fake-host";
 import * as life from "../src/lifecycle";
 import { defaultPolicy, editPolicy, facetsLine, itemOf, policyWords, presetOf, presetPolicy, reconcileLink, type LinkContext } from "../src/links";
 import { addTask, parseData, seed, setAbout, setLinkPolicy, updateTask, type Data, type Task } from "../src/model";
