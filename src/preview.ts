@@ -5,7 +5,8 @@
 // changes in the details ToolBelt keeps for View details: the drawer's Workflow field (form
 // `task`, field `state`), a dialog's fields, or the task's row.
 import { describeRecurrence, PREVIEW_LIMITS, SUMMARY_LIMITS, type PreviewMark, type PreviewResult, type PreviewSummary, type SummaryChip, type SummaryChoice, type SummaryRow } from "@toolbelt/sdk";
-import { targetOf } from "./declared";
+import { seenOf, targetOf } from "./declared";
+import { normalPolicy, policyWords } from "./links";
 import { STATUS_LABELS } from "./display";
 import * as life from "./lifecycle";
 import * as model from "./model";
@@ -745,6 +746,20 @@ function describeSave(data: Data, dialog: Dialog | undefined, now: number): Prev
 			model.relate(after, dialog.from, dialog.type.replace(/^~/, ""), to.id, inverse, now);
 			const type = model.findRelationType(data, dialog.type.replace(/^~/, ""));
 			return answer(`Relates ${ref(from)} to ${ref(to)}: ${ref(from)} *${esc((inverse ? type.inverse : type.name).toLowerCase())}* ${ref(to)}.`, [], taskSummary("Add a relation", "link", data, after, from.id, now));
+		}
+		case "link": {
+			const task = model.findTask(data, dialog.id);
+			const link = task.about?.find((a) => model.aboutKey(a) === dialog.key);
+			if (!link) throw new InvalidInput(`${ref(task)} is no longer connected to that.`);
+			const after = structuredClone(data);
+			const policy = normalPolicy(dialog.draft);
+			model.setLinkPolicy(after, task.id, dialog.key, Object.keys(policy).length ? policy : null, now);
+			const facets = seenOf(link)?.facets;
+			return answer(
+				`Changes how ${ref(task)} follows *${esc(link.name)}*: it ${policyWords(policy, facets)}. Until now it ${policyWords(link.policy, facets)}.`,
+				[],
+				taskSummary("Change how it follows", "link-2", data, after, task.id, now, { tone: "change" }),
+			);
 		}
 		case "updates": {
 			const e = dialog.editing;

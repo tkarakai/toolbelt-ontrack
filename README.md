@@ -185,13 +185,44 @@ by the names it had. With World 0.1, World connection offers people and things o
 ToolBelt 0.46 and a World that says where it shows them, clicking a value opens it in World,
 selected there; Back (⌘[) returns to the task.
 
-For plugin authors: OnTrack provides `tasks` (API 1.2.0) and uses `subjects` (API 1.0). The methods,
+#### Tasks that follow World
+
+A World connection can follow what it names. A task about *Rent, Jan 2027* (a payment due in
+World) settles when World says it's paid, settles as **Failed** when it's written off or
+**Canceled** when it's no longer due, reopens if the payment is undone, and keeps its due date on
+the payment's. The drawer's **Follows World** section lists each subject the task follows, with its
+state (*due Jan 1 · €1,200 of €2,000 paid*), its status and what the link does. **How it follows…**
+(E) opens its link policy: pick **Follow it**, **Settle when it's done**, **Only its date** or
+**Don't follow**, then change the details underneath: settle, fail or cancel with it; cancel the
+task when it's archived, deleted or ended; take one of its dates as the due date, some days before
+if you like; keep the task open while one of its conditions is on; and reopen what it closed.
+
+- Connecting a task by hand to something with an outcome (a payment or a service due) starts with
+  Follow it; a plain person or thing starts with no policy. A task World makes can bring its own.
+- **It only undoes its own changes.** Settle, reopen or date a task yourself and that stands: when
+  World's state would have changed it, a note says so instead (*Not changed: Rent, Jan 2027 failed
+  (World: written off); it was set to succeeded by hand*). Once you set the task's own due date,
+  yours wins, and a note says each time World's date moves.
+- Every change it makes writes a line in the task's updates (*Settled: Rent, Jan 2027 succeeded
+  (World)*, *Due date moved: 2027-01-05, “Due” of Rent, Jan 2027 (World)*); a reopened task or a
+  note also marks the task unread. A failed or canceled task says so where it's settled.
+- When World can't be reached nothing changes, and the task catches up once it can. Something World
+  no longer has counts as deleted. Archived tasks are left alone until they're unarchived.
+- It needs a World that says the state of its things (`subjects` 1.7); with an older World, a link
+  can still cancel its task when the thing is archived or deleted.
+
+For plugin authors: OnTrack provides `tasks` (API 1.3.0) and uses `subjects` (API 1.0, facets from
+1.7). The methods,
 their limits and answers are in [docs/architecture.md](docs/architecture.md#what-tasks-are-about).
 With `services.changes` (ToolBelt 0.47.0), `tasks` 1.2.0 signals changes: after each save, the ids
 (as `about` answers them) of the tasks connected to something whose answer changed (made, renamed,
 moved, settled, archived, due date, connection, deleted), or no ids when more than 100 changed at
 once. Changes no answer shows, such as labels or descriptions, send nothing. OnTrack asks for
-World's catalog again when World signals that its subjects changed (`subjects` 1.3).
+World's catalog again when World signals that its subjects changed (`subjects` 1.3). From 1.3,
+`create` takes each subject as an id or as `{ id, policy? }` with an SDK `LinkPolicy`, and `about`
+answers each task's link policies (`policies`, by subject id) and how a settled one ended (`outcome`).
+Links with a policy read their subjects' record facets with `subjects.get` and reconcile with the
+SDK's `reconcile` ([architecture](docs/architecture.md#links-that-follow)).
 
 ### Subtasks
 

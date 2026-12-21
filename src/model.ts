@@ -1,9 +1,9 @@
 // OnTrack's data model and the pure operations on it. Nothing here touches the disk or the SDK,
 // so every rule is testable on plain objects.
-import { HUES, isLocalDate, isRecurrence, leastUsedHue, occurrences, type Hue, type Recurrence } from "@toolbelt/sdk";
+import { HUES, isLocalDate, isRecurrence, leastUsedHue, linkMemoryProblem, linkPolicyProblem, occurrences, type Hue, type LinkMemory, type LinkPolicy, type Recurrence } from "@toolbelt/sdk";
 import { defaultFilters, normalizeFilters, type FilterSetting } from "./display";
 
-export const SCHEMA = 16;
+export const SCHEMA = 17;
 
 export type LabelType = "string" | "bool";
 
@@ -231,6 +231,10 @@ export type Series = {
  */
 export type Occurrence = { id: number; n: number; date: string };
 
+/** How a settled task ended other than done (`Task.outcome`). */
+export type SettledOutcome = "failed" | "canceled";
+export const SETTLED_OUTCOMES: readonly SettledOutcome[] = ["failed", "canceled"];
+
 /** Who made something: the person (`ME`) or an agent, by its client name (`Claude Code`). */
 export const ME = "me";
 
@@ -285,6 +289,12 @@ export type Task = {
 	watch?: Watch;
 	/** Epoch ms it was settled (state `settled`). */
 	settledAt?: number;
+	/**
+	 * How a settled task ended when it didn't simply get done: `failed` (it should have happened
+	 * and didn't) or `canceled` (no longer needed). Set when a World link's policy settles it so
+	 * (links.ts); absent means done. Cleared whenever it leaves Settled or is settled again.
+	 */
+	outcome?: SettledOutcome;
 	/**
 	 * Epoch ms of the last real work on it: starting work, an update written or edited, its name,
 	 * description or due date changed, a subtask added or settled. What stalls a task and what
@@ -624,7 +634,18 @@ function rememberValues(data: Data, labels: Task["labels"], random?: () => numbe
  * A subject a task is about: `provider` is the plugin that provides `subjects` (World), `id` its id
  * there, `type` its type there when the provider names one (thing, arrangement, event).
  */
-export type About = { provider: string; id: string; name: string; type?: string };
+export type About = {
+	provider: string;
+	id: string;
+	name: string;
+	type?: string;
+	/** What the subject's state does to the task (the SDK's `LinkPolicy`, links.ts); absent: nothing. */
+	policy?: LinkPolicy;
+	/** What the policy last did and saw (the SDK's `LinkMemory`), kept for the next reconcile; only with `policy`. */
+	memory?: LinkMemory;
+};
+/** A subject to set a task about: `policy` sets the link's policy (`null` removes it); left out, the link keeps the one it has. */
+export type AboutInput = Omit<About, "policy" | "memory"> & { policy?: LinkPolicy | null };
 /** The most subjects one task is about. */
 export const MAX_ABOUT = 50;
 /** The key a subject goes by in OnTrack's fields: its provider and its id there. */
@@ -645,17 +666,81 @@ const validAbout = (a: unknown): a is About => {
  * Sets what a task is about (each subject once, at most `MAX_ABOUT`), or nothing. A name is
  * trimmed and kept as the provider last gave it, so the task still reads when the provider isn't there.
  */
-export function setAbout(data: Data, id: number, about: About[], now: number): Task {
+export function setAbout(data: Data, id: number, about: AboutInput[], now: number): Task {
 	const task = findTask(data, id);
 	if (!about.every(validAbout)) fail("That isn't something a task can be about.");
+	for (const a of about) {
+		const problem = a.policy ? linkPolicyProblem(a.policy) : undefined;
+		if (problem) fail(`${a.name || `#${a.id}`}'s link policy isn't valid: ${problem}.`);
+	}
+	const had = new Map((task.about ?? []).map((a) => [aboutKey(a), a]));
 	const seen = new Set<string>();
-	const next = about.filter((a) => !seen.has(aboutKey(a)) && seen.add(aboutKey(a))).map((a) => ({ provider: a.provider, id: a.id, name: a.name.replace(/\s+/g, " ").trim().slice(0, 200) || `#${a.id}`, ...(a.type && { type: subjectType(a.type) }) }));
+	const next = about
+		.filter((a) => !seen.has(aboutKey(a)) && seen.add(aboutKey(a)))
+		.map((a): About => {
+			// A link keeps its policy and memory unless the input sets the policy.
+			const was = had.get(aboutKey(a));
+			const policy = a.policy === undefined ? was?.policy : (a.policy ?? undefined);
+			const memory = policy ? was?.memory : undefined;
+			return { provider: a.provider, id: a.id, name: a.name.replace(/\s+/g, " ").trim().slice(0, 200) || `#${a.id}`, ...(a.type && { type: subjectType(a.type) }), ...(policy && { policy: structuredClone(policy) }), ...(memory && Object.keys(memory).length && { memory }) };
+		});
 	if (next.length > MAX_ABOUT) fail(`A task can be connected to at most ${MAX_ABOUT} things in World.`);
 	const same = JSON.stringify(next) === JSON.stringify(task.about ?? []);
 	if (next.length) task.about = next;
 	else delete task.about;
 	if (!same) task.updated = now;
 	return task;
+}
+
+/**
+ * Sets the policy of a task's link to a subject (`aboutKey`), or with `null` removes it. The
+ * memory stays: `reconcile` reads a changed due rule as the person's choice and applies it again,
+ * and still knows what the policy itself closed.
+ */
+export function setLinkPolicy(data: Data, id: number, key: string, policy: LinkPolicy | null, now: number): Task {
+	const task = findTask(data, id);
+	const link = task.about?.find((a) => aboutKey(a) === key) ?? fail(`#${id} is no longer connected to that.`);
+	if (policy) {
+		const problem = linkPolicyProblem(policy);
+		if (problem) fail(`That link policy isn't valid: ${problem}.`);
+	}
+	const empty = !policy || !Object.keys(policy).length;
+	if (JSON.stringify(empty ? undefined : policy) === JSON.stringify(link.policy)) return task;
+	if (empty) {
+		delete link.policy;
+		delete link.memory;
+	} else link.policy = structuredClone(policy);
+	task.updated = now;
+	return task;
+}
+
+/**
+ * Sets a task's due date to `date` (`YYYY-MM-DD`) for a link's policy, keeping the time of day it
+ * had. Not real work on it (it isn't touched): like a typed date it's announced and reminded of again.
+ */
+export function setDueFromLink(data: Data, id: number, date: string, now: number): Task {
+	const task = findTask(data, id);
+	if (!isLocalDate(date)) fail("A due date is YYYY-MM-DD.");
+	const due = task.due?.includes("T") ? `${date}${task.due.slice(10)}` : date;
+	if (due === task.due) return task;
+	task.due = due;
+	delete task.dueAnnounced;
+	delete task.dueRemindedAt;
+	task.dueSince = now;
+	task.updated = now;
+	return task;
+}
+
+/**
+ * A note OnTrack writes itself (a link's reason lines): an update without an author that doesn't
+ * count as work on the task, so it neither stalls nor resumes it.
+ */
+export function addNote(data: Data, taskId: number, text: string, now: number): Update {
+	const task = findTask(data, taskId);
+	const update: Update = { id: data.nextUpdateId++, added: now, updated: now, text: checkText(text) };
+	task.updates.push(update);
+	task.updated = now;
+	return update;
 }
 
 export type TaskInput = { name: string; due: string; desc: string; labels: Record<string, string | boolean> };
@@ -1433,9 +1518,15 @@ export function parseData(value: unknown): Data {
 		// `happening` (World before subjects 1.6) is an `event`, saved so with the next change.
 		if (t.about !== undefined) {
 			const kept = Array.isArray(t.about) ? t.about.filter(validAbout).slice(0, MAX_ABOUT).map((a) => (a.type === OLD_EVENT_TYPE ? { ...a, type: EVENT_TYPE } : a)) : [];
+			// A link's policy and memory: a damaged one goes (the link stays), memory only with a policy.
+			for (const a of kept) {
+				if (a.policy !== undefined && linkPolicyProblem(a.policy)) delete a.policy;
+				if (a.memory !== undefined && (!a.policy || linkMemoryProblem(a.memory))) delete a.memory;
+			}
 			if (kept.length) t.about = kept;
 			else delete t.about;
 		}
+		if (t.outcome !== undefined && (t.state !== "settled" || !SETTLED_OUTCOMES.includes(t.outcome))) delete t.outcome;
 		if (t.warnBefore !== undefined && !minutesOk(t.warnBefore, 60, MAX_STALL_MINUTES)) delete t.warnBefore;
 		if (t.dueSince !== undefined && typeof t.dueSince !== "number") delete t.dueSince;
 		// Who wrote an update: repaired, not refused (a damaged one says nobody).
@@ -1725,5 +1816,15 @@ export function upgrade14to15(old: any): Data {
  */
 export function upgrade15to16(old: any): Data {
 	if (!old || old.schema !== 15) fail("Expected schema 15 data.");
+	return { ...old, schema: 16 as const } as unknown as Data;
+}
+
+/**
+ * Schema 16 → 17: a task's World connection can hold a link policy and its memory (`About.policy`,
+ * `About.memory`), and a settled task how it ended (`Task.outcome`). Nothing stored changes: older
+ * OnTrack would drop a link's policy when the connection is edited, so the schema says which can keep it.
+ */
+export function upgrade16to17(old: any): Data {
+	if (!old || old.schema !== 16) fail("Expected schema 16 data.");
 	return { ...old, schema: SCHEMA };
 }

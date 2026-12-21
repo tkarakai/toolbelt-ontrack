@@ -108,7 +108,7 @@ The model enforces these, so the skill no longer has to:
 - Agents still leave the Inbox alone, apart from filing new tasks into it, and still don't touch
   the drawer's Workflow field.
 
-## Migration (schema 16 → 17)
+## Migration (schema 17 → 18)
 
 1. Find the lookup label named `Assignee` (any case). If there isn't one, nothing else happens.
 2. For each task with an Assignee value, set `doer` to that value and take the value off the task.

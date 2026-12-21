@@ -69,7 +69,7 @@ built only for the rows asked for), `ui.section-more` (Older's button) and `ui.c
 (the Related keys take the task catalog's values); see [Long lists](#long-lists). Optional
 `ui.list-inset` indents the relation lists, whose items have no icon, `ui.filter-sections`
 groups the Workflow filter's menu, `ui.history` adds the drawer's History section (see
-[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before), and `ui.row-swipe` reveals a row's workflow moves under a sideways swipe on touch screens (ToolBelt 0.41.0 or newer; older hosts ignore `swipe`, below). The package is portable JavaScript, uses SDK 0.35.0 (plugin
+[History](#history)), `ui.history-created` ends it with when the task was created, and `ui.tag-create` adds New task to the drawer's Related picker, `move-on` lets the list move on from a task sent out of the way (below), `ui.section-focus` lets the person focus on a few of the task list's sections (the view declares `focus: { tasks: [] }`; ToolBelt 0.32.0 or newer draws it, keeps it with the view and prunes the table itself, so the plugin renders every section as before), and `ui.row-swipe` reveals a row's workflow moves under a sideways swipe on touch screens (ToolBelt 0.41.0 or newer; older hosts ignore `swipe`, below). The package is portable JavaScript, uses SDK 0.37.0 (record facets, `reconcile`; plugin
 protocol 3, approval previews, person-only fields, per-record history and revert, tag `create`,
 the `recurrence` field, its rule helpers and `choices`, `ui.cell-suffix`, card `segments`, list `railDot`,
 tags `addOnly`, `focusKey` and `add`, card `pinned` and `descriptionAt`, history `created`, `tagCatalogs`, `moveOn`, `ctx.lines`, `lazyPane`, `Section.more`, catalog values, declared mode, lists on a row, `unchanged` results, required select fields, approval choices, row `swipe`, composer `lines`, service change signals) and needs ToolBelt 0.41.0 or newer (`requires.host`; the release tooling probes
@@ -169,7 +169,10 @@ provider leave tasks as they were.
   screen again. A provider whose `api` is 1.1 or newer (`answersTypes`)
   is asked with `types: ["thing", "arrangement", "event"]` and answers each subject's `type` and
   `typeLabel` (and World an `icon`, a Lucide name); a 1.0 provider's subjects are all people and
-  things (`DEFAULT_TYPE` `thing`). A subject's malformed optional fields are left out of it.
+  things (`DEFAULT_TYPE` `thing`). A subject's malformed optional fields are left out of it. From
+  1.7 (`answersFacets`) `occurrence` is asked for too, and each subject may carry `facets` (SDK
+  `RecordFacets`, kept when `facetsProblem` passes), which [Links that follow](#links-that-follow)
+  read.
 - **Events, and Worlds before `subjects` 1.6.** From `subjects` 1.6 World calls what happened an
   event: type `event`, recorded by `recordEvent`. Worlds 0.2–0.4 (`subjects` 1.1–1.5) called them
   happenings, and OnTrack works with both: by the provider's `api` (`answersEvents`) it asks `list`
@@ -214,21 +217,24 @@ provider leave tasks as they were.
   `yours` (OnTrack's own Record what happened) ask too: the new event isn't in the catalog yet.
   `onServiceChange` doesn't toast; the catalog's own `invalidate` draws the screen when something
   changed. Older hosts and Worlds never signal: coming into view and the 30 s staleness still ask.
-- **`tasks` 1.2.0** is what OnTrack provides (`services.provides`) so World can list the tasks about
+- **`tasks` 1.3.0** is what OnTrack provides (`services.provides`) so World can list the tasks about
   its subjects and make one. A caller sees only what tasks say about its own subjects
   (`caller.plugin` is the `provider` of `about`); its ids are strings of at most 64 characters, at
   most 50 a call.
 
 | Method | Params | Answer |
 | --- | --- | --- |
-| `about` | `{ subjects?, open? }`: the caller's subject ids (all of them when left out); `open` (default true) leaves settled and archived tasks out | `{ tasks: [{ id, number, title, state, stateLabel, done, due, subjects, screen }] }`, by due date (none last) then number, at most 1000; `state` is a workflow state or `archived`, `due` `""` for none, `subjects` the caller's ids; `screen` (1.1) is `tasks`, OnTrack's screen where `id` selects the task (`ctx.navigate(screen, { plugin: "ontrack", select: id })`) |
-| `create` | `{ title, subjects?, due?, notes? }`: `title` at most 1000 characters, `due` `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, `notes` the description (at most 100,000 characters) | `{ id, number }` of the new task, in To do |
+| `about` | `{ subjects?, open? }`: the caller's subject ids (all of them when left out); `open` (default true) leaves settled and archived tasks out | `{ tasks: [{ id, number, title, state, stateLabel, done, due, subjects, screen, outcome?, policies? }] }`, by due date (none last) then number, at most 1000; `state` is a workflow state or `archived`, `due` `""` for none, `subjects` the caller's ids; `screen` (1.1) is `tasks`, OnTrack's screen where `id` selects the task (`ctx.navigate(screen, { plugin: "ontrack", select: id })`); `outcome` (1.3, settled tasks) is `succeeded`, `failed` or `canceled`; `policies` (1.3) the link policy of each of the caller's subjects that has one, by subject id |
+| `create` | `{ title, subjects?, due?, notes? }`: `title` at most 1000 characters; each of `subjects` a subject id or (1.3) `{ id, policy? }` with an SDK `LinkPolicy` (checked with `linkPolicyProblem`, each subject once); `due` `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, `notes` the description (at most 100,000 characters) | `{ id, number }` of the new task, in To do |
 
   `create` names each subject and keeps its type as the caller's catalog does, asking the caller's
   `subjects.get` (`{ ids }`) for ids the catalog doesn't hold (an event past the catalog's
   limit, one just made; `#id` and no type if it doesn't answer), withdraws the standing Undo, saves,
-  and draws the screen. Bad params answer `invalid` with a message the person can read; `forget` keeps
-  everything, as what tasks are about is the person's.
+  and draws the screen. A subject given with a policy keeps it on its link, and those links follow
+  their subjects at once ([Links that follow](#links-that-follow)); a plain id, as callers before
+  1.3 send, makes a link without one. Bad params answer `invalid` with a message the person can read
+  (a bad policy names it: `subjects[0].policy: outcomes: …`); `forget` keeps everything, as what tasks
+  are about is the person's.
 
   **Changes** (1.2.0, capability `services.changes`): after every save, `taskChanges()` compares
   what `about` can answer of each task connected to something (its answer with every provider's
@@ -240,7 +246,68 @@ provider leave tasks as they were.
   changed tasks at once (`CHANGE_IDS`, `LIMITS.serviceChangeIds`) send no ids: anything may have
   changed. `stateLabel` comes from fixed names, so no setting changes every answer. The signal goes
   right after the save is written, in the method's async context when `create` saves, so the SDK
-  marks it `yours` for the caller. Consumers that don't hear changes ask as before.
+  marks it `yours` for the caller. Consumers that don't hear changes ask as before. A changed link
+  policy changes the `about` answer, so it's reported too; a link's memory isn't in the answer.
+
+### Links that follow
+
+`src/links.ts` lets a task react to the state of what it's about, with the SDK's record facets
+(docs/plugins.md, "Record facets", SDK 0.37.0). No host capability: it's the `subjects` service's
+answers and the SDK's pure `reconcile`.
+
+- **Stored on the link.** Each entry of a task's `about` may hold `policy` (an SDK `LinkPolicy`)
+  and, only with it, `memory` (an SDK `LinkMemory`, what `reconcile` returned last). `setAbout`
+  keeps both for links already there unless the input sets the policy (`AboutInput.policy`, `null`
+  removes it); `setLinkPolicy` sets one link's policy and keeps its memory (`reconcile` reads a new
+  due rule as the person's choice). `parseData` drops a damaged policy or memory, never the link.
+  A settled task that ended otherwise than done says so in `Task.outcome` (`failed` or `canceled`);
+  `transition` clears it on every move, and it's part of the workflow a revert puts back.
+- **Reading the subjects** (`linkWatcher`, created in `ontrack()`): a pass reads the subjects of
+  the current `subjects` provider that links point to with `get` (`{ ids }`), `GET_BATCH` (50) at a
+  time, one call after another: those with a policy on tasks that aren't archived first, then those
+  open tasks show, at most `LINKED_MAX` (1000). A subject's `facets` are taken when `facetsProblem`
+  passes (else it's skipped); a subject without them (a provider before 1.7) has none, and an
+  archived one is `existence: "archived"`. An id `get` leaves out is `{ existence: "deleted" }`. A
+  call that fails (unavailable, not allowed, failing) ends the pass and says nothing: its ids are
+  skipped, never deleted. One pass runs at a time; requests during one (all, or ids) merge and run
+  after it. Passes run only in active mode while the service can be used (`followLinks`).
+- **When.** At start; when `onServiceState` says `subjects` is available (anything may have
+  changed while it wasn't); on `onServiceChange` (the ids it names, all without); when OnTrack
+  comes into view; on a new local day, seen by the clock, a view or the next event (`newDay`: dates
+  that repeat roll over, days before count again); after an event that made links or changed a
+  policy (`changedLinks`, those ids); and after `tasks.create` with policies.
+- **Reconciling** (`reconcileAll`, `reconcileLink`): for each link with a policy on a task that
+  isn't archived, `reconcile(facets, policy, memory, item, { title, source, today })` with `item`
+  from the task (`itemOf`): Settled is its `outcome` (done is `succeeded`), any other state `open`;
+  its due date the day alone. Manual changes are found by `reconcile` comparing the task with the
+  memory: everything OnTrack itself applies goes through here. The answer maps onto OnTrack's states:
+  `succeeded` settles (no `outcome`), `failed` and `canceled` settle with that `outcome`, `open`
+  reopens a settled task to its home (To do once accepted, else the Inbox, `homeOf`) with the reason
+  line as why it came back; a due date is set by `setDueFromLink`, keeping the task's time of day,
+  without touching the task (it isn't work: it neither stalls nor resumes it), then `followDue`.
+  The reason lines and notes are one update the task gets (`addNote`: no author, not work; several
+  lines as a list), and a note marks the task unread with it. The memory returned is stored every
+  time. A move the task can't make leaves the link, memory too, as it was.
+- **Saving** (`applyLinks`): a change to a task is OnTrack's own, like the clock's: saved at once,
+  the standing Undo withdrawn, new occurrences of a series made (`extendSeries`), no toast and no
+  record (it isn't an event). A change to memory only is saved and keeps the Undo. The `tasks`
+  change signal follows the save as for any other, and a repeated signal reconciles to nothing.
+- **Defaults.** A subject linked by hand (the drawer's World connection, New task) starts with
+  `defaultPolicy`: Follow it for a subject with a status (or of type `occurrence`), none otherwise.
+  `subjects` 1.7 adds the type `occurrence` (a due point of a term), asked for in `list` only from
+  1.7 (`askedTypes`), and nothing is recorded about one (`recordsAbout`).
+- **Follows World** (`linksCard`, card `links`, list `links`): each link with a policy or facets to
+  show, titled by the subject, its state in a line (`facetsLine`: deleted, archived, ended or
+  starting, its main date while open, progress, summary, conditions on), its status and preset as
+  pills (the preset's pill's tooltip, and the line of a custom one, say what it does:
+  `policyWords`). Its item action `edit-link` (E) opens the `link` dialog: `link-policy`'s `preset`
+  as cards (`PRESET_CHOICES`: `follow`, `settle`, `date`, `off`, `custom`), then switches for the
+  outcomes (fact `status`), what cancels (`ended` with fact `phase`), the date to follow (vocabulary
+  `link-dates`), how early (`days-before`) and the condition (`link-conditions`), and mirror. A
+  preset sets the details for that subject (`presetPolicy`); a detail changed makes it Custom unless
+  it matches one (`presetOf`). The choice vocabularies read the subjects of the open link dialogs.
+  Save sets the policy (an empty one removes it), recorded as `Follows <name>` in its history, and
+  agents read the list, open the dialog and save it with approval (the preview says what it will do).
 
 ### Subtasks
 
@@ -982,7 +1049,7 @@ is written whole by write-then-rename, so every snapshot keeps all of it. It kee
 
 ## Data
 
-Schema 16 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `nextSeriesId`, `tasks`, `series` (repeating tasks, above), `labels`,
+Schema 17 is one JSON document: `nextTaskId`, `nextLabelId`, `nextUpdateId`, `nextSeriesId`, `tasks`, `series` (repeating tasks, above), `labels`,
 `relationTypes`, `order` (`inbox`, `todo`, `working`: task ids in the person's order), `filters` (the
 stored filter row where views start, above), `subtasks` (where the Subtasks choice starts), `stall` (stalling settings, above)
 and `dueSoon` (due-date reminder settings, above). IDs
@@ -1017,12 +1084,14 @@ Each task has `state` (`inbox`, `todo`, `working`, `stalled`, `snoozed`, `watchi
 `accepted` (`true` or absent, above), `archived` with `archivedAt`, `unread` with `unreadReason`,
 `cameBack` (`{reason, at}`: why the last move brought it back to the Inbox or To do; it outlasts
 reading, `transition` and archiving clear it),
-`snoozedUntil` (its start date while Scheduled), `watch`, `settledAt`,
+`snoozedUntil` (its start date while Scheduled), `watch`, `settledAt`, `outcome` (`failed` or
+`canceled` while settled by a link that ended that way, see [Links that follow](#links-that-follow)),
 `touched`, `stalledAt` and `remindedAt` (while stalled), `stalls` (how many times it stalled,
 kept), `dueAnnounced` (the due value already
 announced, so it's announced once), `dueRemindedAt` (the last reminder that it's near), `repeat`
 (see [Repeating tasks](#repeating-tasks)) and `sessions` (`{start, end?, by}`; `by` is `ME` or the
-agent that started the work).
+agent that started the work), and `about` (what it's about: `{key, type, name, provider, policy?,
+memory?}`, the link's policy and what reconciling it remembered).
 **Who made it:** after an event's handler runs (and `resumeTouched`), `model.sign` gives `by` to
 the updates it added (ids from the earlier `nextUpdateId` on) and the work sessions it started
 (new since then, started at or after the event's time): `ME` for the person, else the event's
@@ -1052,7 +1121,7 @@ arrived the same way and marks other open tasks unread when their due date arriv
 reminds of due dates that near (see [Due-date reminders](#due-date-reminders)), then stalls tasks
 left untouched and reminds of stalled ones (see [Stalling](#stalling)).
 Settling marks tasks that needed it unread once everything they need is settled, and a parent unread once
-all its children are settled. Nothing settles automatically. In active mode a timer runs `tick` at
+all its children are settled. Nothing settles automatically, except through a link's policy. In active mode a timer runs `tick` at
 the next wake time or at least every minute; every event runs it too. Probe mode starts no timer.
 
 Each event works on a clone of the data; a rejected change (`InvalidInput`) restores it and shows
@@ -1089,7 +1158,8 @@ and schema 13 (`upgrade13to14`: only the number; schema 14 lets a series repeat 
 settled, which older versions couldn't read) and schema 14 (`upgrade14to15`: only the number;
 older versions would drop what tasks are about) and schema 15 (`upgrade15to16`: only the number;
 older versions would drop who wrote an update; earlier updates say nobody and earlier sessions
-stay `me`). `parseData` refuses damaged series and drops an update's `by` that isn't a name.
+stay `me`) and schema 16 (`upgrade16to17`: only the number; older versions would drop a link's
+policy, its memory and a settled task's outcome). `parseData` refuses damaged series and drops an update's `by` that isn't a name.
 
 ## Tests
 
@@ -1107,6 +1177,9 @@ against a fake Retrieval provider (the fake host's `services`: what the index ge
 reconciling, batches, By meaning and its 20 rows, the hints, the lines saying why for providers
 that fail, stop or match only words and their clearing, and agents' reads waiting for meaning), `test/service-changes.test.ts`
 the `tasks` change signals (which changes report which ids, the 100-id limit, `create`'s `answering`,
-nothing without the capability) and asking World again when it signals, and `test/store.test.ts` covers
+nothing without the capability) and asking World again when it signals, `test/links.test.ts` links
+that follow (the outcome mapping, mirror, corrections, manual changes, due dates, deleted subjects,
+presets and the editor, and on the fake host: on load, World's signals, the provider gone or failing,
+a new day, `tasks.create` with a policy and older callers, the drawer and an agent's edit), and `test/store.test.ts` covers
 persistence and the migration process.
 `scripts/verify-package.ts` runs the built archive from an empty temporary folder.
