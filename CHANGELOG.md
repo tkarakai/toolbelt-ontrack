@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.46.0 — 2026-12-21
 - **Add a task right into a group.** When the list is grouped, hovering a group's header shows a + at its right end: it opens New task already in that group, with the groups above it too. Under To do › Priority High the new task starts in To do with Priority High; under Progressing it starts as Working on. With a group header selected, N does the same. Under Settled it starts settled. Stalled and Archived have no +, as a new task can't start there, and a due date group leaves the due date empty. Needs ToolBelt 0.48 or newer.
 
 ## 0.45.0 — 2026-12-20
