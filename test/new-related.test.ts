@@ -2,17 +2,17 @@
 // drawer's task, read from its side and named what was typed; Save keeps that task selected.
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, type PluginMessage } from "@toolbelt/sdk";
-import { fakeHost } from "./fake-host";
+import { fakeHost } from "@toolbelt/sdk/testing";
 import { addTask, relationsOf, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { reverseRelatedKey } from "../src/ui";
 
 const START = new Date(2026, 10, 14, 12, 0).getTime();
 let host: ReturnType<typeof fakeHost> | undefined;
-afterEach(() => {
+afterEach(async () => {
 	const rejected = host?.rejected ?? [];
 	const invalid = host?.invalid ?? [];
-	host?.close();
+	await host?.close();
 	host = undefined;
 	expect(rejected).toEqual([]);
 	expect(invalid).toEqual([]);
@@ -58,7 +58,7 @@ test("the reverse of a Related key reads the relation from the other task", () =
 test("only hosts with ui.tag-create get New task in the Related picker", async () => {
 	await start(CAPS);
 	expect(related("3").create).toBeUndefined();
-	host!.close();
+	await host!.close();
 	await start();
 	expect(related("3").create).toEqual({ id: "new-related", label: "New task", icon: "plus" });
 });

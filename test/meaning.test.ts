@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, ServiceCallError, type Node, type PluginMessage, type ServiceState } from "@toolbelt/sdk";
-import { fakeHost, type FakeService } from "./fake-host";
+import { fakeHost, type FakeService } from "@toolbelt/sdk/testing";
 import { addTask, addUpdate, seed, type Data } from "../src/model";
 import { batches, HINT, itemOf, queryOf, SEARCH_LIMIT, shortReason } from "../src/meaning";
 import { ontrack } from "../src/plugin";
@@ -12,10 +12,10 @@ const AGENT = "agent:meaning";
 const AVAILABLE: ServiceState = { state: "available", provider: { id: "retrieval", name: "Retrieval", version: "0.1.0", api: "1.0.0" } };
 
 let host: ReturnType<typeof fakeHost> | undefined;
-afterEach(() => {
+afterEach(async () => {
 	const rejected = host?.rejected ?? [];
 	const invalid = host?.invalid ?? [];
-	host?.close();
+	await host?.close();
 	host = undefined;
 	expect(rejected).toEqual([]);
 	expect(invalid).toEqual([]);
@@ -172,7 +172,7 @@ test("without the service the screen is as it was; not allowed, a quiet line say
 	const without = table();
 	expect(without.empty).toMatchObject({ title: "No matching tasks", description: "Change the search or filters." });
 	expect(calls()).toEqual([]);
-	host!.close();
+	await host!.close();
 
 	// Installed, not allowed: nothing is sent; a search says where to allow it.
 	const r = fakeRetrieval();
@@ -300,14 +300,14 @@ test("a provider that stops running says so; none there since the start, nothing
 	// Uninstalled: nothing.
 	await host!.serviceState("retrieval", { state: "unavailable", reason: "No installed plugin provides retrieval 1.0." });
 	expect(line()).toBeUndefined();
-	host!.close();
+	await host!.close();
 
 	for (const reason of ["The plugin allowed to provide retrieval isn't running.", "No installed plugin provides retrieval 1.0."]) {
 		await start(d, { retrieval: { ...r.service, state: { state: "unavailable", reason } } });
 		await search("teeth");
 		expect(table().empty.description).toBe("Change the search or filters.");
 		expect(JSON.stringify(tree())).not.toContain("Finding by words only");
-		host!.close();
+		await host!.close();
 	}
 	host = undefined;
 });
@@ -379,14 +379,14 @@ test("a Related picker says why it finds by words only, and doesn't ask without 
 	expect(catalog()).toBeDefined();
 	expect(catalog().search).toBeUndefined();
 	expect(await host!.tagSearch(TASK_CATALOG, "teeth")).toBeNull();
-	host!.close();
+	await host!.close();
 
 	const r = fakeRetrieval();
 	await start(d, { retrieval: { ...r.service, state: { state: "unauthorized", reason: "Allow OnTrack…", provider: AVAILABLE.provider } } });
 	await until(() => catalog()?.search === true);
 	expect(await host!.tagSearch(TASK_CATALOG, "teeth")).toEqual({ values: [], label: "By meaning", note: HINT });
 	expect(calls()).toEqual([]);
-	host!.close();
+	await host!.close();
 
 	// A provider that doesn't answer: the picker hears so within ToolBelt's 2 s.
 	const slow = fakeRetrieval();

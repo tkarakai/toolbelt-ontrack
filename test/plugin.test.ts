@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, type Node, type PluginMessage, type Recurrence } from "@toolbelt/sdk";
-import { fakeHost } from "./fake-host";
+import { fakeHost } from "@toolbelt/sdk/testing";
 import { normalizeFilters } from "../src/display";
 import { addTask, relate, seed, type Data } from "../src/model";
 import { ui } from "../src/declared";
@@ -12,11 +12,11 @@ const READ_MS = 100;
 const START = new Date(2026, 10, 14, 12, 0).getTime();
 let clock = START;
 let host: ReturnType<typeof fakeHost> | undefined;
-afterEach(() => {
+afterEach(async () => {
 	// Every screen rendered in a test used only declared actions and forms, and every message passed the host's checks.
 	const rejected = host?.rejected ?? [];
 	const invalid = host?.invalid ?? [];
-	host?.close();
+	await host?.close();
 	host = undefined;
 	clock = START;
 	expect(rejected).toEqual([]);
@@ -437,14 +437,14 @@ test("a long series lists a window around the occurrence shown; Show all lists e
 	// Occurrence 1: it and the nine after it.
 	expect(listed("1")).toEqual(["No. 1", "No. 2", "No. 3", "No. 4", "No. 5", "No. 6", "No. 7", "No. 8", "No. 9", "No. 10"]);
 	expect(card("1").description).toMatch(/^No\. 1 · next /);
-	expect(card("1").actions).toEqual([{ id: "series-all", label: "Show all 15", icon: "chevrons-up-down" }]);
+	expect(card("1").actions).toEqual([{ id: "series-all", label: "Show all 15", icon: "chevrons-up-down", showLabel: true }]);
 	// Occurrence 8: the two before it, it, and those after, to the newest.
 	const eighth = String(saved.at(-1)!.tasks.find((t) => t.series?.n === 8)!.id);
 	expect(listed(eighth)).toEqual(["No. 6", "No. 7", "No. 8", "No. 9", "No. 10", "No. 11", "No. 12", "No. 13", "No. 14", "No. 15"]);
 	await event("series-all", { rowId: "1" });
 	expect(listed("1")).toHaveLength(15);
 	expect(listed(eighth)).toHaveLength(15);
-	expect(card("1").actions).toEqual([{ id: "series-fewer", label: "Show fewer", icon: "chevrons-down-up" }]);
+	expect(card("1").actions).toEqual([{ id: "series-fewer", label: "Show fewer", icon: "chevrons-down-up", showLabel: true }]);
 	await event("series-fewer", { rowId: eighth });
 	expect(listed("1")).toHaveLength(10);
 	// Occurrence 15 lists the planned 16th; Make now makes it, ahead of its date, and offers Undo.
@@ -752,7 +752,7 @@ test("a label's type and a relation's counts are segmented controls where ToolBe
 	expect(segmented("label", "type")).toBe("segmented");
 	await event("new-relation-type", undefined, "screen:labels");
 	expect([segmented("relationType", "one"), segmented("relationType-other", "inverseOne")]).toEqual(["segmented", "segmented"]);
-	host!.close();
+	await host!.close();
 	const older = await start();
 	await older.event("new-label", undefined, "screen:labels");
 	expect(segmented("label", "type")).toBeUndefined();

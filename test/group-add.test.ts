@@ -3,7 +3,7 @@
 // label values, as a drop into that group would set them.
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, type PluginMessage } from "@toolbelt/sdk";
-import { fakeHost } from "./fake-host";
+import { fakeHost } from "@toolbelt/sdk/testing";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { groupStart } from "../src/ui";
@@ -11,10 +11,10 @@ import manifest from "../toolbelt.json";
 
 const START = new Date(2026, 10, 14, 12, 0).getTime();
 let host: ReturnType<typeof fakeHost> | undefined;
-afterEach(() => {
+afterEach(async () => {
 	const rejected = host?.rejected ?? [];
 	const invalid = host?.invalid ?? [];
-	host?.close();
+	await host?.close();
 	host = undefined;
 	expect(rejected).toEqual([]);
 	expect(invalid).toEqual([]);
@@ -52,7 +52,7 @@ test("it is an optional capability", () => {
 test("only hosts with ui.group-add get the header button", async () => {
 	await start(CAPS);
 	expect(table().groupAdd).toBeUndefined();
-	host!.close();
+	await host!.close();
 	await start([...CAPS, "ui.group-add"]);
 	expect(table().groupAdd).toMatchObject({ id: "new-task-in", label: "New task", key: "n" });
 });

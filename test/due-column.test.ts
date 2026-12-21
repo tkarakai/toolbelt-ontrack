@@ -57,7 +57,7 @@ test("every due date shows its day first, how far off under it, so a phone can f
 	// Today and Tomorrow by name, with the time; under them, the hours left or the date.
 	expect(rows.get("4").cells.due).toMatchObject({ text: "Today, 7:30 PM", sub: "In 5 hours" });
 	expect(rows.get("5").cells.due).toMatchObject({ text: "Tomorrow", sub: { typed: "date", date: "2026-12-08", style: "weekday" } });
-	// Days late: the date says overdue itself, for the phone's folded line ("Due Dec 4 · overdue"), and how long ago under it.
+	// Days late: the date says overdue itself, for the phone's folded line ("Due Dec 4 · overdue", red: the fold keeps the tone), and how long ago under it.
 	expect(rows.get("6").cells.due).toMatchObject({ text: { typed: "text", parts: [{ typed: "date", date: "2026-12-04", style: "day" }, " · overdue"] }, sub: "3 days ago", tone: "danger", icon: "alarm-clock" });
 });
 

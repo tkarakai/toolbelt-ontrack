@@ -2,7 +2,7 @@
 // refusals when a row moved on or is gone, and the drawer's History section (ui.history).
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, type PluginMessage, type RecordChange } from "@toolbelt/sdk";
-import { fakeHost } from "./fake-host";
+import { fakeHost } from "@toolbelt/sdk/testing";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { dueText } from "../src/records";
@@ -12,10 +12,10 @@ const START = new Date(2026, 10, 14, 12, 0).getTime();
 const MINUTE = 60_000;
 let clock = START;
 let host: ReturnType<typeof fakeHost> | undefined;
-afterEach(() => {
+afterEach(async () => {
 	const rejected = host?.rejected ?? [];
 	const invalid = host?.invalid ?? [];
-	host?.close();
+	await host?.close();
 	host = undefined;
 	clock = START;
 	expect(rejected).toEqual([]);
@@ -212,7 +212,7 @@ test("a revert is refused once the task is gone", async () => {
 test("the drawer has a History section only where ToolBelt offers the history element", async () => {
 	await start(CAPS);
 	expect(pane("1").some((n) => n.id === "history")).toBe(false);
-	host!.close();
+	await host!.close();
 	await start();
 	// Closed, it says when the task last changed; the timeline ends where the task was created.
 	expect(pane("1").at(-1)).toEqual({

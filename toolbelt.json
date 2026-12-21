@@ -90,7 +90,8 @@
       "preferences",
       "ui.typed-values",
       "ui.date-styles",
-      "ui.segmented-field"
+      "ui.segmented-field",
+      "ui.section-button-label"
     ]
   },
   "services": {
