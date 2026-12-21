@@ -85,7 +85,8 @@
       "in-view",
       "ui.tag-open",
       "navigate.plugins",
-      "services.changes"
+      "services.changes",
+      "ui.group-add"
     ]
   },
   "services": {

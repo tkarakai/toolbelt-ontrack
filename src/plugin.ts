@@ -18,7 +18,7 @@ import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
 import { describe, rowTask, snoozeUntil, watchInput } from "./preview";
 import * as records from "./records";
-import { applyValues, attention, SETTLED_SHOWN, canSettleStop, draftRepeats, draftWithRepeat, REPEAT_AT_ONCE, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, pickerMeaning, relatedId, relatedItemRef, relatedValue, TASK_CATALOG, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
+import { applyValues, attention, groupStart, SETTLED_SHOWN, canSettleStop, draftRepeats, draftWithRepeat, REPEAT_AT_ONCE, fieldValue, friendlyDue, fromTagValues, labelDraft, labelFacts, labelInput, newTaskStart, occurrencePeriod, RELATED_FORM, relatedEntries, pickerMeaning, relatedId, relatedItemRef, relatedValue, TASK_CATALOG, relationTypeDraft, relationTypeInput, repeatDraft, reverseRelatedKey, setRepeat, settingsScreen, snoozeDialog, stamp, taskLines, tasksScreen, updateDraft, watchDialog, type Dialog, type RepeatDraft, type View } from "./ui";
 import type { Recurrence } from "@toolbelt/sdk";
 
 export type Options = { load(): Data; save(data: Data): void; now?: () => number; readAfterMs?: number; /** How long after a change Find by meaning's index follows, and a search answered without meaning is asked again (meaning.ts). */ meaningAfterMs?: number; meaningRetryMs?: number };
@@ -663,6 +663,13 @@ else if (p.field === "related") {
 			case "new-task":
 				setDialog({ kind: "task", draft: { name: "", due: "", desc: "", labels: {} }, start: newTaskStart(), repeat: repeatDraft() });
 				return false;
+			// A group header's +: New task starting in that group (its state and labels).
+			case "new-task-in": {
+				const groups = Array.isArray(p?.groups) ? p.groups.filter((g: unknown): g is string => typeof g === "string") : [];
+				const { start, labels } = groupStart(data, groups);
+				setDialog({ kind: "task", draft: { name: "", due: "", desc: "", labels }, start, repeat: repeatDraft() });
+				return false;
+			}
 			// New task under the drawer's Related picker: the new task starts related to this one,
 			// read from its side, and named what was typed in the picker.
 			case "new-related": {
@@ -1095,7 +1102,7 @@ else if (p.field === "related") {
 			// The search finds by meaning too, where the person allows it (meaning.ts).
 			"screen:tasks": (c, v) => {
 				about.touch(c);
-				const draw = (view: SdkView, late = false) => tasksScreen(data, { ...screenView(view), history: c.capabilities.has("ui.history"), createRelated: c.capabilities.has("ui.tag-create"), meaning: index.lookup(view.search, late), meaningSearch: index.offered() }, now());
+				const draw = (view: SdkView, late = false) => tasksScreen(data, { ...screenView(view), history: c.capabilities.has("ui.history"), createRelated: c.capabilities.has("ui.tag-create"), groupAdd: c.capabilities.has("ui.group-add"), meaning: index.lookup(view.search, late), meaningSearch: index.offered() }, now());
 				if (v.instance === PERSON || !index.pending(v.search)) return draw(v);
 				// An agent's read waits briefly for its search's meaning, then draws the instance's latest view
 				// (saying so if the meaning still hasn't come).

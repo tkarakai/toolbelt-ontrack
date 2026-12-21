@@ -209,7 +209,7 @@ const idOfCode = (code: string) => (code === "d" ? DUE : /^l\d+$/.test(code) ? `
 export const PROGRESSING = "progressing";
 
 /** One group's header: its label, icon and how it takes drops. */
-export type GroupLook = Pick<Section, "label" | "icon" | "empty" | "collapsed" | "muted" | "dropLabel" | "dropIcon" | "order" | "pill">;
+export type GroupLook = Pick<Section, "label" | "icon" | "empty" | "collapsed" | "muted" | "dropLabel" | "dropIcon" | "order" | "pill" | "add">;
 
 /** How a group looks, given by the screen (icons and drop names are the UI's to choose). */
 export type Looks = {
