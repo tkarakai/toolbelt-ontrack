@@ -3,7 +3,7 @@
 // past the most recent `SETTLED_SHOWN` wait in Older (`ui.section-more`).
 import { afterEach, expect, test } from "bun:test";
 import { LIMITS, PERSON } from "@toolbelt/sdk";
-import { fakeHost } from "@toolbelt/sdk/testing";
+import { fakeHost } from "./fake-host";
 import { addTask, addUpdate, relate, seed, setParent, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { LISTED_MAX, OLDER_SECTION, SETTLED_SHOWN } from "../src/ui";

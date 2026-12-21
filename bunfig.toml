@@ -1,0 +1,3 @@
+[test]
+# Pins the clock's zone and puts OnTrack's preferences back after every test (test/setup.ts).
+preload = ["./test/setup.ts"]

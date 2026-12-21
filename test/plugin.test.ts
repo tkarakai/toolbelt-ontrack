@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, type Node, type PluginMessage, type Recurrence } from "@toolbelt/sdk";
-import { fakeHost } from "@toolbelt/sdk/testing";
+import { fakeHost } from "./fake-host";
 import { normalizeFilters } from "../src/display";
 import { addTask, relate, seed, type Data } from "../src/model";
 import { ui } from "../src/declared";
@@ -25,10 +25,10 @@ afterEach(() => {
 
 const CAPS = ["agent.declared-map", "ui.core", "ui.action-key", "lifecycle", "ui.split-action", "ui.rich-fields", "ui.row-select", "ui.row-reorder", "ui.modifier-keys", "ui.timeline", "ui.row-pane", "ui.composer", "navigate", "move-on", "ui.lines", "agent.lists", "event.unchanged"];
 
-async function start(initial: Data = seed()) {
+async function start(initial: Data = seed(), more: string[] = []) {
 	const saved: Data[] = [];
 	host = fakeHost(ontrack({ load: () => structuredClone(initial), save: (d) => saved.push(structuredClone(d)), now: () => clock, readAfterMs: READ_MS }));
-	await host.hello(CAPS);
+	await host.hello([...CAPS, ...more]);
 	for (const surface of ["screen:tasks", "screen:labels"]) await host.open(surface);
 	return { saved, event: (name: string, payload?: unknown, surface = "screen:tasks") => send(surface, name, payload) };
 }
@@ -240,7 +240,7 @@ test("due dates near: the Due cell turns amber and the task is reminded, as Sett
 	expect(rows().find((r) => r.id === "1").cells.due.tone).toBeUndefined();
 	clock = new Date(2026, 10, 14, 17, 0).getTime();
 	await event("search", { query: "" });
-	expect(rows().find((r) => r.id === "1")).toMatchObject({ unread: true, cells: { due: { tone: "warning", text: "In 3 days" }, name: { tone: "warning", sub: "Due in 3 days · not started" } } });
+	expect(rows().find((r) => r.id === "1")).toMatchObject({ unread: true, cells: { due: { tone: "warning", sub: "In 3 days" }, name: { tone: "warning", sub: "Due in 3 days · not started" } } });
 	// Started, or moved anywhere else, it stays amber, title and Due together, until it's settled.
 	await event("work", { rowId: "1" });
 	expect(rows().find((r) => r.id === "1").cells).toMatchObject({ due: { tone: "warning" }, name: { tone: "warning" } });
@@ -268,7 +268,7 @@ test("the drawer's Warn field: automatic says when it turns amber; a task's own 
 	expect(warn().description).toBe("Amber from Sat, Nov 21 · halfway from when it got its date, at least 3 days");
 	await event("field", { form: "task", field: "warnBefore", value: 15 * 1440, rowId: "1" });
 	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)!.warnBefore).toBe(15 * 1440);
-	expect(rows().find((r) => r.id === "1").cells).toMatchObject({ name: { tone: "warning" }, due: { tone: "warning", text: "In 2 weeks" } });
+	expect(rows().find((r) => r.id === "1").cells).toMatchObject({ name: { tone: "warning" }, due: { tone: "warning", sub: "In 2 weeks" } });
 	await event("field", { form: "task", field: "warnBefore", value: null, rowId: "1" });
 	expect(saved.at(-1)!.tasks.find((t) => t.id === 1)!.warnBefore).toBeUndefined();
 	expect(rows().find((r) => r.id === "1").cells.name.tone).toBeUndefined();
@@ -743,6 +743,19 @@ test("labels use the color field", async () => {
 	await event("field", { form: "label-color", field: "color", value: "teal" }, "screen:labels");
 	await event("save-label", { dialog: "label" }, "screen:labels");
 	expect(saved.at(-1)!.labels.at(-1)).toMatchObject({ name: "Area", color: "teal" });
+});
+
+test("a label's type and a relation's counts are segmented controls where ToolBelt draws them, dropdowns elsewhere", async () => {
+	const segmented = (form: string, id: string) => tree("screen:labels").dialog.children.find((c: any) => c.id === form).fields.find((f: any) => f.id === id).appearance;
+	const { event } = await start(seed(), ["ui.segmented-field"]);
+	await event("new-label", undefined, "screen:labels");
+	expect(segmented("label", "type")).toBe("segmented");
+	await event("new-relation-type", undefined, "screen:labels");
+	expect([segmented("relationType", "one"), segmented("relationType-other", "inverseOne")]).toEqual(["segmented", "segmented"]);
+	host!.close();
+	const older = await start();
+	await older.event("new-label", undefined, "screen:labels");
+	expect(segmented("label", "type")).toBeUndefined();
 });
 
 test("Settings has a New button above each table, and labels can shade their values", async () => {

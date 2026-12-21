@@ -8,6 +8,7 @@
 import { facetsProblem, InvalidInput as Refusal, linkPolicyProblem, ServiceCallError, type Context, type LinkPolicy, type RecordFacets, type TagCatalog, type TagKey, type TagValue, type TagValueDetail, type VocabularyEntry } from "@toolbelt/sdk";
 import { STATUS_LABELS } from "./display";
 import { aboutKey, EVENT_TYPE, InvalidInput, OLD_EVENT_TYPE, type About, type Data, type Task } from "./model";
+import { fullDate } from "./formats";
 
 export const SUBJECTS = "subjects";
 export const TASKS = "tasks";
@@ -141,7 +142,8 @@ export function subjects(options: { now: () => number; invalidate: () => void })
 		};
 		for (const s of catalog?.subjects ?? []) {
 			const type = typeOf(s);
-			const meta = s.archived ? (type === "arrangement" ? "Ended" : "Archived") : s.date;
+			// A record's date as the person reads it ("Sep 15, 2026"); a picker's line is plain text.
+			const meta = s.archived ? (type === "arrangement" ? "Ended" : "Archived") : s.date && fullDate(s.date);
 			add(type, s.typeLabel, s.label, { provider: catalog!.provider, id: s.id, name: s.name, ...(s.type && { type: s.type }) }, { icon: s.icon ?? SUBJECT_TYPES[type]?.icon ?? "circle", ...(s.kindLabel && { sub: s.kindLabel }), ...(meta && { meta }) });
 		}
 		for (const t of data.tasks)

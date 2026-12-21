@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, ServiceCallError, type Node, type PluginMessage, type ServiceState } from "@toolbelt/sdk";
-import { fakeHost, type FakeService } from "@toolbelt/sdk/testing";
+import { fakeHost, type FakeService } from "./fake-host";
 import { addTask, addUpdate, seed, type Data } from "../src/model";
 import { batches, HINT, itemOf, queryOf, SEARCH_LIMIT, shortReason } from "../src/meaning";
 import { ontrack } from "../src/plugin";

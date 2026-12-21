@@ -2,7 +2,7 @@
 // `subjects` provider (World), Record what happened, and the `tasks` service as World calls it.
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, ServiceCallError, type PluginMessage } from "@toolbelt/sdk";
-import { fakeHost, type FakeService } from "@toolbelt/sdk/testing";
+import { fakeHost, type FakeService } from "./fake-host";
 import { addTask, parseData, seed, setAbout, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 
@@ -130,7 +130,7 @@ test("World connection asks the type first, then which: people and things, arran
 	const catalogs = tree().tagCatalogs;
 	expect(catalogs["subjects-arrangement"].details["Car insurance"]).toEqual({ title: "Car insurance", icon: "shield", sub: "Insurance" });
 	expect(catalogs["subjects-arrangement"].details["Old lease"]).toMatchObject({ icon: "handshake", meta: "Ended" });
-	expect(catalogs["subjects-event"].details["Windshield claim, Sep 15, 2026"]).toMatchObject({ icon: "history", meta: "2026-09-15" });
+	expect(catalogs["subjects-event"].details["Windshield claim, Sep 15, 2026"]).toMatchObject({ icon: "history", meta: "Sep 15, 2026" });
 	// Several of each, kept with their types.
 	await event("field", { form: "task", field: "about", value: [{ key: "arrangement", value: "Car insurance" }, { key: "thing", value: "Blue hatchback" }, { key: "event", value: "Windshield claim, Sep 15, 2026" }], rowId: "1" });
 	expect(saved.at(-1)!.tasks[0].about).toEqual([
@@ -252,7 +252,7 @@ test("a World before subjects 1.6: its happenings are events here, recorded with
 		["arrangement", "Arrangement", ["Car insurance", "Old lease"]],
 		["event", "Event", ["Windshield claim, Sep 15, 2026"]],
 	]);
-	expect(tree().tagCatalogs["subjects-event"].details["Windshield claim, Sep 15, 2026"]).toMatchObject({ icon: "history", sub: "Event", meta: "2026-09-15" });
+	expect(tree().tagCatalogs["subjects-event"].details["Windshield claim, Sep 15, 2026"]).toMatchObject({ icon: "history", sub: "Event", meta: "Sep 15, 2026" });
 	await event("field", { form: "task", field: "about", value: [{ key: "thing", value: "Blue hatchback" }, { key: "event", value: "Windshield claim, Sep 15, 2026" }], rowId: "1" });
 	expect(saved.at(-1)!.tasks[0].about).toEqual([
 		{ provider: "world", id: "8", name: "Blue hatchback", type: "thing" },

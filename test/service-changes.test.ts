@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, type Context, type PluginMessage } from "@toolbelt/sdk";
 import { LIMITS } from "@toolbelt/sdk/package";
-import { fakeHost, type FakeService } from "@toolbelt/sdk/testing";
+import { fakeHost, type FakeService } from "./fake-host";
 import { addTask, seed, setAbout, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { CHANGE_IDS, taskChanges, TASKS_API } from "../src/subjects";

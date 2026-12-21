@@ -2,7 +2,7 @@
 // refusals when a row moved on or is gone, and the drawer's History section (ui.history).
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, type PluginMessage, type RecordChange } from "@toolbelt/sdk";
-import { fakeHost } from "@toolbelt/sdk/testing";
+import { fakeHost } from "./fake-host";
 import { addTask, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { dueText } from "../src/records";

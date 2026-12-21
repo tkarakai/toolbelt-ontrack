@@ -2,7 +2,7 @@
 // drawer's task, read from its side and named what was typed; Save keeps that task selected.
 import { afterEach, expect, test } from "bun:test";
 import { PERSON, type PluginMessage } from "@toolbelt/sdk";
-import { fakeHost } from "@toolbelt/sdk/testing";
+import { fakeHost } from "./fake-host";
 import { addTask, relationsOf, seed, type Data } from "../src/model";
 import { ontrack } from "../src/plugin";
 import { reverseRelatedKey } from "../src/ui";
