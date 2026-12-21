@@ -158,7 +158,7 @@ It's created in `ontrack()` with the data and an `invalidate` for the Tasks scre
 ### What tasks are about
 
 `src/subjects.ts` connects OnTrack with World, the person's people and things, arrangements and
-happenings, through two services, both optional (capability `services`): older hosts and a missing
+events, through two services, both optional (capability `services`): older hosts and a missing
 provider leave tasks as they were.
 
 - **World connection** (the `about` field) uses `subjects` (API 1.0, `services.uses`). `subjects()`
@@ -167,11 +167,21 @@ provider leave tasks as they were.
   (`onServiceChange`, below), when OnTrack comes into view (`onInView`, capability `in-view`), and
   when a render finds it older than `CATALOG_FRESH_MS` (30 s, `touch`); a changed catalog draws the
   screen again. A provider whose `api` is 1.1 or newer (`answersTypes`)
-  is asked with `types: ["thing", "arrangement", "happening"]` and answers each subject's `type` and
+  is asked with `types: ["thing", "arrangement", "event"]` and answers each subject's `type` and
   `typeLabel` (and World an `icon`, a Lucide name); a 1.0 provider's subjects are all people and
   things (`DEFAULT_TYPE` `thing`). A subject's malformed optional fields are left out of it.
+- **Events, and Worlds before `subjects` 1.6.** From `subjects` 1.6 World calls what happened an
+  event: type `event`, recorded by `recordEvent`. Worlds 0.2–0.4 (`subjects` 1.1–1.5) called them
+  happenings, and OnTrack works with both: by the provider's `api` (`answersEvents`) it asks `list`
+  for `event` or `happening` (`askedTypes`) and records with `recordEvent` or `recordHappening`
+  (`recordMethod`), and it reads an answered `happening` (with its "Happening" labels) as `event`
+  (`isSubject`, `subjectType` for `get`). A task kept about a `happening` is about an `event` once
+  read (`parseData` repairs it, no schema change; it's saved so with the next change), so a World
+  connection made with an older World matches World's events by id as before. OnTrack 0.45–0.46
+  keep working with a World at `subjects` 1.6, which still reads `happening` in `types` and answers
+  `recordHappening` (World's docs/architecture.md, "Callers written before 1.6").
 - The `subjects` vocabulary (`entries`) has a key per type, in `SUBJECT_TYPES` order (Person or
-  thing, Arrangement, Happening; another type a provider names follows, by its `typeLabel`), its
+  thing, Arrangement, Event; another type a provider names follows, by its `typeLabel`), its
   values the subjects' labels: the catalog's, then those tasks are about that it doesn't hold
   (another provider's, or gone) by the names they hold, labeled "(not in World)" when the provider
   is the catalog's; a label taken in its type gets `(provider id)`. The field's keys (`keys`) take
@@ -192,16 +202,16 @@ provider leave tasks as they were.
   provider, its id there, its screen) and calls `ctx.navigate(screen, { plugin: provider, select:
   id })`; the window's Back returns. A value the catalog doesn't hold, or without a screen, is
   refused with words; otherwise values aren't links.
-- **Record what happened** (`record-happening`, external, on rows with fact `recordable`: about
+- **Record what happened** (`record-event`, external, on rows with fact `recordable`: about
   some of the catalog provider's people and things or arrangements while the service can be used)
-  calls the provider's `recordHappening` with the task's name, those subjects (not the happenings it
-  is about, `recordsAbout`) and the notes `From OnTrack #12.`, and toasts `Recorded in World: …`.
+  calls the provider's `recordEvent` (`recordHappening` before 1.6) with the task's name, those
+  subjects (not the events it is about, `recordsAbout`) and the notes `From OnTrack #12.`, and toasts `Recorded in World: …`.
   The provider's refusal (`invalid`) shows as the event's error.
 - **Change signals** (capability `services.changes`, optional, ToolBelt 0.47.0): World signals
   subject changes from `subjects` 1.3, and OnTrack asks for the whole catalog again (`changed`),
   after any ask already under way, since that answer may predate the change. A catalog holds at
   most 500 subjects and `get` can't say what dropped out of it, so ids aren't used. Changes marked
-  `yours` (OnTrack's own Record what happened) ask too: the new happening isn't in the catalog yet.
+  `yours` (OnTrack's own Record what happened) ask too: the new event isn't in the catalog yet.
   `onServiceChange` doesn't toast; the catalog's own `invalidate` draws the screen when something
   changed. Older hosts and Worlds never signal: coming into view and the 30 s staleness still ask.
 - **`tasks` 1.2.0** is what OnTrack provides (`services.provides`) so World can list the tasks about
@@ -215,7 +225,7 @@ provider leave tasks as they were.
 | `create` | `{ title, subjects?, due?, notes? }`: `title` at most 1000 characters, `due` `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, `notes` the description (at most 100,000 characters) | `{ id, number }` of the new task, in To do |
 
   `create` names each subject and keeps its type as the caller's catalog does, asking the caller's
-  `subjects.get` (`{ ids }`) for ids the catalog doesn't hold (a happening past the catalog's
+  `subjects.get` (`{ ids }`) for ids the catalog doesn't hold (an event past the catalog's
   limit, one just made; `#id` and no type if it doesn't answer), withdraws the standing Undo, saves,
   and draws the screen. Bad params answer `invalid` with a message the person can read; `forget` keeps
   everything, as what tasks are about is the person's.

@@ -310,7 +310,7 @@ export type Task = {
 	sessions: Session[];
 	/**
 	 * What it's about (World connection): subjects of the `subjects` service (World's people and
-	 * things, arrangements and happenings), each by its provider's plugin id, the provider's id for
+	 * things, arrangements and events), each by its provider's plugin id, the provider's id for
 	 * it, its type there and its name when last seen. Absent when none. `type` is optional (no
 	 * schema change): older OnTrack keeps the rest, and a subject of no type reads as a person or thing.
 	 */
@@ -622,13 +622,19 @@ function rememberValues(data: Data, labels: Task["labels"], random?: () => numbe
 
 /**
  * A subject a task is about: `provider` is the plugin that provides `subjects` (World), `id` its id
- * there, `type` its type there when the provider names one (thing, arrangement, happening).
+ * there, `type` its type there when the provider names one (thing, arrangement, event).
  */
 export type About = { provider: string; id: string; name: string; type?: string };
 /** The most subjects one task is about. */
 export const MAX_ABOUT = 50;
 /** The key a subject goes by in OnTrack's fields: its provider and its id there. */
 export const aboutKey = (a: Pick<About, "provider" | "id">) => `${a.provider}:${a.id}`;
+/** What World calls something that happened, from `subjects` 1.6. */
+export const EVENT_TYPE = "event";
+/** Its name before `subjects` 1.6 (World 0.4 and older): read as `event` wherever OnTrack meets it, in answers and in kept tasks. */
+export const OLD_EVENT_TYPE = "happening";
+/** A subject's type as OnTrack keeps it: `happening` is `event`. */
+export const subjectType = (type: string) => (type === OLD_EVENT_TYPE ? EVENT_TYPE : type);
 
 const validAbout = (a: unknown): a is About => {
 	const x = a as About;
@@ -643,7 +649,7 @@ export function setAbout(data: Data, id: number, about: About[], now: number): T
 	const task = findTask(data, id);
 	if (!about.every(validAbout)) fail("That isn't something a task can be about.");
 	const seen = new Set<string>();
-	const next = about.filter((a) => !seen.has(aboutKey(a)) && seen.add(aboutKey(a))).map((a) => ({ provider: a.provider, id: a.id, name: a.name.replace(/\s+/g, " ").trim().slice(0, 200) || `#${a.id}`, ...(a.type && { type: a.type }) }));
+	const next = about.filter((a) => !seen.has(aboutKey(a)) && seen.add(aboutKey(a))).map((a) => ({ provider: a.provider, id: a.id, name: a.name.replace(/\s+/g, " ").trim().slice(0, 200) || `#${a.id}`, ...(a.type && { type: subjectType(a.type) }) }));
 	if (next.length > MAX_ABOUT) fail(`A task can be connected to at most ${MAX_ABOUT} things in World.`);
 	const same = JSON.stringify(next) === JSON.stringify(task.about ?? []);
 	if (next.length) task.about = next;
@@ -1423,9 +1429,10 @@ export function parseData(value: unknown): Data {
 	d.stall = repairStall(d.stall);
 	d.dueSoon = repairDueSoon(d.dueSoon);
 	for (const t of d.tasks) {
-		// What it's about: repaired, not refused (a damaged entry goes).
+		// What it's about: repaired, not refused (a damaged entry goes). A subject kept as a
+		// `happening` (World before subjects 1.6) is an `event`, saved so with the next change.
 		if (t.about !== undefined) {
-			const kept = Array.isArray(t.about) ? t.about.filter(validAbout).slice(0, MAX_ABOUT) : [];
+			const kept = Array.isArray(t.about) ? t.about.filter(validAbout).slice(0, MAX_ABOUT).map((a) => (a.type === OLD_EVENT_TYPE ? { ...a, type: EVENT_TYPE } : a)) : [];
 			if (kept.length) t.about = kept;
 			else delete t.about;
 		}

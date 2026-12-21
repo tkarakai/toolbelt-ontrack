@@ -10,7 +10,7 @@
 // service's index in step after every save and adds what a search means to the Tasks screen.
 import { HUES, InvalidInput as Refusal, PERSON, ServiceCallError, type Context, type EventInfo, type Hue, type PluginDefinition, type TagValue, type View as SdkView } from "@toolbelt/sdk";
 import { bind, bindSubjects, recordsAbout, targetOf, ui } from "./declared";
-import { aboutAnswer, canUse, createParams, subjects, SUBJECTS, taskChanges, TASKS, type Subject } from "./subjects";
+import { aboutAnswer, canUse, createParams, recordMethod, subjects, SUBJECTS, taskChanges, TASKS, type Subject } from "./subjects";
 import * as display from "./display";
 import * as life from "./lifecycle";
 import { meaning, SERVICE } from "./meaning";
@@ -974,7 +974,7 @@ else if (p.field === "related") {
 
 	/**
 	 * What the caller's subjects are, for `tasks.create`: as the subjects catalog holds them, else
-	 * as the caller's `subjects.get` answers (a happening the catalog didn't take, one just made).
+	 * as the caller's `subjects.get` answers (an event the catalog didn't take, one just made).
 	 */
 	async function namedSubjects(caller: string, ids: string[], c: Context): Promise<model.About[]> {
 		const known = new Map(ids.flatMap((id) => (about.subject(caller, id) ? [[id, about.subject(caller, id)!] as const] : [])));
@@ -988,7 +988,7 @@ else if (p.field === "related") {
 			}
 		return ids.map((id) => {
 			const s = known.get(id);
-			const type = typeof s?.type === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(s.type) ? s.type : undefined;
+			const type = typeof s?.type === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(s.type) ? model.subjectType(s.type) : undefined;
 			return { provider: caller, id, name: s?.name ?? `#${id}`, ...(type && { type }) };
 		});
 	}
@@ -1021,16 +1021,20 @@ else if (p.field === "related") {
 		}
 	}
 
-	/** Record what happened: asks the subjects provider to add a happening, today, about the task's subjects there. */
-	async function recordHappening(payload: Record<string, unknown> | undefined, c: Context) {
+	/**
+	 * Record what happened: asks the subjects provider to add an event, today, about the task's
+	 * subjects there: `recordEvent` from subjects 1.6, `recordHappening` from an older World.
+	 */
+	async function recordEvent(payload: Record<string, unknown> | undefined, c: Context) {
 		const task = data.tasks.find((x) => x.id === rowTask(payload as never));
 		const provider = about.provider();
+		const state = c.services.state(SUBJECTS);
 		if (!task) throw new Refusal("That task no longer exists.");
-		if (!provider || !canUse(c, SUBJECTS)) throw new Refusal("World can't be reached: allow OnTrack to use it in Settings → Plugins → Services.");
+		if (!provider || !canUse(c, SUBJECTS) || state.state !== "available") throw new Refusal("World can't be reached: allow OnTrack to use it in Settings → Plugins → Services.");
 		const ids = (task.about ?? []).filter((a) => a.provider === provider.id && recordsAbout(a)).map((a) => a.id);
 		if (!ids.length) throw new Refusal(`It isn't about anything in ${provider.name}.`);
 		try {
-			await c.services.call(SUBJECTS, "recordHappening", { title: task.name, subjects: ids, notes: `From OnTrack #${task.id}.` });
+			await c.services.call(SUBJECTS, recordMethod(state.provider.api), { title: task.name, subjects: ids, notes: `From OnTrack #${task.id}.` });
 		} catch (e) {
 			if (!(e instanceof ServiceCallError)) throw e;
 			throw new Refusal(e.code === "invalid" ? e.message : `${provider.name} didn't record it (${e.code}).`);
@@ -1071,7 +1075,7 @@ else if (p.field === "related") {
 		},
 		// World says when its people and things change (`services.changes`, subjects 1.3): the
 		// catalog is asked for again, even after OnTrack's own Record what happened, whose new
-		// happening it doesn't hold yet. Coming into view asks again too, for hosts and Worlds that
+		// event it doesn't hold yet. Coming into view asks again too, for hosts and Worlds that
 		// don't say.
 		onServiceChange(service, _change, c) {
 			if (service === SUBJECTS) return about.changed(c);
@@ -1169,7 +1173,7 @@ else if (p.field === "related") {
 		},
 		onEvent(surface, name, payload, c, ev) {
 			// Nothing of OnTrack's changes: it asks World to record what happened.
-			if (name === "record-happening") return recordHappening(payload, c);
+			if (name === "record-event") return recordEvent(payload, c);
 			// Work on a copy so a rejected change leaves the data exactly as it was.
 			const before = structuredClone(data);
 			const offered = undo;

@@ -172,11 +172,11 @@ grouping (or the task, following its parent, is in a different state from its gr
 
 With the [World](https://github.com/tkarakai/toolbelt-world) plugin installed and allowed, a task
 can say what in World it's about: **World connection** in the drawer and in New task picks the type
-first (a person or thing, an arrangement, a happening), then which one, as Labels do, and takes
+first (a person or thing, an arrangement, an event), then which one, as Labels do, and takes
 several of each (*Renew Car insurance* connected to the Car insurance arrangement and Blue
-hatchback). **Record what happened** then adds it to World's Happenings, today, about the same people
+hatchback). **Record what happened** then adds it to World's Events, today, about the same people
 and things and arrangements. World, allowed to use OnTrack's tasks, lists the open tasks about a
-person or thing, an arrangement or a happening in its drawer and can make one here, in To do. Allow
+person or thing, an arrangement or an event in its drawer and can make one here, in To do. Allow
 each in Settings → Plugins, under Services (ToolBelt 0.41.0 or newer). Something added in World can
 be picked at once with ToolBelt 0.47 and a World that says when its subjects change, and otherwise
 once you come back to OnTrack. With ToolBelt 0.47, World also hears at once when a task about its
