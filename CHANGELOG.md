@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.49.0 — 2026-12-22
 - **A relation type's dialog shows how it reads, first.** New and Edit relation type start with a tinted box holding the example sentences ("#23 Child of #12 (its Parent)") and its limits, which change as you fill in the fields below. It was the dialog's last section.
 
 ## 0.48.1 — 2026-12-21
