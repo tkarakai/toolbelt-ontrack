@@ -512,12 +512,12 @@ task; it reaches agents with the holding side's key and shows in Settings. `one`
 at most (reading the same both ways, `one` pairs tasks up). `relate` refuses one more over a
 limit from either side, naming the one there (`partnersOf`), and never replaces it.
 
-The relation type dialog (`relationTypeDialog`, its draft `RelationTypeDraft`) is one sentence
-per task, top to bottom: the `relationType` form (name, To how many, Called on this task, When to
+The relation type dialog (`relationTypeDialog`, its draft `RelationTypeDraft`) starts with what
+the type will read like (`relationTypeExample`, Markdown) in a tinted box (the card
+`relationType-example`, How it reads, tone `info`, `boxed`), which changes as the fields below
+are filled in. Then one sentence per task, top to bottom: the `relationType` form (name, To how many, Called on this task, When to
 use, Reads the same both ways) and `relationType-other` (Relates back as, To how many, Called on
-the other task), left out while it reads the same both ways; then what it will read like
-(`relationTypeExample`, Markdown) in a titled card, How it reads, which ToolBelt 0.38 draws as
-a dialog section (a box before). A built-in type's counts and the switch aren't drawn (fact
+the other task), left out while it reads the same both ways. A built-in type's counts and the switch aren't drawn (fact
 `builtIn`); a line says its limits instead. Tightening a limit tasks are over
 (`relationConflicts`) adds a `relationType-keep` form, titled Over the new limit, one select per task over it (`agent:
 false`), whose choice is the relation it keeps (the first, unchosen), and Save becomes *Save and

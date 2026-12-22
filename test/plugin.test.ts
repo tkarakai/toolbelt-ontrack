@@ -2186,7 +2186,9 @@ test("a relation type is edited as a sentence from each task; tightening a limit
 	await field("relationType", "called", "Original");
 	await field("relationType-other", "inverse", "Duplicated by");
 	await field("relationType-other", "inverseCalled", "Duplicates");
-	expect(form("relationType-example")).toMatchObject({ type: "card", title: "How it reads" });
+	// How it reads comes first, in a tinted box, before the fields that make it.
+	expect(form("relationType-example")).toMatchObject({ type: "card", title: "How it reads", tone: "info", boxed: true });
+	expect(dialog().children.map((n: any) => n.id)).toEqual(["relationType-example", "relationType", "relationType-other"]);
 	expect(form("relationType-example").children[0].text).toBe("**#23** Duplicate of **#12** (its Original)\n\n**#12** Duplicated by **#23**, **#24** (its Duplicates)\n\nDuplicate of: one task at most.");
 	// Reading the same both ways leaves out the other task's sentence.
 	await field("relationType", "both", true);
