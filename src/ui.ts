@@ -2780,6 +2780,9 @@ function relationTypeDialog(data: Data, dialog: Extract<Dialog, { kind: "relatio
 		submit: { label: removed ? `Save and remove ${plural(removed, "relation")}` : "Save" },
 		children: [
 			...error(dialog.error),
+			// What the type will read like, first and apart from the fields, in a tinted box: the
+			// sentences the fields below make, changing as they're filled in.
+			{ type: "card", id: "relationType-example", title: "How it reads", tone: "info", boxed: true, children: [{ type: "markdown", text: relationTypeExample(d) }] },
 			ui.form("relationType", {
 				facts,
 				title: "This task",
@@ -2809,8 +2812,6 @@ function relationTypeDialog(data: Data, dialog: Extract<Dialog, { kind: "relatio
 						}),
 					]),
 			...(builtIn ? [{ type: "text" as const, text: `Built in: ${relationLimits({ ...names, one: builtIn.one, inverseOne: builtIn.inverseOne })}. Its names can change, not its limits.` }] : []),
-			// A section of its own (a titled card: a dialog section on ToolBelt 0.38, a box before).
-			{ type: "card", id: "relationType-example", title: "How it reads", children: [{ type: "markdown", text: relationTypeExample(d) }] },
 			...(conflicts.length
 				? [
 						{

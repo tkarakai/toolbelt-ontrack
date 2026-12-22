@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **A relation type's dialog shows how it reads, first.** New and Edit relation type start with a tinted box holding the example sentences ("#23 Child of #12 (its Parent)") and its limits, which change as you fill in the fields below. It was the dialog's last section.
 
 ## 0.48.1 — 2026-12-21
 - **Overdue shows red on a phone too.** Where the Due column moves to the task's second line, an overdue date keeps its red (*Due Dec 26 · overdue*), as in the column. *· overdue* stays, so it reads without color and to a screen reader. Needs ToolBelt 0.51 or newer; older ToolBelts write that line uncolored.
