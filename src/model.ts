@@ -320,6 +320,16 @@ export type Task = {
 	series?: Occurrence;
 	sessions: Session[];
 	/**
+	 * Started while something it needs was still open: it stays in Working on instead of waiting
+	 * under that task, until it moves or gets another need. Optional (no schema change).
+	 */
+	anyway?: true;
+	/**
+	 * Epoch ms since when it waits, in Working on, for something it needs (`syncHeld` in
+	 * lifecycle.ts): its work session is stopped and it doesn't stall. Optional (no schema change).
+	 */
+	held?: number;
+	/**
 	 * What it's about (World connection): subjects of the `subjects` service (World's people and
 	 * things, arrangements and events), each by its provider's plugin id, the provider's id for
 	 * it, its type there and its name when last seen. Absent when none. `type` is optional (no
@@ -1039,6 +1049,12 @@ export function relate(data: Data, from: number, type: string, to: number, inver
 		if (wouldCycle(data, holder.id, target.id)) fail(`That would make a task its own ancestor: #${target.id} ${target.name} is under #${holder.id} ${holder.name}.`);
 		noNestedRepeats(data, holder.id, target.id);
 	}
+	if (type === "blocks") {
+		const chain = needsPath(data, holder.id, target.id);
+		if (chain) fail(`That would make a loop, where none could come first: ${[target.id, ...chain].map((id) => `#${id}`).join(" needs ")}.`);
+		// Another need: having started it anyway was about the ones it had.
+		delete target.anyway;
+	}
 	holder.relations.push({ task: target.id, type });
 	holder.updated = target.updated = now;
 	// A new subtask is work on its parent.
@@ -1111,6 +1127,9 @@ export function forReading(data: Data): Data {
 	return data;
 }
 
+/** Whether `data` is a read-only copy (`forReading`), which lookups may be kept for. */
+export const isReading = (data: Data) => indexes.has(data);
+
 /** The task with this id, if it still exists. */
 export const taskById = (data: Data, id: number): Task | undefined => indexes.get(data)?.byId.get(id) ?? data.tasks.find((t) => t.id === id);
 
@@ -1182,6 +1201,48 @@ export function setParent(data: Data, id: number, parent: number | null, now: nu
 		const t = data.tasks.find((x) => x.id === other);
 		if (t) t.updated = now;
 	}
+}
+
+/** How task `from` comes to need `to`, as the chain of ids from one to the other; undefined when it doesn't. */
+function needsPath(data: Data, from: number, to: number): number[] | undefined {
+	const needs = neededBy(data);
+	const seen = new Set<number>();
+	const walk = (id: number): number[] | undefined => {
+		if (id === to) return [id];
+		if (seen.has(id)) return undefined;
+		seen.add(id);
+		for (const n of needs.get(id) ?? []) {
+			const rest = walk(n);
+			if (rest) return [id, ...rest];
+		}
+		return undefined;
+	};
+	return walk(from);
+}
+
+/** Task → the tasks it needs, settled ones too. */
+function neededBy(data: Data): Map<number, number[]> {
+	const out = new Map<number, number[]>();
+	for (const t of data.tasks) for (const r of t.relations) if (r.type === "blocks") out.set(r.task, [...(out.get(r.task) ?? []), t.id]);
+	return out;
+}
+
+/**
+ * Tasks further along `id`'s needs: everything it needs, directly or not, or with `inverse`
+ * everything that needs it. Relating one of them the other way round would make a loop.
+ */
+export function needsLineage(data: Data, id: number, inverse: boolean): Set<number> {
+	const needs = inverse ? new Map(data.tasks.map((t) => [t.id, t.relations.filter((r) => r.type === "blocks").map((r) => r.task)])) : neededBy(data);
+	const out = new Set<number>();
+	const walk = (at: number) => {
+		for (const n of needs.get(at) ?? [])
+			if (!out.has(n)) {
+				out.add(n);
+				walk(n);
+			}
+	};
+	walk(id);
+	return out;
 }
 
 function wouldCycle(data: Data, child: number, parent: number) {

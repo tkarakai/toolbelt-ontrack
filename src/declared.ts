@@ -274,7 +274,7 @@ export const waitingOn = (data: Pick<Data, "tasks"> | undefined) => [...new Set(
 /** What a task's actions depend on beyond itself (`taskOffers` in ui.ts). */
 export type Offers = { settleStop?: boolean; scheduleForItsTime?: boolean; freesDate?: boolean };
 /** Where a row stands in its group's tree, and what its drawer's fields depend on. */
-export type RowExtras = { canIndent?: boolean; canOutdent?: boolean; warns?: boolean; repeats?: boolean; scheduled?: boolean; appears?: boolean; subjects?: boolean; recordable?: boolean; worldLinks?: boolean };
+export type RowExtras = { canIndent?: boolean; canOutdent?: boolean; warns?: boolean; repeats?: boolean; scheduled?: boolean; appears?: boolean; subjects?: boolean; recordable?: boolean; worldLinks?: boolean; needs?: boolean; waiting?: boolean };
 /** What a task's drawer holds, which its drawer's actions depend on (`drawerFacts` in ui.ts). */
 export type DrawerFacts = { linked?: boolean; nextPlanned?: boolean; seriesCut?: boolean; seriesWhole?: boolean };
 
@@ -300,6 +300,8 @@ export function taskFacts(task: Task, stallOn: boolean, offers: Offers = {}, ext
 		subjects: !!extras.subjects,
 		recordable: !!extras.recordable,
 		worldLinks: !!extras.worldLinks,
+		needs: !!extras.needs,
+		waiting: !!extras.waiting,
 		linked: !!drawer.linked,
 		nextPlanned: !!drawer.nextPlanned,
 		seriesCut: !!drawer.seriesCut,
@@ -353,6 +355,8 @@ export const ui = declarePlugin({
 						subjects: { describe: "Its World connection field shows: the person's people and things, arrangements and events (World) can be chosen, or it's connected to some." },
 						recordable: { describe: "It's connected to some of the person's people and things or arrangements, and World can be reached to record what happened." },
 						worldLinks: { describe: "Its drawer's Follows World section lists a World subject it's connected to." },
+						needs: { describe: "It needs a task that isn't settled yet." },
+						waiting: { describe: "It waits on a task it needs, so it shows under that task instead of in its own section." },
 						// What its drawer holds: the drawer's actions are on these parts.
 						linked: { describe: "It has relations or is in a series." },
 						nextPlanned: { label: "its series' next occurrence is planned" },
@@ -418,10 +422,12 @@ export const ui = declarePlugin({
 		"follow-link": { ...view("Opens how the task follows the newest World subject it's connected to."), agent: false, label: "How it follows World…", on: ROWS, when: { worldLinks: true }, icon: "link-2", key: "l", group: "edit" },
 		"mark-unread": { ...write(), label: "Mark unread", on: ROWS, when: { ...OPEN, state: UNSETTLED, unread: false }, icon: "mail", key: "u", group: "edit" },
 		"mark-read": { ...write(), label: "Mark read", on: ROWS, when: { ...OPEN, state: UNSETTLED, unread: true }, icon: "mail-open", key: "u", group: "edit" },
+		// Its `targets` are the open tasks it needs, when there are several; `inline`, so its key asks which one. An agent reads a row by its id.
+		"go-to-need": { ...view(), agent: false, label: "Go to needed task", on: ROWS, when: { needs: true }, icon: "corner-left-up", key: "g", inline: true, group: "edit" },
 		indent: { ...write("Makes the task a subtask of the task above it."), label: "Make it a subtask", on: ROWS, when: { canIndent: true }, icon: "indent-increase", key: "alt+right", group: "order" },
 		outdent: { ...write("Moves a subtask out a level."), label: "Move out a level", on: ROWS, when: { canOutdent: true }, icon: "indent-decrease", key: "alt+left", group: "order" },
-		up: { ...write(), label: "Move up", on: ROWS, when: { ...OPEN, state: ["inbox", "todo", "working"] }, icon: "arrow-up", key: "alt+up", group: "order" },
-		down: { ...write(), label: "Move down", on: ROWS, when: { ...OPEN, state: ["inbox", "todo", "working"] }, icon: "arrow-down", key: "alt+down", group: "order" },
+		up: { ...write(), label: "Move up", on: ROWS, when: { ...OPEN, state: ["inbox", "todo", "working"], waiting: false }, icon: "arrow-up", key: "alt+up", group: "order" },
+		down: { ...write(), label: "Move down", on: ROWS, when: { ...OPEN, state: ["inbox", "todo", "working"], waiting: false }, icon: "arrow-down", key: "alt+down", group: "order" },
 		archive: { ...revertible(write()), label: "Archive", on: ROWS, when: OPEN, icon: "archive", key: "a", group: "other" },
 		unarchive: { ...revertible(write()), label: "Unarchive", on: ROWS, when: { archived: true }, icon: "archive-restore", key: "a", group: "other", swipe: "leading" },
 		// Reaches World through the subjects service: what happened goes in its Events.

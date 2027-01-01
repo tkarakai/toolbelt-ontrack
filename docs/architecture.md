@@ -383,6 +383,29 @@ top parent's group (`groupTasks` reads that task's values). Parents carry a `set
 offers Undo. A `reorder` whose `before` is a context row (`c<task>@<group>`) lands where that row
 shows: before the first task in the section under it (`placeBefore`).
 
+### Waiting on needed tasks
+
+`src/waiting.ts` (pure) works out who waits on whom from the built-in Needs relation (`blocks`,
+held by the needed task): `waitingIn(data)` gives each task's open `needs`, what each task `holds`
+up, the `looped` ones and which tasks `waits` (To do and Working on, held up, not started
+`anyway`). It's cached for read-only copies (`forReading`). A need on one's own subtask holds
+nothing up. No state changes: `arrange` splits what a view shows into `own` (grouped as usual) and
+`under`, and `waitingRows` in `src/ui.ts` draws the latter as context rows: a line `n<task>@<path>`
+(standing for the needed task) holding copies `c<task>@<path>`, the path being the needed tasks'
+ids from the top, so what's open stays open as tasks move. A search adds `?` to line ids, to open
+them without touching the person's choice. `WAITING_LAYERS` bounds the depth; if a list would get
+too many copies, nothing moves. `contextSelect` is therefore always on.
+
+`relate` refuses a loop of needs (`needsPath`), and the Related picker dims what would make one
+(`needsLineage`). Loops in older data keep their own rows. Two optional task fields, no schema
+change: `anyway` (set by a move into Working on with an open need, cleared by any move or another
+need) and `held` (since when it waits in Working on). `syncHeld`, run on every save and tick, sets
+`held` and ends the work session, and on release starts a session and touches the task, so time
+waiting neither counts as work nor stalls it. `move` (⌥↑/⌥↓) passes over waiting tasks.
+
+`go-to-need` (G) selects an open need with `navigate`: its own row, else its first copy (`shownRow`).
+Its `targets` are left out with a single need, as the host asks even about one.
+
 ### Filters and grouping
 
 The toolbar's filter row is `{id, group, selected}` for `workflow-state` (the Workflow filter), `due` and `label:<id>`, in

@@ -48,7 +48,8 @@ Within the project:
 - **Someone else's:** any other Assignee, the person's name included. Don't start, change or
   update them; mention them only if the person asks.
 - **Waiting on other tasks:** a task whose relations list Needs with a task that isn't settled
-  yet isn't ready: leave it, unless the person says otherwise.
+  yet isn't ready: leave it, unless the person says otherwise. In the list such a task has a
+  *Needs #12* pill and shows under that task, marked as context.
 
 ## Commands
 

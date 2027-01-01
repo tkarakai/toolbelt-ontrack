@@ -16,6 +16,7 @@ import { aboutAnswer, canUse, createParams, recordMethod, subjects, SUBJECTS, ta
 import * as display from "./display";
 import { dayOf, momentText, preferences, usePreferencesOf, weekdayAt } from "./formats";
 import * as life from "./lifecycle";
+import { waitingIn } from "./waiting";
 import { meaning, SERVICE } from "./meaning";
 import * as model from "./model";
 import { InvalidInput, type Data } from "./model";
@@ -72,6 +73,8 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 	let followedDay = dayOf(now());
 	/** Every change is saved at once; the index follows it a moment later, and consumers of `tasks` hear of it at once. */
 	const save = (d: Data) => {
+		// Tasks that began or stopped waiting on what they need, whatever changed it.
+		life.syncHeld(d, now());
 		store(d);
 		index.changed();
 		changes.saved(d, context);
@@ -907,7 +910,18 @@ else if (p.field === "related") {
 			}
 			case "go-to-task": {
 				const task = model.findTask(data, Number(p?.id));
-				if (!c.navigate("tasks", { select: String(task.id) })) throw new InvalidInput(`Find #${task.id} in the list.`);
+				// Waiting on what it needs, it shows only under that.
+				if (!c.navigate("tasks", { select: shownRow(ev.view, task.id, t) ?? String(task.id) })) throw new InvalidInput(`Find #${task.id} in the list.`);
+				return false;
+			}
+			// To an open task this one needs; the row's menu asks which when there are several.
+			case "go-to-need": {
+				const target = p?.target === undefined ? waitingIn(data).needs.get(rowId())?.[0]?.id : Number(p.target);
+				if (target === undefined) throw new InvalidInput("Everything it needs is settled.");
+				const task = model.findTask(data, target);
+				const row = shownRow(ev.view, task.id, t);
+				if (!row) throw new InvalidInput(`#${task.id} is hidden by the search or filters.`);
+				if (!c.navigate("tasks", { select: row })) throw new InvalidInput(`Find #${task.id} in the list.`);
 				return false;
 			}
 			case "open-task": {
@@ -1000,7 +1014,7 @@ else if (p.field === "related") {
 						answer = { task: task.id };
 						setDialog(undefined);
 						// Started from a task's Related picker: that task stays selected, now showing the relation.
-						if (start.from === undefined || !data.tasks.some((x) => x.id === start.from)) c.navigate("tasks", { select: String(task.id) });
+						if (start.from === undefined || !data.tasks.some((x) => x.id === start.from)) c.navigate("tasks", { select: shownRow(ev.view, task.id, t) ?? String(task.id) });
 						// Its starting state: Scheduled and Watching ask when, in their dialog, on the new task.
 						// Scheduling a task as you create it is planning it: it comes back to To do.
 						if (start.state === "snoozed") setDialog(snoozeDialog(task, t, "todo"));
