@@ -561,7 +561,7 @@ export const updateDraft = (u: Update, closeAfter?: boolean): UpdateDraft => ({ 
  * `createRelated`: the host offers a `tags` field's `create` (`ui.tag-create`), so the drawer's
  * Related picker can start a new related task.
  */
-export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[]; /** Settled and archived tasks shown past the most recent `SETTLED_SHOWN` (Older's button). */ older?: number; /** What Find by meaning offers for the search (meaning.ts). */ meaning?: Meaning; /** Whether the Related pickers ask Find by meaning too (`ui.tag-search`). */ meaningSearch?: boolean; /** Whether group headers add a task to their group (`ui.group-add`). */ groupAdd?: boolean };
+export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[]; /** Settled and archived tasks shown past the most recent `SETTLED_SHOWN` (Older's button). */ older?: number; /** What Find by meaning offers for the search (meaning.ts). */ meaning?: Meaning; /** Whether the Related pickers ask Find by meaning too (`ui.tag-search`). */ meaningSearch?: boolean; /** Whether group headers add a task to their group (`ui.group-add`). */ groupAdd?: boolean; /** Whether pills naming needed tasks go to them (`ui.cell-tag-open`). */ needLinks?: boolean };
 
 /**
  * The Watch dialog's fields as shown: who it waits on, a `repeat` choice (see `REPEATS`) and the
@@ -650,10 +650,10 @@ const OUTCOME_TAGS: Record<NonNullable<Task["outcome"]>, Tag> = {
  * group already says (a task following its parent may differ from its group, and then says so).
  * `always`: the state shows regardless (a context row, which is elsewhere because of it).
  */
-function rowTags(data: Data, task: Task, says: Map<string, string>, now: number, always = false, needed?: number): Tag[] {
+function rowTags(data: Data, task: Task, says: Map<string, string>, now: number, always = false, needed?: number, links = false): Tag[] {
 	const state = always || says.get(STATUS) !== statusOf(task) ? [stateTag(task)] : statusOf(task) === "settled" && task.outcome ? [OUTCOME_TAGS[task.outcome]] : [];
 	const said = (label: Label) => says.get(`label:${label.id}`) === valueOf(data, `label:${label.id}`, task, now);
-	return [...state, ...needTags(data, task, needed), ...tags(data, task, data.labels.filter((l) => !said(l)))];
+	return [...state, ...needTags(data, task, needed, links), ...tags(data, task, data.labels.filter((l) => !said(l)))];
 }
 
 /** How many needed tasks a row names, besides the one it's under; the rest are a count. */
@@ -663,8 +663,9 @@ const NEEDS_NAMED = 2;
  * The open tasks a task needs, as pills: "Needs #12", "#40". On a copy under one of them
  * (`needed`) that one comes first, then the others, which the row isn't under: "Needs #12", "Also
  * needs #40", "#44". Each of those carries its state's icon, which often says why it isn't done.
+ * With `links` they go to their task when pressed, "also needs" standing before them as words.
  */
-function needTags(data: Data, task: Task, needed?: number): Tag[] {
+function needTags(data: Data, task: Task, needed: number | undefined, links: boolean): Tag[] {
 	const w = waitingIn(data);
 	const all = w.needs.get(task.id);
 	const kind = data.relationTypes.find((t) => t.id === "blocks");
@@ -673,11 +674,12 @@ function needTags(data: Data, task: Task, needed?: number): Tag[] {
 	const others = all.filter((n) => n.id !== needed);
 	const named = others.slice(0, NEEDS_NAMED);
 	const more = others.slice(NEEDS_NAMED);
-	const lead = needed === undefined ? word : `Also ${word.charAt(0).toLowerCase()}${word.slice(1)}`;
+	const also = `also ${word.charAt(0).toLowerCase()}${word.slice(1)}`;
+	const lead = needed === undefined ? `${word} ` : links ? "" : `A${also.slice(1)} `;
 	const tip = (n: Task) => `${word}: #${n.id} ${n.name} (${STATUS_LABELS[n.state]})`;
 	return [
 		...(needed === undefined ? [] : [{ text: `${word} #${needed}`, tooltip: `${word}: ${taskName(data, needed)}` }]),
-		...named.map((n, i) => ({ text: i ? `#${n.id}` : `${lead} #${n.id}`, icon: STATE_ICONS[n.state], tooltip: tip(n) })),
+		...named.map((n, i) => ({ text: i ? `#${n.id}` : `${lead}#${n.id}`, icon: STATE_ICONS[n.state], tooltip: tip(n), ...(links && { value: String(n.id), ...(!i && needed !== undefined && { lead: also }) }) })),
 		...(more.length ? [{ text: `+${more.length}`, tooltip: more.map(tip).join("\n") }] : []),
 		...(w.looped.has(task.id) ? [{ text: "In a loop", color: "warning" as const, icon: "refresh-cw-off", tooltip: "What it needs comes round to needing it, so none of them can come first. Remove one of those relations." }] : []),
 	];
@@ -1045,7 +1047,7 @@ function rowSub(task: Task, now: number): string | undefined {
  * eye mark, and an archived one, wherever it shows, an archive mark and dimmed text.
  */
 function taskRow(data: Data, task: Task, now: number, po: PaneOptions, group?: string, tree?: RowTree, says: Map<string, string> = groupSays(group)): Row {
-	const pills = rowTags(data, task, says, now, false, tree?.needed);
+	const pills = rowTags(data, task, says, now, false, tree?.needed, po.needLinks);
 	// What Go to needed task asks about, when it needs several: on a copy, the others (the one it's
 	// under is right above). With one it just goes there (the host asks even about a single target).
 	const all = waitingIn(data).needs.get(task.id);
@@ -1185,7 +1187,7 @@ function treeRows(data: Data, nodes: TreeNode[], group: string | undefined, now:
 			...real,
 			id: `c${n.task.id}@${group ?? ""}`,
 			context: String(n.task.id),
-			cells: { ...real.cells, name: { ...(real.cells.name as Exclude<Cell, string | number | null>), tags: [...rowTags(data, n.task, says, now, true), ...kidsTag(data, n.task)] } },
+			cells: { ...real.cells, name: { ...(real.cells.name as Exclude<Cell, string | number | null>), tags: [...rowTags(data, n.task, says, now, true, undefined, po.needLinks), ...kidsTag(data, n.task)] } },
 			children,
 			open: true,
 		};
@@ -1825,7 +1827,7 @@ export const NEW_RELATED: Action = { id: "new-related", label: "New task", icon:
  * What the drawer adds for the viewer: New task under the Related picker (`ui.tag-create`), the
  * History section (`ui.history`), and the whole series where they chose Show all.
  */
-export type PaneOptions = { createRelated?: boolean; history?: boolean; allSeries?: ReadonlySet<number> };
+export type PaneOptions = { /** Pills naming needed tasks are links. */ needLinks?: boolean; createRelated?: boolean; history?: boolean; allSeries?: ReadonlySet<number> };
 
 /** A task's whole drawer, as the viewer's options have it (`taskPane` with what they add). */
 export function drawerFor(data: Data, task: Task, now: number, po: PaneOptions = {}, facts?: Facts): Node[] {
@@ -1976,7 +1978,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 	const waiting: WaitingView = { under, searching };
 	const { sections, groupOf } = groupTasks(data, own, now, LOOKS, placement(data, own, mode));
 	let rows: Row[];
-	const po: PaneOptions = { createRelated: view.createRelated, history: view.history, ...(view.allSeries?.length && { allSeries: new Set(view.allSeries) }) };
+	const po: PaneOptions = { needLinks: view.needLinks, createRelated: view.createRelated, history: view.history, ...(view.allSeries?.length && { allSeries: new Set(view.allSeries) }) };
 	if (mode === "off")
 		rows = own.map((t) => {
 			const group = groupOf.get(t.id);
@@ -2017,6 +2019,7 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 				appearance: "document",
 				...(sections.length && { sections, reorder: true }),
 				// A + on each group's header: New task with the group's values (`new-task-in`).
+				...(view.needLinks && { tagOpen: ui.action("open-need") }),
 				...(sections.length && view.groupAdd && { groupAdd: ui.action("new-task-in") }),
 				...(tail.length && { sections: [...sections, ...tail] }),
 				...(mode !== "off" && { reorder: true, reorderOnto: "Make it a subtask" }),

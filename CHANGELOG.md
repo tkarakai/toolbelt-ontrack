@@ -2,7 +2,7 @@
 
 ## Unreleased
 - **Tasks that wait on another show under it.** A task in To do or Working on that needs one not settled yet leaves its section and shows under each task it needs, behind a *Needed for 2 tasks* line, closed until you open it. So To do and Working on list what you can do now. The line says when something under it is overdue or due soon, and opens two layers deep; the drawer has the rest. Once what it needs is settled, the task is back in its section, *Ready*. The task itself doesn't change: start it anyway (P) and it stays in Working on. Inbox, Stalled, Scheduled and Watching tasks keep their own row as well.
-- A row names the open tasks it needs in pills: *Needs #12*, then *Also needs #40* with that task's state icon. **Go to needed task** (G) goes to it, asking which when there are several; Back returns.
+- A row names the open tasks it needs in pills: *Needs #12*, then *Also needs #40* with that task's state icon. **Go to needed task** (G) goes to it, asking which when there are several; on a computer, Back returns. With ToolBelt 0.58 or newer, the pills themselves go there: *Needs #12*, *also needs* #40.
 - While a task you're working on waits for what it needs, its working time stops and it doesn't stall. It goes on once it's free.
 - Needs can't go round in a loop any more: a relation that would make one is refused, naming the tasks. Tasks already in a loop keep their own rows, marked *In a loop*.
 

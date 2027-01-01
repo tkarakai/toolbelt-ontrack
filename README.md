@@ -284,7 +284,7 @@ To do
 - Two layers show in the list. What waits further on is in the drawer's Needed for section.
 - Pills name what it needs: first the task it's under, then the others with their state's icon.
   **Go to needed task** (**G**, or the ⋯ menu) goes there, asking which when there are several;
-  Back (⌘[) returns.
+  Back (⌘[) returns. With ToolBelt 0.58 or newer, clicking or tapping a pill goes to its task too.
 - Its state doesn't change. When the last task it needs is settled it's back in its section, unread:
   `Ready: #12 is settled, nothing it needs is open`. Archiving what it needs frees it too.
 - **Start working on it** (P) works all the same: it then stays in Working on (and under what it

@@ -404,7 +404,9 @@ need) and `held` (since when it waits in Working on). `syncHeld`, run on every s
 waiting neither counts as work nor stalls it. `move` (⌥↑/⌥↓) passes over waiting tasks.
 
 `go-to-need` (G) selects an open need with `navigate`: its own row, else its first copy (`shownRow`).
-Its `targets` are left out with a single need, as the host asks even about one.
+Its `targets` are left out with a single need, as the host asks even about one. With the optional
+`ui.cell-tag-open`, the pills do the same: the table's `tagOpen` is `open-need`, each pill's `value`
+its task, and "also needs" their `lead` instead of part of the first one's text.
 
 ### Filters and grouping
 
