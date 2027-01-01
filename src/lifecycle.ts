@@ -6,6 +6,7 @@
 // sending the agent a message, Done for now is the agent finishing its turn. Time and relations
 // mark tasks unread, and only a hidden task moves when time comes, to its home: To do once you
 // accepted it, else the Inbox. Time stalls a task left untouched; nothing settles a task but you.
+import { waitingIn } from "./waiting";
 import { describeRecurrence, isRecurrence, type Recurrence } from "@toolbelt/sdk";
 import { dayOf, firstDayOfWeek, fullDate, timeOf, timeOfDay } from "./formats";
 import { ME, addTask, addUpdate, CADENCE_UNITS, copiedLabels, MAX_STALL_MINUTES, deleteTask as dropTask, descendantsOf, dueAt, findTask, InvalidInput, parentOf, repeatingIn, ruleDateAfter, shiftDate, type Cadence, type Data, type Order, type Series, type StallSettings, type Task, type TaskState, type Watch } from "./model";
@@ -84,7 +85,7 @@ export function timeBy(task: Task, now: number): Map<string, number> {
 }
 
 /** When the current work session started, while the task is being worked on. */
-export const workingSince = (task: Task) => (task.state === "working" ? task.sessions.at(-1)?.start : undefined);
+export const workingSince = (task: Task) => (task.state === "working" && task.held === undefined ? task.sessions.at(-1)?.start : undefined);
 
 // ── unread ──────────────────────────────────────────────────────────────
 
@@ -200,6 +201,8 @@ export function transition(data: Data, id: number, to: TaskState, opts: Transiti
 	const from = task.state;
 	// Why it came back holds until it moves again.
 	delete task.cameBack;
+	delete task.anyway;
+	delete task.held;
 	endSession(task, now);
 	if (from === "settled") delete task.settledAt;
 	// How it ended goes with Settled; a link's policy sets it again after settling it so.
@@ -216,6 +219,8 @@ export function transition(data: Data, id: number, to: TaskState, opts: Transiti
 			task.state = "working";
 			task.sessions.push({ start: now, by: opts.by ?? ME });
 			task.touched = now;
+			// Started with something it needs still open: it's being worked on anyway.
+			if (waitingIn(data).needs.has(id)) task.anyway = true;
 			markRead(task);
 			placeAt("working");
 			break;
@@ -361,10 +366,13 @@ export function move(data: Data, id: number, by: -1 | 1, now: number) {
 						: "Settled tasks are ordered by when they were settled.",
 		);
 	const ids = inSection(data, section).map((t) => t.id);
+	// Past the tasks that show under what they need instead of here.
+	const { waits } = waitingIn(data);
 	const i = ids.indexOf(id);
-	const j = i + by;
+	let j = i + by;
+	while (j >= 0 && j < ids.length && waits.has(ids[j]!)) j += by;
 	if (j < 0 || j >= ids.length) return false;
-	[ids[i], ids[j]] = [ids[j]!, ids[i]!];
+	ids.splice(j, 0, ...ids.splice(i, 1));
 	data.order[section] = [...ids, ...data.order[section].filter((x) => !ids.includes(x))];
 	touch(task, now);
 	return true;
@@ -562,7 +570,7 @@ const touchedAt = (task: Task) => task.touched ?? workingSince(task) ?? task.upd
 
 /** When a task you're working on stalls if nobody touches it, while stalling is on. */
 export function stallsAt(data: Data, task: Task): number | undefined {
-	if (!data.stall.on || task.archived || task.state !== "working") return undefined;
+	if (!data.stall.on || task.archived || task.state !== "working" || task.held !== undefined) return undefined;
 	return afterElapsed(touchedAt(task), data.stall.after * MINUTE, data.stall);
 }
 
@@ -570,7 +578,7 @@ export function stallsAt(data: Data, task: Task): number | undefined {
 export const untouched = (data: Data, task: Task, now: number) => elapsed(touchedAt(task), now, data.stall);
 
 /** A task you're working on, untouched long enough to warn about (its row turns amber). */
-export const stallWarning = (data: Data, task: Task, now: number) => data.stall.on && !task.archived && task.state === "working" && untouched(data, task, now) >= data.stall.warnAfter * MINUTE;
+export const stallWarning = (data: Data, task: Task, now: number) => data.stall.on && !task.archived && task.state === "working" && task.held === undefined && untouched(data, task, now) >= data.stall.warnAfter * MINUTE;
 
 /** A length of time, roughly: "less than a minute", "45 minutes", "3 hours", "2 days". */
 export function span(ms: number) {
@@ -611,6 +619,33 @@ export function resumeTouched(data: Data, now: number): number[] {
 			resumed.push(task.id);
 		}
 	return resumed;
+}
+
+// ── waiting ─────────────────────────────────────────────────────────────
+
+/**
+ * Tasks in Working on that wait for something they need (waiting.ts) stop counting: their work
+ * session ends and they don't stall. Once nothing holds them up, work goes on from there, by whoever
+ * worked on it, as if just touched. Returns whether anything changed.
+ */
+export function syncHeld(data: Data, now: number): boolean {
+	const { waits } = waitingIn(data);
+	let changed = false;
+	for (const task of data.tasks) {
+		const held = task.state === "working" && waits.has(task.id);
+		if (held === (task.held !== undefined)) continue;
+		changed = true;
+		if (held) {
+			endSession(task, now);
+			task.held = now;
+		} else {
+			delete task.held;
+			if (task.state !== "working" || task.archived) continue;
+			task.sessions.push({ start: now, by: task.sessions.at(-1)?.by ?? ME });
+			task.touched = now;
+		}
+	}
+	return changed;
 }
 
 // ── settling ────────────────────────────────────────────────────────────
@@ -743,6 +778,8 @@ export function warnsSince(data: Data, from: number, to: number): boolean {
  */
 export function tick(data: Data, now: number): boolean {
 	let changed = resumeTouched(data, now).length > 0;
+	// Before anything stalls: what waits doesn't.
+	if (syncHeld(data, now)) changed = true;
 	for (const task of data.tasks) {
 		if (task.archived || task.state === "settled") continue;
 		const due = task.due && task.dueAnnounced !== task.due && dueAt(task.due) <= now ? task.due : undefined;

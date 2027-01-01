@@ -8,7 +8,8 @@ import type { Meaning } from "./meaning";
 import { facetsLine, facetsText, hasStatus, normalPolicy, OUTCOME_LABELS, policyWords, PRESET_CHOICES, presetChoices, presetOf, STATUS_WORDS } from "./links";
 import { linkSource, NO_CHOICE, seenOf, choosesSubjects, NEW_STATES, subjectsOpen, labelFilterOptions, leadChoices, leadsReadAs, recordable, REPEAT_AT_ONCE, REPEAT_CHOICES, showsAbout, subjectCatalogs, subjectKeys, subjectTags, SUBTASK_OPTIONS, taskFacts, ui, waitingOn, type DrawerFacts, type Offers, type RowExtras } from "./declared";
 export { type Offers } from "./declared";
-import { aboutKey, BUILT_IN_RELATIONS, shiftDate, ME, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
+import { allUnder, arrange, WAITING_LAYERS, waitingIn, type Arranged } from "./waiting";
+import { needsLineage, aboutKey, BUILT_IN_RELATIONS, shiftDate, ME, MAX_STALL_MINUTES, calledFrom, readsBothWays, relationConflicts, takesOne, type RelationType, type RelationTypeInput, childrenOf, colorOf, copiesInto, deletedWith, descendantsOf, forReading, dueAt, labelLosses, isBuiltInRelation, nextValueColor, parentOf, type SeenRelation, type SubtaskMode, relationsOf, shadeOf, taskById, toLocalInput, updatesOf, valueCounts, type Cadence, type Data, type Label, type LabelInput, type LabelType, type Series, type Task, type TaskInput, type Update, type Watch, keptLines, leftOutWhy, MAX_SUBTASKS_AT_ONCE, type SubtaskLine } from "./model";
 
 export type Dialog =
 	| { kind: "task"; id?: number; draft: TaskInput; start?: NewTaskStart; repeat?: RepeatDraft; error?: string }
@@ -364,18 +365,18 @@ function lineage(data: Data, id: number, down: boolean): Set<number> {
 
 /**
  * What a Related key can't take for `task`, with why: what it already holds under that key, and,
- * for Parent and Child, a task that would make a loop (one under it as its parent, one above it
- * as its subtask).
+ * for Parent, Child, Needs and Needed for, a task that would make a loop (one under it as its
+ * parent, one above it as its subtask, one that needs it as its need).
  */
 export function unavailableFor(data: Data, task: Task, key: string): Record<string, string> {
 	// The catalog lists every task, this one too.
 	const out: Record<string, string> = { [relatedValue(task)]: "This task" };
 	const name = (id: number) => taskById(data, id);
 	for (const e of relatedEntries(data, task.id)) if (e.value.key === key && e.value.value) out[e.value.value] = ALREADY[key] ?? "Already related";
-	const loop = key === "parent" ? lineage(data, task.id, true) : key === "~parent" ? lineage(data, task.id, false) : new Set<number>();
+	const loop = key === "parent" ? lineage(data, task.id, true) : key === "~parent" ? lineage(data, task.id, false) : key === "blocks" || key === "~blocks" ? needsLineage(data, task.id, key === "~blocks") : new Set<number>();
 	for (const id of loop) {
 		const t = name(id);
-		if (t && out[relatedValue(t)] === undefined) out[relatedValue(t)] = key === "parent" ? "Under this task: would loop" : "Above this task: would loop";
+		if (t && out[relatedValue(t)] === undefined) out[relatedValue(t)] = key === "parent" ? "Under this task: would loop" : key === "~parent" ? "Above this task: would loop" : key === "blocks" ? "This task needs it: would loop" : "It needs this task: would loop";
 	}
 	// A task whose side of the relation takes one and has it: "Has its Parent".
 	const type = data.relationTypes.find((t) => t.id === key.replace(/^~/, ""));
@@ -649,10 +650,37 @@ const OUTCOME_TAGS: Record<NonNullable<Task["outcome"]>, Tag> = {
  * group already says (a task following its parent may differ from its group, and then says so).
  * `always`: the state shows regardless (a context row, which is elsewhere because of it).
  */
-function rowTags(data: Data, task: Task, says: Map<string, string>, now: number, always = false): Tag[] {
+function rowTags(data: Data, task: Task, says: Map<string, string>, now: number, always = false, needed?: number): Tag[] {
 	const state = always || says.get(STATUS) !== statusOf(task) ? [stateTag(task)] : statusOf(task) === "settled" && task.outcome ? [OUTCOME_TAGS[task.outcome]] : [];
 	const said = (label: Label) => says.get(`label:${label.id}`) === valueOf(data, `label:${label.id}`, task, now);
-	return [...state, ...tags(data, task, data.labels.filter((l) => !said(l)))];
+	return [...state, ...needTags(data, task, needed), ...tags(data, task, data.labels.filter((l) => !said(l)))];
+}
+
+/** How many needed tasks a row names, besides the one it's under; the rest are a count. */
+const NEEDS_NAMED = 2;
+
+/**
+ * The open tasks a task needs, as pills: "Needs #12", "#40". On a copy under one of them
+ * (`needed`) that one comes first, then the others, which the row isn't under: "Needs #12", "Also
+ * needs #40", "#44". Each of those carries its state's icon, which often says why it isn't done.
+ */
+function needTags(data: Data, task: Task, needed?: number): Tag[] {
+	const w = waitingIn(data);
+	const all = w.needs.get(task.id);
+	const kind = data.relationTypes.find((t) => t.id === "blocks");
+	if (!all || !kind) return [];
+	const word = calledFrom(kind, true);
+	const others = all.filter((n) => n.id !== needed);
+	const named = others.slice(0, NEEDS_NAMED);
+	const more = others.slice(NEEDS_NAMED);
+	const lead = needed === undefined ? word : `Also ${word.charAt(0).toLowerCase()}${word.slice(1)}`;
+	const tip = (n: Task) => `${word}: #${n.id} ${n.name} (${STATUS_LABELS[n.state]})`;
+	return [
+		...(needed === undefined ? [] : [{ text: `${word} #${needed}`, tooltip: `${word}: ${taskName(data, needed)}` }]),
+		...named.map((n, i) => ({ text: i ? `#${n.id}` : `${lead} #${n.id}`, icon: STATE_ICONS[n.state], tooltip: tip(n) })),
+		...(more.length ? [{ text: `+${more.length}`, tooltip: more.map(tip).join("\n") }] : []),
+		...(w.looped.has(task.id) ? [{ text: "In a loop", color: "warning" as const, icon: "refresh-cw-off", tooltip: "What it needs comes round to needing it, so none of them can come first. Remove one of those relations." }] : []),
+	];
 }
 
 /** The description's first line as plain text. */
@@ -803,12 +831,12 @@ export const taskOffers = (data: Data, task: Task, now: number): Offers => ({
  * The order a row lists its actions in: P's move first (start, or one step back), then its other
  * moves, then the rest. (The menu's own order and groups are the table's, from the declaration.)
  */
-const ROW_ORDER = ["work", "resume", "done", "unstall", "wake", "unwatch", "reopen", "accept", "inbox", "snooze", "watch", "stall", "settle", "settle-stop", "schedule-for-its-time", "unarchive", "edit", "write-update", "relate", "connect", "follow-link", "mark-read", "mark-unread", "up", "down", "archive", "delete", "delete-early", "indent", "outdent"];
+const ROW_ORDER = ["work", "resume", "done", "unstall", "wake", "unwatch", "reopen", "accept", "inbox", "snooze", "watch", "stall", "settle", "settle-stop", "schedule-for-its-time", "unarchive", "edit", "write-update", "relate", "connect", "follow-link", "mark-read", "mark-unread", "go-to-need", "up", "down", "archive", "delete", "delete-early", "indent", "outdent"];
 
 /** What a task's drawer fields depend on: whether its due date warns, and its repeat. */
 function fieldFacts(data: Data, task: Task): RowExtras {
 	const r = repeatDraft(data, task);
-	return { warns: data.dueSoon.on && !!task.due && !task.archived && task.state !== "settled", ...repeatFacts(r, !!(seriesOf(data, task)?.due ?? task.due)), subjects: showsAbout(task), recordable: recordable(task), worldLinks: listedLinks(task).length > 0 };
+	return { warns: data.dueSoon.on && !!task.due && !task.archived && task.state !== "settled", ...repeatFacts(r, !!(seriesOf(data, task)?.due ?? task.due)), subjects: showsAbout(task), recordable: recordable(task), worldLinks: listedLinks(task).length > 0, needs: waitingIn(data).needs.has(task.id), waiting: waitingIn(data).waits.has(task.id) };
 }
 
 /**
@@ -1017,7 +1045,11 @@ function rowSub(task: Task, now: number): string | undefined {
  * eye mark, and an archived one, wherever it shows, an archive mark and dimmed text.
  */
 function taskRow(data: Data, task: Task, now: number, po: PaneOptions, group?: string, tree?: RowTree, says: Map<string, string> = groupSays(group)): Row {
-	const pills = rowTags(data, task, says, now);
+	const pills = rowTags(data, task, says, now, false, tree?.needed);
+	// What Go to needed task asks about, when it needs several: on a copy, the others (the one it's
+	// under is right above). With one it just goes there (the host asks even about a single target).
+	const all = waitingIn(data).needs.get(task.id);
+	const needs = all && all.length > 1 ? all.filter((n) => n.id !== tree?.needed) : undefined;
 	const marks = [
 		// An archived task outside Archived says so; its Archived pill does when it has one.
 		...(task.archived && says.get(STATUS) !== "archived" && !pills.some((p) => p.icon === "archive") ? [{ icon: "archive", tooltip: "Archived" }] : []),
@@ -1026,7 +1058,7 @@ function taskRow(data: Data, task: Task, now: number, po: PaneOptions, group?: s
 		...(movedByLink(task) ? [{ icon: "link-2", tooltip: movedByLink(task)!.reason }] : []),
 	];
 	const sub = rowSub(task, now);
-	const facts = factsOf(data, task, now, { canIndent: !!tree?.under, canOutdent: !!tree && parentOf(data, task.id) !== undefined }, !!task.series && !!po.allSeries?.has(task.series.id));
+	const facts = factsOf(data, task, now, { canIndent: !!tree?.under, canOutdent: !!tree && !tree.flat && parentOf(data, task.id) !== undefined }, !!task.series && !!po.allSeries?.has(task.series.id));
 	return {
 		id: String(task.id),
 		facts,
@@ -1060,7 +1092,12 @@ function taskRow(data: Data, task: Task, now: number, po: PaneOptions, group?: s
 		// Exactly what its facts call for (the declaration's rules).
 		actions: actionsFor(facts),
 		// Relations are removed from the Related field (its pills' ×).
-		...(tree?.under && { targets: { indent: [{ id: String(tree.under.id), label: `Under ${taskName(data, tree.under.id)}`, icon: "indent-increase" }] } }),
+		...((tree?.under || needs) && {
+			targets: {
+				...(tree?.under && { indent: [{ id: String(tree.under.id), label: `Under ${taskName(data, tree.under.id)}`, icon: "indent-increase" }] }),
+				...(needs && { "go-to-need": needs.map((n) => ({ id: String(n.id), label: taskName(data, n.id), icon: STATE_ICONS[n.state] })) }),
+			},
+		}),
 		...(tree?.children.length && { children: tree.children, open: true }),
 	};
 }
@@ -1074,19 +1111,72 @@ function kidsTag(data: Data, task: Task): Tag[] {
 }
 
 /** Where a row sits in its group's tree: the rows under it and the task above it (⌥→ goes under that one). */
-type RowTree = { children: Row[]; under?: Task };
+type RowTree = { children: Row[]; under?: Task; /** the list isn't nesting subtasks: no moving it in or out */ flat?: boolean; /** it's a copy, under this task, which it needs */ needed?: number };
+
+/** What `waitingRows` draws with: where the waiting tasks go, and whether a search is on (it opens their lines). */
+type WaitingView = { under: Arranged["under"]; searching: boolean };
+
+/**
+ * What waits on `task`, as the first row under it (none when nothing does): a line saying how many
+ * tasks it's needed for, closed until opened, holding a copy of each. A copy can have a line of its
+ * own, down to `WAITING_LAYERS`. Line and copies are context rows, so they aren't counted or
+ * dragged: the line acts as `task`, a copy as the task it shows, like its other copies. Ids are the
+ * way down to them (`n12@`, `c15@12`, `n15@12`, `c18@12.15`), so they stay open as the task moves.
+ * The line says when something under it, at any depth, is overdue or nearly due.
+ */
+function waitingRows(data: Data, task: Task, real: Pick<Row, "facts" | "actions" | "pane" | "targets">, view: WaitingView, now: number, po: PaneOptions, says: Map<string, string>, path: number[] = []): Row[] {
+	const held = path.length < WAITING_LAYERS ? view.under.get(task.id) : undefined;
+	const kind = data.relationTypes.find((t) => t.id === "blocks");
+	if (!held?.length || !kind) return [];
+	const tones = allUnder(view.under, task.id).map((t) => dueTone(data, t, now));
+	const late = tones.filter((t) => t === "danger").length;
+	const soon = tones.filter((t) => t === "warning").length;
+	const at = [...path, task.id];
+	return [
+		{
+			id: `n${task.id}@${path.join(".")}${view.searching ? "?" : ""}`,
+			context: String(task.id),
+			facts: real.facts,
+			actions: real.actions,
+			pane: real.pane,
+			...(real.targets && { targets: real.targets }),
+			cells: {
+				name: {
+					text: `${calledFrom(kind, false)} ${held.length} task${held.length === 1 ? "" : "s"}`,
+					...(late ? { suffix: { text: `${late} overdue`, color: "danger" as const } } : soon ? { suffix: { text: `${soon} due soon`, color: "warning" as const } } : {}),
+				},
+				// Blank, not a dash: it isn't a task without a due date.
+				due: { text: "" },
+				idle: { text: "" },
+			},
+			// A search found something in there.
+			open: view.searching,
+			children: held.map((t) => {
+				const row = taskRow(data, t, now, po, undefined, { children: [], flat: true, needed: task.id }, says);
+				const children = waitingRows(data, t, row, view, now, po, says, at);
+				return { ...row, id: `c${t.id}@${at.join(".")}`, context: String(t.id), ...(children.length && { children, open: true }) };
+			}),
+		},
+	];
+}
+
+/** A task's row with what waits on it first under it, before its subtasks. */
+function withWaiting(data: Data, task: Task, row: Row, view: WaitingView, now: number, po: PaneOptions, says: Map<string, string>): Row {
+	const line = waitingRows(data, task, row, view, now, po, says);
+	return line.length ? { ...row, children: [...line, ...(row.children ?? [])], open: true } : row;
+}
 
 /**
  * A group's rows as a tree (subtasks on): each task under its parent, a parent that's elsewhere
  * shown dimmed for context (`Row.context`, its id `c<task>@<group>`) with its state pill. Nested
  * rows say what differs from their group (`key`): following its parent, a subtask's own state.
  */
-function treeRows(data: Data, nodes: TreeNode[], group: string | undefined, now: number, po: PaneOptions, key = group): Row[] {
+function treeRows(data: Data, nodes: TreeNode[], group: string | undefined, now: number, po: PaneOptions, view: WaitingView, key = group): Row[] {
 	const says = groupSays(key);
 	return nodes.map((n, i) => {
-		const children = treeRows(data, n.children, undefined, now, po, key);
+		const children = treeRows(data, n.children, undefined, now, po, view, key);
 		const under = i > 0 ? nodes[i - 1]!.task : undefined;
-		if (!n.context) return taskRow(data, n.task, now, po, group, { children, under }, says);
+		if (!n.context) return withWaiting(data, n.task, taskRow(data, n.task, now, po, group, { children, under }, says), view, now, po, says);
 		// A parent shown here for context acts as the task itself (`contextSelect`): the same
 		// cells, actions and drawer, its events naming the task. Its state always shows: it's
 		// why the parent isn't in this group.
@@ -1789,6 +1879,8 @@ export const SETTLED_SHOWN = 100;
  * room too. Search and filters reach the rest.
  */
 export const LISTED_MAX = 700;
+/** Copies of waiting tasks a list may always add, however many tasks it lists; past the room left, they stay in their sections. */
+const COPIES_MIN = 100;
 /** The section that says how many settled and archived tasks the list leaves out, and shows more. */
 export const OLDER_SECTION = "older";
 
@@ -1878,18 +1970,26 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 	const meant = byMeaning(data, view.meaning, new Set(pool.map((t) => t.id)), now);
 	const hint = view.meaning && "hint" in view.meaning ? view.meaning.hint : undefined;
 	const mode = data.subtasks;
-	const { sections, groupOf } = groupTasks(data, shown, now, LOOKS, placement(data, shown, mode));
+	// Tasks that wait on one they need show under it, as copies, instead of in their own section.
+	const searching = !!view.search.trim();
+	const { own, under } = arrange(shown, waitingIn(data), searching, Math.max(COPIES_MIN, LISTED_MAX - shown.length));
+	const waiting: WaitingView = { under, searching };
+	const { sections, groupOf } = groupTasks(data, own, now, LOOKS, placement(data, own, mode));
 	let rows: Row[];
 	const po: PaneOptions = { createRelated: view.createRelated, history: view.history, ...(view.allSeries?.length && { allSeries: new Set(view.allSeries) }) };
-	if (mode === "off") rows = shown.map((t) => taskRow(data, t, now, po, groupOf.get(t.id)));
+	if (mode === "off")
+		rows = own.map((t) => {
+			const group = groupOf.get(t.id);
+			return withWaiting(data, t, taskRow(data, t, now, po, group), waiting, now, po, groupSays(group));
+		});
 	else {
 		// Each group's tasks (in table order) as a tree.
 		const groups = new Map<string, Task[]>();
-		for (const t of shown) {
+		for (const t of own) {
 			const key = groupOf.get(t.id) ?? "";
 			groups.set(key, [...(groups.get(key) ?? []), t]);
 		}
-		rows = [...groups].flatMap(([key, tasks]) => treeRows(data, forest(data, tasks), key || undefined, now, po));
+		rows = [...groups].flatMap(([key, tasks]) => treeRows(data, forest(data, tasks), key || undefined, now, po, waiting));
 	}
 	rows.push(...meant.map((t) => taskRow(data, t, now, po, MEANING_SECTION)));
 	// The hint (why the search finds by words only) shows in its own section beside the words'
@@ -1919,7 +2019,9 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 				// A + on each group's header: New task with the group's values (`new-task-in`).
 				...(sections.length && view.groupAdd && { groupAdd: ui.action("new-task-in") }),
 				...(tail.length && { sections: [...sections, ...tail] }),
-				...(mode !== "off" && { reorder: true, reorderOnto: "Make it a subtask", contextSelect: true }),
+				...(mode !== "off" && { reorder: true, reorderOnto: "Make it a subtask" }),
+				// Copies (a parent standing in another group, a task under what it needs) act as their task.
+				contextSelect: true,
 				// Kept for older hosts; ToolBelt 0.18 shows the row's actions in the drawer's dock.
 				paneButtons: true,
 				selectEvents: true,

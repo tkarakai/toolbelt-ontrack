@@ -38,7 +38,7 @@ keeps room for a real agent later.
 - **Keys** follow the [state machine](#states-and-keys): P starts work, or goes one step back
   (to To do, or to where the task came from); T accepts an Inbox task into To do; ⇧P marks a task
   you're working on stalled; Z, W and S schedule, watch and settle. **A** archives and unarchives. **E** edits,
-  **↵** or **⇧U** adds an update, **R** goes to the drawer's Add relationship, **U** marks read/unread, **⌥↑/⌥↓** move (Inbox,
+  **↵** or **⇧U** adds an update, **R** goes to the drawer's Add relationship, **G** goes to a task it needs, **U** marks read/unread, **⌥↑/⌥↓** move (Inbox,
   To do and Working on), **⌥→/⌥←** make a subtask or move it out (with [subtasks](#subtasks) on), and
   **Back to Inbox** and **Delete** are in the ⋯ menu.
 - **Swipe** a task sideways on a phone or another touch screen (ToolBelt 0.41.0 or newer). Right
@@ -263,6 +263,37 @@ the toast offers Undo. An agent adds subtasks the same way, its lines added once
 A parent shows how many of its subtasks are settled (`1/3`). With subtasks on, **⌥→** makes a
 task a subtask of the one above it and **⌥←** moves it out a level; dropping a task onto another
 makes it that task's subtask. Each offers Undo, and a task can't become its own ancestor.
+
+### Waiting on other tasks
+
+A task in To do or Working on that **Needs** one not settled yet can't go on, so it leaves its
+section and shows under what it needs:
+
+```
+To do
+  #12 Choose the tiles
+      > Needed for 2 tasks   1 overdue
+          #15 Order the tiles     Needs #12 · Also needs #40
+          #19 Book the tiler      Working on · Needs #12
+```
+
+- The **Needed for** line starts closed, and says when something under it, at any depth, is overdue
+  or due soon. It acts as the task above it: selecting it shows that task.
+- A task that needs several shows under each. The copies act as the one task, aren't counted in the
+  section headers and can't be dragged; selecting one softly highlights the others.
+- Two layers show in the list. What waits further on is in the drawer's Needed for section.
+- Pills name what it needs: first the task it's under, then the others with their state's icon.
+  **Go to needed task** (**G**, or the ⋯ menu) goes there, asking which when there are several;
+  Back (⌘[) returns.
+- Its state doesn't change. When the last task it needs is settled it's back in its section, unread:
+  `Ready: #12 is settled, nothing it needs is open`. Archiving what it needs frees it too.
+- **Start working on it** (P) works all the same: it then stays in Working on (and under what it
+  needs) until you move it or it gets another need.
+- In Working on, waiting stops its working time and it doesn't stall; both go on once it's free.
+- Tasks in the Inbox, Stalled, Scheduled and Watching keep their own row, and show under what they
+  need as well. A parent that needs its own subtask stays above it.
+- A filter that hides everything it needs leaves it in its own section. A search opens the lines, and
+  gives a match past two layers a row of its own.
 
 ### Editing in the drawer
 
@@ -718,8 +749,8 @@ Needs brings a task back, unread, once everything it needs is settled (`Ready: #
 nothing it needs is open`). A need that's met stays listed, as a record of what came first. Rename them as you like
 (Epic/Story, say); they can't be deleted. (A [repeating task](#repeating-tasks)'s occurrences
 aren't relations: they belong to its series.) A relation is stored
-once and shown on both tasks. A task can't be related to itself, and parent relations can't form
-a cycle. Deleting a task removes its relations; a relation type in use can't be deleted.
+once and shown on both tasks. A task can't be related to itself, and neither Parent nor
+Needs relations can go round in a loop (`#1 needs #3 needs #2 needs #1` is refused). Deleting a task removes its relations; a relation type in use can't be deleted.
 
 **Deleting a task** opens a window that shows it large at the top, as the list names it (its number
 before its name and an occurrence's period after it), and says in a line what goes with it: its

@@ -49,7 +49,11 @@ function thousand(): Data {
 const values = (v: unknown): number => (v && typeof v === "object" ? 1 + Object.values(v).reduce((n: number, c) => n + values(c), 0) : 1);
 const tree = (instance: string = PERSON): any => (host!.messages.filter((m: any) => m.type === "render" && m.surface === "screen:tasks" && m.instance === instance).at(-1) as any)?.tree;
 const allRows = (rows: any[]): any[] => rows.flatMap((r) => [r, ...allRows(r.children ?? [])]);
-const listed = (instance?: string) => allRows(tree(instance).children[0].rows).filter((r) => !r.context);
+/** Each task listed, once: waiting ones show only as copies under what they need. */
+const listed = (instance?: string) => {
+	const all = allRows(tree(instance).children[0].rows).filter((r) => !r.id.startsWith("n"));
+	return [...new Map([...all].reverse().map((r) => [r.context ?? r.id, r])).values()].reverse();
+};
 const older = (instance?: string) => tree(instance).children[0].sections?.find((s: any) => s.id === OLDER_SECTION);
 const fits = (share: number) => {
 	expect(values(tree())).toBeLessThan(LIMITS.nodes * share);
@@ -83,7 +87,8 @@ test("the default view of a thousand tasks fits, sends no drawers or catalog unt
 	expect(related.length).toBeGreaterThan(0);
 	expect(JSON.stringify(drawers[0].pane)).not.toContain('"values":["#');
 	expect(Object.keys(tree().tagCatalogs.tasks.details)).toHaveLength(1000);
-	fits(0.6);
+	// Ninety relations too: a line, a copy and pills for each waiting task.
+	fits(0.62);
 });
 
 test("every task shown, archived too, three drawers open, grouped by project: at most LISTED_MAX rows, within the limits", async () => {
