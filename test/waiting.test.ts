@@ -59,6 +59,9 @@ test("pills: the need it's under first, then the others with their state, two at
 	needs(d, 6, 1, 2, 3, 4);
 	expect(pills(row(d, "c6@1"))).toEqual(["Needs #1", "Also needs #2", "#3", "+1"]);
 	expect(pills(row(d, "c6@2"))).toEqual(["To do", "Needs #2", "Also needs #1", "#3", "+1"]);
+	// As links: what's also needed is said in words, and each pill names its task.
+	const linked = row(d, "c6@1", { needLinks: true }).cells.name.tags;
+	expect(linked.map((t: any) => [t.lead, t.text, t.value])).toEqual([[undefined, "Needs #1", undefined], ["also needs", "#2", "2"], [undefined, "#3", "3"], [undefined, "+1", undefined]]);
 	// What the action asks: which of the others. With one need there is nothing to ask.
 	expect(row(d, "c6@1").targets["go-to-need"].map((t: any) => t.id)).toEqual(["2", "3", "4"]);
 	const one = tasks(2);
@@ -206,7 +209,7 @@ test("Go to needed task lands on its row, or on its first copy when it waits too
 	needs(d, 4, 3);
 	let saved: Task[] = [];
 	host = fakeHost(ontrack({ load: () => structuredClone(d), save: (x) => void (saved = structuredClone(x.tasks)), now: () => NOW }));
-	await host.hello(["agent.declared-map", "ui.core", "ui.row-tree", "ui.context-select", "ui.action-key", "lifecycle", "ui.rich-fields", "ui.row-pane", "navigate", "move-on"]);
+	await host.hello(["agent.declared-map", "ui.core", "ui.row-tree", "ui.context-select", "ui.action-key", "lifecycle", "ui.rich-fields", "ui.row-pane", "navigate", "move-on", "ui.cell-tag-open"]);
 	await host.open("screen:tasks");
 	const go = async (rowId: string, target?: string) => {
 		const from = host!.messages.length;
@@ -215,6 +218,10 @@ test("Go to needed task lands on its row, or on its first copy when it waits too
 	};
 	expect(await go("3", "2")).toEqual(["2"]);
 	expect(await go("4")).toEqual(["c3@1"]);
+	// The pill does the same.
+	const from = host.messages.length;
+	await host.event("screen:tasks", "open-need", { table: "tasks", rowId: "3", tag: "2" });
+	expect(host.messages.slice(from)).toContainEqual(expect.objectContaining({ type: "navigate", select: "2" }));
 	// Acting on a copy acts on the task.
 	await host.event("screen:tasks", "work", { rowId: "3" });
 	expect(saved.find((t) => t.id === 3)).toMatchObject({ state: "working", anyway: true });

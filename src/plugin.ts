@@ -915,8 +915,10 @@ else if (p.field === "related") {
 				return false;
 			}
 			// To an open task this one needs; the row's menu asks which when there are several.
-			case "go-to-need": {
-				const target = p?.target === undefined ? waitingIn(data).needs.get(rowId())?.[0]?.id : Number(p.target);
+			case "go-to-need":
+			case "open-need": {
+				// `tag`: a row's pill, pressed.
+				const target = name === "open-need" ? Number(p?.tag) : p?.target === undefined ? waitingIn(data).needs.get(rowId())?.[0]?.id : Number(p.target);
 				if (target === undefined) throw new InvalidInput("Everything it needs is settled.");
 				const task = model.findTask(data, target);
 				const row = shownRow(ev.view, task.id, t);
@@ -1273,7 +1275,7 @@ else if (p.field === "related") {
 			// The search finds by meaning too, where the person allows it (meaning.ts).
 			"screen:tasks": (c, v) => {
 				about.touch(c);
-				const draw = (view: SdkView, late = false) => tasksScreen(data, { ...screenView(view), history: c.capabilities.has("ui.history"), createRelated: c.capabilities.has("ui.tag-create"), groupAdd: c.capabilities.has("ui.group-add"), meaning: index.lookup(view.search, late), meaningSearch: index.offered() }, now());
+				const draw = (view: SdkView, late = false) => tasksScreen(data, { ...screenView(view), history: c.capabilities.has("ui.history"), createRelated: c.capabilities.has("ui.tag-create"), groupAdd: c.capabilities.has("ui.group-add"), needLinks: c.capabilities.has("ui.cell-tag-open"), meaning: index.lookup(view.search, late), meaningSearch: index.offered() }, now());
 				if (v.instance === PERSON || !index.pending(v.search)) return draw(v);
 				// An agent's read waits briefly for its search's meaning, then draws the instance's latest view
 				// (saying so if the meaning still hasn't come).
