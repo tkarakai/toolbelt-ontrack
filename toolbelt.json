@@ -92,6 +92,7 @@
       "ui.date-styles",
       "ui.segmented-field",
       "ui.section-button-label",
+      "ui.row-tray",
       "ui.cell-tag-open"
     ]
   },

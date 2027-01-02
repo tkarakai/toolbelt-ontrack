@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **What comes after a task is now in a box under it, named *Then***, level with the task's subtasks and after them, instead of behind a *Needed for 2 tasks* line with its tasks a level further in. Closed, it's one line that says how many tasks follow and whether any is overdue or due soon; click it to open it. What waits on a task in the box is right under it, marked *Then* too. A copy no longer repeats which task it's under, only what else it needs. The box needs ToolBelt 0.60; older versions show the same rows without it.
 - **Going to a task your filters hide now opens it**, from a needed task's pill, **Go to needed task** (G) or a related task in the drawer. It joins the end of the list under *Hidden in this view*, and goes once you select another task or change the search or filters. A search is cleared, so the task shows in its place. Before, a message only said it was hidden.
 
 ## 0.50.0 — 2027-01-02
