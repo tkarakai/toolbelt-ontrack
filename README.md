@@ -272,17 +272,21 @@ section and shows under what it needs:
 ```
 To do
   #12 Choose the tiles
-      > Needed for 2 tasks   1 overdue
-          #15 Order the tiles     Needs #12 · Also needs #40
-          #19 Book the tiler      Working on · Needs #12
+      #13 Visit the showroom
+      ┌ Then
+      │ #15 Order the tiles       also needs #40
+      │     Then #21 Lay the tiles
+      └ #19 Book the tiler        Working on
 ```
 
-- The **Needed for** line starts closed, and says when something under it, at any depth, is overdue
-  or due soon. It acts as the task above it: selecting it shows that task.
+- They're in a box named **Then**, after the task's own subtasks and level with them. It starts
+  closed, as one line: `Then 2 tasks`, and `1 overdue` or `1 due soon` when something in it, at any
+  depth, is. Clicking the line, or ↵ on it, opens and closes it. Selected, it acts as the task it's
+  under. While that task itself is closed, a **Then 2** pill on it says what's inside.
 - A task that needs several shows under each. The copies act as the one task, aren't counted in the
   section headers and can't be dragged; selecting one softly highlights the others.
-- Two layers show in the list. What waits further on is in the drawer's Needed for section.
-- Pills name what it needs: first the task it's under, then the others with their state's icon.
+- Two layers show in the list: what waits on a task in the box is under it, marked **Then**. What waits further on is in the drawer's Needed for section.
+- Pills name what else it needs, besides the task it's under, with their state's icon.
   **Go to needed task** (**G**, or the ⋯ menu) goes there, asking which when there are several;
   Back (⌘[) returns. With ToolBelt 0.58 or newer, clicking or tapping a pill goes to its task too.
 - Its state doesn't change. When the last task it needs is settled it's back in its section, unread:
@@ -292,7 +296,7 @@ To do
 - In Working on, waiting stops its working time and it doesn't stall; both go on once it's free.
 - Tasks in the Inbox, Stalled, Scheduled and Watching keep their own row, and show under what they
   need as well. A parent that needs its own subtask stays above it.
-- A filter that hides everything it needs leaves it in its own section. A search opens the lines, and
+- A filter that hides everything it needs leaves it in its own section. A search opens the boxes, and
   gives a match past two layers a row of its own.
 
 ### Editing in the drawer

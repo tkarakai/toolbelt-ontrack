@@ -390,10 +390,13 @@ held by the needed task): `waitingIn(data)` gives each task's open `needs`, what
 up, the `looped` ones and which tasks `waits` (To do and Working on, held up, not started
 `anyway`). It's cached for read-only copies (`forReading`). A need on one's own subtask holds
 nothing up. No state changes: `arrange` splits what a view shows into `own` (grouped as usual) and
-`under`, and `waitingRows` in `src/ui.ts` draws the latter as context rows: a line `n<task>@<path>`
-(standing for the needed task) holding copies `c<task>@<path>`, the path being the needed tasks'
-ids from the top, so what's open stays open as tasks move. A search adds `?` to line ids, to open
-them without touching the person's choice. `WAITING_LAYERS` bounds the depth; if a list would get
+`under`, and `waitingRows` in `src/ui.ts` draws the latter as context rows, after the
+task's subtasks: a box (`Row.tray`, `ui.row-tray`) headed by `n<task>@`, "Then", standing for the
+needed task, and in it copies `c<task>@<path>`, the path being the needed tasks' ids from the top,
+so what's open stays open as tasks move. The second layer is right under its copy, its id pill led
+by "Then". The task's row has a "Then 2" pill while it's closed (`Tag.whenClosed`). Hosts without
+the capability draw them as ordinary nested rows. A search adds `?` to box ids, to open them
+without touching the person's choice. `WAITING_LAYERS` bounds the depth; if a list would get
 too many copies, nothing moves. `contextSelect` is therefore always on.
 
 `relate` refuses a loop of needs (`needsPath`), and the Related picker dims what would make one
@@ -566,7 +569,7 @@ until the person opens it; ToolBelt keeps that per task and card. Its tasks are 
 `standingOf` (settled, with archived; moving: Working on, Scheduled, Watching; stalled; overdue;
 waiting: Inbox, To do), table order within each. The card's `segments` and each item's `railDot`
 are the same `SEGMENTS` mark per standing, in that order, so a row reads as its place in the
-bar. Its `description` and `descriptionTone` come from `relationSummary`: one task named,
+bar; these items, and the Series section's, have no `dot` of their own. Its `description` and `descriptionTone` come from `relationSummary`: one task named,
 several counted, the most overdue (then stalled) one named after with "+n more", `warning`;
 all settled, `success`; Needs "Ready"; Needed for who waits, how many on nothing else, and
 when one is due before this task. The card's action (`add-related`; none on Parent, which holds one task at most) has `focus: "related"` and

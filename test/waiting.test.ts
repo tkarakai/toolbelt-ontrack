@@ -38,30 +38,40 @@ test("a waiting task shows under every open task it needs, two layers deep, clos
 	for (const subtasks of ["off", "own", "parent"] as const)
 		expect(outline(table(d, { subtasks }).rows)).toEqual([
 			"1 Task 1",
-			"  n1@ Needed for 1 task",
+			"  n1@ Then",
 			"    c3@1 Task 3",
-			"      n3@1 Needed for 1 task",
-			"        c4@1.3 Task 4",
+			"      c4@1.3 Task 4",
 			"2 Task 2",
-			"  n2@ Needed for 1 task",
+			"  n2@ Then",
 			"    c3@2 Task 3",
-			"      n3@2 Needed for 1 task",
-			"        c4@2.3 Task 4",
+			"      c4@2.3 Task 4",
 		]);
-	expect(row(d, "n1@")).toMatchObject({ context: "1", open: false });
+	expect(row(d, "n1@")).toMatchObject({ context: "1", tray: true, open: false });
+	expect(row(d, "n1@").cells.name.sub).toBe("1 task");
+	expect(row(d, "c3@1").cells.name.prefix).toEqual({ text: "#3" });
+	expect(row(d, "c4@1.3").cells.name.prefix).toEqual({ text: "#4", lead: "Then" });
+	// Closed, the task itself says so.
+	expect(row(d, "1").cells.name.tags.at(-1)).toMatchObject({ text: "Then 1", whenClosed: true, tooltip: "Needed for 1 task" });
 	expect(row(d, "c3@1")).toMatchObject({ context: "3", open: true });
 	// Nothing changed in the task itself.
 	expect(task(d, 3).state).toBe("todo");
 });
 
-test("pills: the need it's under first, then the others with their state, two at most", () => {
+test("subtasks come first, then the box", () => {
+	const d = tasks(3);
+	setParent(d, 2, 1, NOW - DAY);
+	needs(d, 3, 1);
+	expect(outline(table(d, { subtasks: "parent" }).rows)).toEqual(["1 Task 1", "  2 Task 2", "  n1@ Then", "    c3@1 Task 3"]);
+});
+
+test("pills: what it needs besides the task it's under, with their state, two at most", () => {
 	const d = tasks(6, { 2: "watching" });
 	needs(d, 6, 1, 2, 3, 4);
-	expect(pills(row(d, "c6@1"))).toEqual(["Needs #1", "Also needs #2", "#3", "+1"]);
-	expect(pills(row(d, "c6@2"))).toEqual(["To do", "Needs #2", "Also needs #1", "#3", "+1"]);
+	expect(pills(row(d, "c6@1"))).toEqual(["Also needs #2", "#3", "+1"]);
+	expect(pills(row(d, "c6@2"))).toEqual(["To do", "Also needs #1", "#3", "+1"]);
 	// As links: what's also needed is said in words, and each pill names its task.
 	const linked = row(d, "c6@1", { needLinks: true }).cells.name.tags;
-	expect(linked.map((t: any) => [t.lead, t.text, t.value])).toEqual([[undefined, "Needs #1", undefined], ["also needs", "#2", "2"], [undefined, "#3", "3"], [undefined, "+1", undefined]]);
+	expect(linked.map((t: any) => [t.lead, t.text, t.value])).toEqual([["also needs", "#2", "2"], [undefined, "#3", "3"], [undefined, "+1", undefined]]);
 	// What the action asks: which of the others. With one need there is nothing to ask.
 	expect(row(d, "c6@1").targets["go-to-need"].map((t: any) => t.id)).toEqual(["2", "3", "4"]);
 	const one = tasks(2);
@@ -106,12 +116,12 @@ test("a filter that hides what it needs leaves it in its own section; a search f
 	needs(chain, 4, 3);
 	expect(flat(table(chain).rows).some((r) => (r.context ?? r.id) === "4")).toBe(false);
 	expect(row(chain, "4", { search: "Task" })).toBeDefined();
-	// A search opens the lines.
+	// A search opens the boxes.
 	expect(row(chain, "n1@?", { search: "Task" }).open).toBe(true);
 	expect(row(chain, "4", { search: "Task 4" })).toBeDefined();
 });
 
-test("the line says what's overdue or due soon under it, at any depth", () => {
+test("the heading says what's overdue or due soon under it, at any depth", () => {
 	const d = tasks(4);
 	needs(d, 2, 1);
 	needs(d, 3, 2);

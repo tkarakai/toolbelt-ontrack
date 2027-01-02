@@ -660,9 +660,8 @@ function rowTags(data: Data, task: Task, says: Map<string, string>, now: number,
 const NEEDS_NAMED = 2;
 
 /**
- * The open tasks a task needs, as pills: "Needs #12", "#40". On a copy under one of them
- * (`needed`) that one comes first, then the others, which the row isn't under: "Needs #12", "Also
- * needs #40", "#44". Each of those carries its state's icon, which often says why it isn't done.
+ * The open tasks a task needs, as pills: "Needs #12", "#40". A copy under one of them (`needed`)
+ * names only the others, as its place says that one: "Also needs #40", "#44". Each of those carries its state's icon, which often says why it isn't done.
  * With `links` they go to their task when pressed, "also needs" standing before them as words.
  */
 function needTags(data: Data, task: Task, needed: number | undefined, links: boolean): Tag[] {
@@ -678,7 +677,6 @@ function needTags(data: Data, task: Task, needed: number | undefined, links: boo
 	const lead = needed === undefined ? `${word} ` : links ? "" : `A${also.slice(1)} `;
 	const tip = (n: Task) => `${word}: #${n.id} ${n.name} (${STATUS_LABELS[n.state]})`;
 	return [
-		...(needed === undefined ? [] : [{ text: `${word} #${needed}`, tooltip: `${word}: ${taskName(data, needed)}` }]),
 		...named.map((n, i) => ({ text: i ? `#${n.id}` : `${lead}#${n.id}`, icon: STATE_ICONS[n.state], tooltip: tip(n), ...(links && { value: String(n.id), ...(!i && needed !== undefined && { lead: also }) }) })),
 		...(more.length ? [{ text: `+${more.length}`, tooltip: more.map(tip).join("\n") }] : []),
 		...(w.looped.has(task.id) ? [{ text: "In a loop", color: "warning" as const, icon: "refresh-cw-off", tooltip: "What it needs comes round to needing it, so none of them can come first. Remove one of those relations." }] : []),
@@ -1115,28 +1113,46 @@ function kidsTag(data: Data, task: Task): Tag[] {
 /** Where a row sits in its group's tree: the rows under it and the task above it (⌥→ goes under that one). */
 type RowTree = { children: Row[]; under?: Task; /** the list isn't nesting subtasks: no moving it in or out */ flat?: boolean; /** it's a copy, under this task, which it needs */ needed?: number };
 
-/** What `waitingRows` draws with: where the waiting tasks go, and whether a search is on (it opens their lines). */
+/** What `waitingRows` draws with: where the waiting tasks go, and whether a search is on (it opens their boxes). */
 type WaitingView = { under: Arranged["under"]; searching: boolean };
 
+/** What the list calls what waits on a task: what comes next. Its drawer keeps the relation's own names. */
+const THEN = "Then";
+
 /**
- * What waits on `task`, as the first row under it (none when nothing does): a line saying how many
- * tasks it's needed for, closed until opened, holding a copy of each. A copy can have a line of its
- * own, down to `WAITING_LAYERS`. Line and copies are context rows, so they aren't counted or
- * dragged: the line acts as `task`, a copy as the task it shows, like its other copies. Ids are the
- * way down to them (`n12@`, `c15@12`, `n15@12`, `c18@12.15`), so they stay open as the task moves.
- * The line says when something under it, at any depth, is overdue or nearly due.
+ * What waits on `task`, as the last row under it (none when nothing does): the heading of a box
+ * (`Row.tray`), closed until opened, holding a copy of each. What waits on a copy is right under
+ * it, each marked "Then", down to `WAITING_LAYERS`. Heading and copies are context rows, so they
+ * aren't counted or dragged: the heading acts as `task`, a copy as the task it shows, like its
+ * other copies. Ids are the way down to them (`n12@`, `c15@12`, `c18@12.15`), so they stay as the
+ * task moves. The heading says when something in the box, at any depth, is overdue or nearly due.
  */
-function waitingRows(data: Data, task: Task, real: Pick<Row, "facts" | "actions" | "pane" | "targets">, view: WaitingView, now: number, po: PaneOptions, says: Map<string, string>, path: number[] = []): Row[] {
-	const held = path.length < WAITING_LAYERS ? view.under.get(task.id) : undefined;
-	const kind = data.relationTypes.find((t) => t.id === "blocks");
-	if (!held?.length || !kind) return [];
+function waitingRows(data: Data, task: Task, real: Pick<Row, "facts" | "actions" | "pane" | "targets">, view: WaitingView, now: number, po: PaneOptions, says: Map<string, string>): Row[] {
+	const held = view.under.get(task.id);
+	if (!held?.length) return [];
+	const copies = (of: Task, path: number[]): Row[] =>
+		(path.length < WAITING_LAYERS ? (view.under.get(of.id) ?? []) : []).map((t) => {
+			const at = [...path, of.id];
+			const row = taskRow(data, t, now, po, undefined, { children: [], flat: true, needed: of.id }, says);
+			const name = row.cells.name as Extract<Cell, { text: unknown }>;
+			const children = copies(t, at);
+			return {
+				...row,
+				id: `c${t.id}@${at.join(".")}`,
+				context: String(t.id),
+				// Its red name and date say it.
+				dot: undefined,
+				...(path.length && { cells: { ...row.cells, name: { ...name, prefix: { text: `#${t.id}`, lead: THEN } } } }),
+				...(children.length && { children, open: true }),
+			};
+		});
 	const tones = allUnder(view.under, task.id).map((t) => dueTone(data, t, now));
 	const late = tones.filter((t) => t === "danger").length;
 	const soon = tones.filter((t) => t === "warning").length;
-	const at = [...path, task.id];
 	return [
 		{
-			id: `n${task.id}@${path.join(".")}${view.searching ? "?" : ""}`,
+			id: `n${task.id}@${view.searching ? "?" : ""}`,
+			tray: true,
 			context: String(task.id),
 			facts: real.facts,
 			actions: real.actions,
@@ -1144,7 +1160,8 @@ function waitingRows(data: Data, task: Task, real: Pick<Row, "facts" | "actions"
 			...(real.targets && { targets: real.targets }),
 			cells: {
 				name: {
-					text: `${calledFrom(kind, false)} ${held.length} task${held.length === 1 ? "" : "s"}`,
+					text: THEN,
+					sub: countOf(held.length),
 					...(late ? { suffix: { text: `${late} overdue`, color: "danger" as const } } : soon ? { suffix: { text: `${soon} due soon`, color: "warning" as const } } : {}),
 				},
 				// Blank, not a dash: it isn't a task without a due date.
@@ -1153,19 +1170,22 @@ function waitingRows(data: Data, task: Task, real: Pick<Row, "facts" | "actions"
 			},
 			// A search found something in there.
 			open: view.searching,
-			children: held.map((t) => {
-				const row = taskRow(data, t, now, po, undefined, { children: [], flat: true, needed: task.id }, says);
-				const children = waitingRows(data, t, row, view, now, po, says, at);
-				return { ...row, id: `c${t.id}@${at.join(".")}`, context: String(t.id), ...(children.length && { children, open: true }) };
-			}),
+			children: copies(task, []),
 		},
 	];
 }
 
-/** A task's row with what waits on it first under it, before its subtasks. */
+const countOf = (n: number) => `${n} task${n === 1 ? "" : "s"}`;
+
+/** A task's row with what waits on it under it, after its subtasks, and a pill that says so while the row is closed. */
 function withWaiting(data: Data, task: Task, row: Row, view: WaitingView, now: number, po: PaneOptions, says: Map<string, string>): Row {
-	const line = waitingRows(data, task, row, view, now, po, says);
-	return line.length ? { ...row, children: [...line, ...(row.children ?? [])], open: true } : row;
+	const box = waitingRows(data, task, row, view, now, po, says);
+	if (!box.length) return row;
+	const n = view.under.get(task.id)!.length;
+	const kind = data.relationTypes.find((t) => t.id === "blocks");
+	const name = row.cells.name as Extract<Cell, { text: unknown }>;
+	const pill: Tag = { text: `${THEN} ${n}`, icon: "corner-down-right", whenClosed: true, ...(kind && { tooltip: `${calledFrom(kind, false)} ${countOf(n)}` }) };
+	return { ...row, cells: { ...row.cells, name: { ...name, tags: [...(name.tags ?? []), pill] } }, children: [...(row.children ?? []), ...box], open: true };
 }
 
 /**
@@ -1418,7 +1438,7 @@ export function relationCards(data: Data, task: Task, now: number): Node[] {
 				...(key !== "parent" && { actions: [{ id: "add-related", label: `Add to ${title}…`, icon: "plus", primary: true, focus: "related", focusKey: key }] }),
 				// No icons (the state pill says it); the section's line sets the rows in. Each row is an
 				// item of the task's Related list (`of`), read by agents as "<section> → <task>".
-				children: tasks.length ? [{ type: "list", id, of: "related", group: title, open: GO_TO_TASK, items: tasks.map((t) => ({ ...relatedItem(data, t, now), id: relatedItemId(t.id, key), railDot: SEGMENTS[standingOf(t, now)], actions: UNRELATE })) }] : [],
+				children: tasks.length ? [{ type: "list", id, of: "related", group: title, open: GO_TO_TASK, items: tasks.map((t) => ({ ...relatedItem(data, t, now), id: relatedItemId(t.id, key), railDot: SEGMENTS[standingOf(t, now)], /* the line's dot says it */ dot: undefined, actions: UNRELATE })) }] : [],
 			},
 		];
 	});
@@ -1524,7 +1544,8 @@ export function seriesCard(data: Data, task: Task, now: number, whole = false): 
 		const here = t.id === task.id;
 		const style: TextStyle | undefined = "titleStyle" in item ? item.titleStyle : undefined;
 		// The one shown is `current`: its dot on the section's line is filled.
-		return { ...item, number: `${t.series!.n}.`, meta: occurrenceMeta(data, s, t), ...(here && { current: true, titleStyle: { ...style, bold: true } }) };
+		// An overdue one's is red, in place of a dot of its own.
+		return { ...item, dot: undefined, ...(isOverdue(t, now) && { railDot: SEGMENTS.overdue }), number: `${t.series!.n}.`, meta: occurrenceMeta(data, s, t), ...(here && { current: true, titleStyle: { ...style, bold: true } }) };
 	});
 	const next = shown.at(-1) === all.at(-1) ? nextItem(data, s, task, now) : undefined;
 	const ended = "ended" in upcoming(data, s, now) ? seriesNext(data, task, now) : undefined;
