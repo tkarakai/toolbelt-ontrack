@@ -1140,7 +1140,7 @@ function waitingRows(data: Data, task: Task, real: Pick<Row, "facts" | "actions"
 				...row,
 				id: `c${t.id}@${at.join(".")}`,
 				context: String(t.id),
-				// Its red name and date say it: the box's edge has room for the unread dot alone.
+				// Its red name and date say it.
 				dot: undefined,
 				...(path.length && { cells: { ...row.cells, name: { ...name, prefix: { text: `#${t.id}`, lead: THEN } } } }),
 				...(children.length && { children, open: true }),
@@ -1438,7 +1438,7 @@ export function relationCards(data: Data, task: Task, now: number): Node[] {
 				...(key !== "parent" && { actions: [{ id: "add-related", label: `Add to ${title}…`, icon: "plus", primary: true, focus: "related", focusKey: key }] }),
 				// No icons (the state pill says it); the section's line sets the rows in. Each row is an
 				// item of the task's Related list (`of`), read by agents as "<section> → <task>".
-				children: tasks.length ? [{ type: "list", id, of: "related", group: title, open: GO_TO_TASK, items: tasks.map((t) => ({ ...relatedItem(data, t, now), id: relatedItemId(t.id, key), railDot: SEGMENTS[standingOf(t, now)], actions: UNRELATE })) }] : [],
+				children: tasks.length ? [{ type: "list", id, of: "related", group: title, open: GO_TO_TASK, items: tasks.map((t) => ({ ...relatedItem(data, t, now), id: relatedItemId(t.id, key), railDot: SEGMENTS[standingOf(t, now)], /* the line's dot says it */ dot: undefined, actions: UNRELATE })) }] : [],
 			},
 		];
 	});
@@ -1544,7 +1544,8 @@ export function seriesCard(data: Data, task: Task, now: number, whole = false): 
 		const here = t.id === task.id;
 		const style: TextStyle | undefined = "titleStyle" in item ? item.titleStyle : undefined;
 		// The one shown is `current`: its dot on the section's line is filled.
-		return { ...item, number: `${t.series!.n}.`, meta: occurrenceMeta(data, s, t), ...(here && { current: true, titleStyle: { ...style, bold: true } }) };
+		// An overdue one's is red, in place of a dot of its own.
+		return { ...item, dot: undefined, ...(isOverdue(t, now) && { railDot: SEGMENTS.overdue }), number: `${t.series!.n}.`, meta: occurrenceMeta(data, s, t), ...(here && { current: true, titleStyle: { ...style, bold: true } }) };
 	});
 	const next = shown.at(-1) === all.at(-1) ? nextItem(data, s, task, now) : undefined;
 	const ended = "ended" in upcoming(data, s, now) ? seriesNext(data, task, now) : undefined;

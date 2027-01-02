@@ -569,7 +569,7 @@ until the person opens it; ToolBelt keeps that per task and card. Its tasks are 
 `standingOf` (settled, with archived; moving: Working on, Scheduled, Watching; stalled; overdue;
 waiting: Inbox, To do), table order within each. The card's `segments` and each item's `railDot`
 are the same `SEGMENTS` mark per standing, in that order, so a row reads as its place in the
-bar. Its `description` and `descriptionTone` come from `relationSummary`: one task named,
+bar; these items, and the Series section's, have no `dot` of their own. Its `description` and `descriptionTone` come from `relationSummary`: one task named,
 several counted, the most overdue (then stalled) one named after with "+n more", `warning`;
 all settled, `success`; Needs "Ready"; Needed for who waits, how many on nothing else, and
 when one is due before this task. The card's action (`add-related`; none on Parent, which holds one task at most) has `focus: "related"` and
