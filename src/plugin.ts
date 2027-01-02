@@ -105,6 +105,11 @@ export function ontrack({ load, save: store, now = Date.now, readAfterMs = READ_
 	const wholeSeries = new Map<string, Set<number>>();
 	/** Instance → how many settled and archived tasks past the most recent `SETTLED_SHOWN` it shows (the Older section's button). */
 	const olderShown = new Map<string, number>();
+	/**
+	 * The task the person went to that their view doesn't list, which then shows in a section of
+	 * its own. It goes once they've been on it (`seen`) and select another, or change the view.
+	 */
+	let peek: { id: number; seen: boolean } | undefined;
 	/** The view declarations last sent, to send them again only when they change. */
 	let declared = "";
 	/**
@@ -507,13 +512,30 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 		return shown.find((r) => r === String(id)) ?? shown.find((r) => r.startsWith(`c${id}@`));
 	}
 
+	/**
+	 * Shows the sender's view at a task: its row, or a copy of it. One the person's view doesn't
+	 * list joins it in a section of its own, so its details open; an agent is told it's hidden.
+	 */
+	function goTo(c: Context, ev: EventInfo, id: number, t: number) {
+		let row = shownRow(ev.view, id, t);
+		if (!row) {
+			if (ev.instance !== PERSON) throw new InvalidInput(`#${id} is hidden by the search or filters.`);
+			row = String(id);
+		}
+		if (!c.navigate("tasks", { select: row })) throw new InvalidInput(`Find #${id} in the list.`);
+		if (ev.instance === PERSON && !shownRow(ev.view, id, t)) {
+			peek = { id, seen: false };
+			c.invalidate();
+		}
+	}
+
 	/** What a screen renders with: the instance's view and its dialog. */
 	const screenView = (v: SdkView): View => {
 		const subtasks = v.controls.subtasks as model.SubtaskMode | undefined;
 		const dialog = dialogs.get(v.instance);
 		const whole = wholeSeries.get(v.instance);
 		const older = olderShown.get(v.instance);
-		return { search: v.search, filters: v.filters, arrange: v.arrange, ...(subtasks && model.SUBTASK_MODES.includes(subtasks) && { subtasks }), ...(dialog && { dialog }), ...(whole?.size && { allSeries: [...whole] }), ...(older && { older }) };
+		return { search: v.search, filters: v.filters, arrange: v.arrange, ...(subtasks && model.SUBTASK_MODES.includes(subtasks) && { subtasks }), ...(dialog && { dialog }), ...(whole?.size && { allSeries: [...whole] }), ...(older && { older }), ...(peek && v.instance === PERSON && { peek: peek.id }) };
 	};
 
 	/** Saves and updates after a change the clock made since the last look. */
@@ -576,6 +598,11 @@ if (field === "labels") input.labels = fromTagValues(Array.isArray(value) ? valu
 				clearTimeout(reading);
 				readingId = undefined;
 				const task = p?.rowId ? data.tasks.find((x) => x.id === rowId()) : undefined;
+				if (peek && task?.id === peek.id) peek.seen = true;
+				else if (peek?.seen && task) {
+					peek = undefined;
+					c.invalidate();
+				}
 				if (task?.unread) markReadLater(task.id);
 				return false;
 			}
@@ -921,9 +948,7 @@ else if (p.field === "related") {
 				const target = name === "open-need" ? Number(p?.tag) : p?.target === undefined ? waitingIn(data).needs.get(rowId())?.[0]?.id : Number(p.target);
 				if (target === undefined) throw new InvalidInput("Everything it needs is settled.");
 				const task = model.findTask(data, target);
-				const row = shownRow(ev.view, task.id, t);
-				if (!row) throw new InvalidInput(`#${task.id} is hidden by the search or filters.`);
-				if (!c.navigate("tasks", { select: row })) throw new InvalidInput(`Find #${task.id} in the list.`);
+				goTo(c, ev, task.id, t);
 				return false;
 			}
 			case "open-task": {
@@ -931,10 +956,7 @@ else if (p.field === "related") {
 				// The occurrence the drawer already shows: nothing to go to.
 				if (p?.list === "series" && id === rowId()) return false;
 				const task = model.findTask(data, id);
-				// Where the sender sees it, maybe only as a parent standing in another group (`c<id>@<group>`).
-				const row = shownRow(ev.view, task.id, t);
-				if (!row) throw new InvalidInput(`#${task.id} is hidden by the search or filters.`);
-				if (!c.navigate("tasks", { select: row })) throw new InvalidInput(`Find #${task.id} in the list.`);
+				goTo(c, ev, task.id, t);
 				return false;
 			}
 			// Delete asks in its dialog what goes: on the newest occurrence made ahead of its time
@@ -1290,6 +1312,8 @@ else if (p.field === "related") {
 			if (surface !== "screen:tasks") return;
 			// The list nests at most MAX_LEVELS deep; the toolbar won't group further, and no view may.
 			if (display.requestedLevels(data, v) > display.MAX_LEVELS) return false;
+			// Not before they've been on it: ToolBelt clears the search as it goes to a row.
+			if (v.instance === PERSON && peek?.seen) peek = undefined;
 			// A task the person filters or searches away before it reads stays unread.
 			if (v.instance === PERSON && readingId !== undefined && !shownRow(v, readingId, now())) {
 				clearTimeout(reading);

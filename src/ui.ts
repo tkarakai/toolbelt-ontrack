@@ -561,7 +561,7 @@ export const updateDraft = (u: Update, closeAfter?: boolean): UpdateDraft => ({ 
  * `createRelated`: the host offers a `tags` field's `create` (`ui.tag-create`), so the drawer's
  * Related picker can start a new related task.
  */
-export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[]; /** Settled and archived tasks shown past the most recent `SETTLED_SHOWN` (Older's button). */ older?: number; /** What Find by meaning offers for the search (meaning.ts). */ meaning?: Meaning; /** Whether the Related pickers ask Find by meaning too (`ui.tag-search`). */ meaningSearch?: boolean; /** Whether group headers add a task to their group (`ui.group-add`). */ groupAdd?: boolean; /** Whether pills naming needed tasks go to them (`ui.cell-tag-open`). */ needLinks?: boolean };
+export type View = RowView & { search: string; subtasks?: SubtaskMode; dialog?: Dialog; history?: boolean; createRelated?: boolean; allSeries?: number[]; /** Settled and archived tasks shown past the most recent `SETTLED_SHOWN` (Older's button). */ older?: number; /** What Find by meaning offers for the search (meaning.ts). */ meaning?: Meaning; /** Whether the Related pickers ask Find by meaning too (`ui.tag-search`). */ meaningSearch?: boolean; /** Whether group headers add a task to their group (`ui.group-add`). */ groupAdd?: boolean; /** Whether pills naming needed tasks go to them (`ui.cell-tag-open`). */ needLinks?: boolean; /** A task gone to that this view doesn't list: it shows in a section of its own. */ peek?: number };
 
 /**
  * The Watch dialog's fields as shown: who it waits on, a `repeat` choice (see `REPEATS`) and the
@@ -1955,6 +1955,16 @@ function meaningSection(hint?: string): Section {
 	return { id: MEANING_SECTION, label: MEANING_LABEL, icon: "sparkles", order: false, add: false, ...(hint && { empty: hint }) };
 }
 
+/** The section of a task the person went to that the search, filters or list's length leave out. */
+export const PEEK_SECTION = "peek";
+
+/** `view.peek`'s row, unless the list already has the task (or a copy of it). */
+function peekRow(data: Data, view: View, rows: Row[], now: number, po: PaneOptions): Row | undefined {
+	const t = view.peek === undefined ? undefined : taskById(data, view.peek);
+	const listed = (of: Row[]): boolean => of.some((r) => r.id === String(t!.id) || r.id.startsWith(`c${t!.id}@`) || listed(r.children ?? []));
+	return t && !listed(rows) ? taskRow(data, t, now, po, PEEK_SECTION) : undefined;
+}
+
 export function tasksScreen(stored: Data, view: View, now: number): Node {
 	// The viewer's filter row and Subtasks choice stand in for the stored ones.
 	// A copy only read while drawn, so lookups by id and in the subtask tree use an index.
@@ -1994,9 +2004,11 @@ export function tasksScreen(stored: Data, view: View, now: number): Node {
 		rows = [...groups].flatMap(([key, tasks]) => treeRows(data, forest(data, tasks), key || undefined, now, po, waiting));
 	}
 	rows.push(...meant.map((t) => taskRow(data, t, now, po, MEANING_SECTION)));
+	const peek = peekRow(data, view, rows, now, po);
+	if (peek) rows.push(peek);
 	// The hint (why the search finds by words only) shows in its own section beside the words'
 	// matches, and in the empty list's text when there are none.
-	const tail = [...(meant.length || (hint && rows.length) ? [meaningSection(meant.length ? undefined : hint)] : []), ...(older.length ? [olderSection(older, room - limit)] : [])];
+	const tail = [...(meant.length || (hint && rows.length) ? [meaningSection(meant.length ? undefined : hint)] : []), ...(older.length ? [olderSection(older, room - limit)] : []), ...(peek ? [{ id: PEEK_SECTION, label: "Hidden in this view", icon: "list-filter", order: false, add: false } satisfies Section] : [])];
 	const filters = data.filters.map((f) => filterNode(data, f, pool, now));
 	return {
 		type: "page",

@@ -1546,10 +1546,28 @@ test("the drawer has a section per relation, summarized while closed, and follow
 	await event("add-related", { rowId: "3" });
 	expect(tree("screen:tasks").dialog).toMatchObject({ id: "relate" });
 	await event("dialog-close");
-	// Hidden by the search: it says so.
+	// Hidden by the search: it joins the list in a section of its own, its drawer open.
+	const peeked = () => tree("screen:tasks").children[0].rows.filter((r: any) => r.group === "peek").map((r: any) => r.id);
+	const sections = () => tree("screen:tasks").children[0].sections.map((s: any) => s.label);
 	await event("search", { query: "login" });
 	await event("open-task", { list: "rel-blocks", item: "rel:2@blocks", rowId: "3" });
-	expect(toasts().at(-1)).toMatchObject({ text: "#2 is hidden by the search or filters.", tone: "error" });
+	expect(host!.messages.filter((m: any) => m.type === "navigate").at(-1)).toMatchObject({ screen: "tasks", select: "2" });
+	expect(peeked()).toEqual(["2"]);
+	expect(sections().at(-1)).toBe("Hidden in this view");
+	// The row left behind reports late; the section goes once the person was on the task and left it.
+	for (const [id, left] of [["3", ["2"]], ["2", ["2"]], ["3", []]] as const) {
+		pick(id);
+		await Bun.sleep(5);
+		expect(peeked()).toEqual([...left]);
+	}
+	expect(sections()).not.toContain("Hidden in this view");
+	// A changed search or filter drops it too, but not one on the way there (the host clears the search).
+	await event("open-task", { list: "rel-blocks", item: "rel:2@blocks", rowId: "3" });
+	await event("search", { query: "logi" });
+	expect(peeked()).toEqual(["2"]);
+	pick("2");
+	await event("search", { query: "log" });
+	expect(peeked()).toEqual([]);
 });
 
 test("Parent and Needs show they're built in and offer no Delete", async () => {
