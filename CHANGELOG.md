@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Going to a task your filters hide now opens it**, from a needed task's pill, **Go to needed task** (G) or a related task in the drawer. It joins the end of the list under *Hidden in this view*, and goes once you select another task or change the search or filters. A search is cleared, so the task shows in its place. Before, a message only said it was hidden.
 
 ## 0.50.0 — 2027-01-02
 - **Tasks that wait on another show under it.** A task in To do or Working on that needs one not settled yet leaves its section and shows under each task it needs, behind a *Needed for 2 tasks* line, closed until you open it. So To do and Working on list what you can do now. The line says when something under it is overdue or due soon, and opens two layers deep; the drawer has the rest. Once what it needs is settled, the task is back in its section, *Ready*. The task itself doesn't change: start it anyway (P) and it stays in Working on. Inbox, Stalled, Scheduled and Watching tasks keep their own row as well.

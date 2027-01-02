@@ -578,8 +578,9 @@ has items `rel:<id>@<key>` (`relatedItemId`, `relatedItemRef`; the Series list k
 with the task's
 state, id, labels, due date and dots, and one action, `unrelate` (Remove relation, X; its event names the row as `item`), which
 removes that relation from whichever task holds it, with Undo. The list's `open` (`open-task`) selects
-the task's row (or a context row standing for it) with `navigate`, or say it's hidden by the
-search or filters. The row is looked up in the view of the instance that sent the event
+the task's row (or a context row standing for it) with `navigate`. One the person's view
+doesn't list joins it as `View.peek`, in a section of its own (`PEEK_SECTION`), until they've been on
+it and select another or change the view (the host clears the search on the way; `goTo`, `peek` in `plugin.ts`); an agent is told it's hidden. The row is looked up in the view of the instance that sent the event
 (`onEvent`'s `event.view`), so an agent's view decides for the agent. New task's dialog state carries `start` (`NewTaskStart`: the Workflow
 state and Related values); saving adds the task, relates it, then moves it (Scheduled and Watching
 open their dialog on the new task; the Schedule dialog then starts on To do, since scheduling a
